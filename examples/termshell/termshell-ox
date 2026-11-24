@@ -7,7 +7,7 @@ set -u
 
 CFG=termshell
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/termshell"
-OX="${OXSHELL:-oxshell}"
+OX="${OXSHELL:-$(command -v oxshell || echo "$HOME/.cargo/bin/oxshell")}"
 mkdir -p "$STATE"
 
 msg()     { "$OX" -c "$CFG" msg "$@"; }

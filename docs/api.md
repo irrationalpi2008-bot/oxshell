@@ -192,3 +192,19 @@ ox.on("locked", fn)  ox.on("unlocked", fn)  ox.on("lock-failed", fn)
 Uses `ext-session-lock-v1`; one surface per output (including hotplugged
 ones). PAM service: `/etc/pam.d/oxshell` if present, else `swaylock`, else
 `login`. Hot reload is deferred while locked.
+
+## Built-in modules
+
+```lua
+local niri = require("ox.niri")        -- niri.workspaces, niri.windows, niri.focused, niri.overview,
+                                        -- niri.on_output(name), niri.title(), niri.app_id(),
+                                        -- niri.action(...), niri.focus_workspace(idx), niri.request(tbl, fn)
+                                        -- events: ox.on("niri", fn(event_name, data))
+local hypr = require("ox.hyprland")    -- hypr.available, hypr.workspaces, hypr.monitors, hypr.active,
+                                        -- hypr.on_monitor(name), hypr.title(), hypr.class(),
+                                        -- hypr.request("j/clients", fn), hypr.dispatch("workspace", "3")
+                                        -- events: ox.on("hyprland", fn(event, data))   (untested: written blind)
+local up = require("ox.upower")        -- up.percent, up.state, up.time_to_empty, up.time_to_full, up.present
+                                        -- events: ox.on("upower", fn(U))
+local apps = require("ox.apps")        -- apps.list() -> entries; apps.launch(entry, {terminal = {"kitty"}})
+```

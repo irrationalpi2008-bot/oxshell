@@ -156,15 +156,10 @@ impl Images {
 
     /// Large images (wallpapers) scaled to cover w x h. Only the scaled copy is kept.
     pub fn get_cover(&mut self, src: &str, w: u32, h: u32) -> Option<Rc<Pixmap>> {
-        let k = (format!("cover:{w}x{h}:{src}"), 0);
-        if let Some(v) = self.cache.get(&k) {
-            return v.clone();
-        }
-        self.cache.retain(|k, _| !k.0.starts_with("cover:") || !k.0.ends_with(src));
+        // Not cached: a full-screen image is several MB and is only drawn by
+        // lazy panels, so decode on demand and let it go right after.
         let path = crate::lua::expand(src.strip_prefix("file://").unwrap_or(src));
-        let img = load_cover(&path, w, h).map(Rc::new);
-        self.cache.insert(k, img.clone());
-        img
+        load_cover(&path, w, h).map(Rc::new)
     }
 
     /// Get an image by path, `raw:` key, or icon name, rendered at `px` pixels.

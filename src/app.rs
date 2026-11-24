@@ -33,7 +33,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
-use tiny_skia::Pixmap;
 
 struct Panel {
     spec: Rc<Spec>,
@@ -47,7 +46,6 @@ struct Panel {
     frame_pending: Option<Instant>,
     areas: Vec<Area>,
     mouse: Option<(f32, f32)>,
-    pix: Option<Pixmap>,
     pool: Option<SlotPool>,
 }
 
@@ -190,7 +188,6 @@ impl App {
             frame_pending: None,
             areas: vec![],
             mouse: None,
-            pix: None,
             pool: None,
         });
     }
@@ -211,7 +208,11 @@ impl App {
     }
 
     fn sync_spec(&mut self, id: u64) {
+        let before = self.panels.len();
         self.panels.retain(|p| p.spec.id != id);
+        if self.panels.len() != before {
+            trim();
+        }
         let Some(spec) = self.specs.get(&id).cloned() else { return };
         if !spec.visible.get() {
             return;
@@ -311,11 +312,6 @@ impl App {
         };
         let (pw, ph) = (w * scale as u32, h * scale as u32);
         let p = &mut self.panels[i];
-        if p.pix.as_ref().is_none_or(|x| x.width() != pw || x.height() != ph) {
-            p.pix = Pixmap::new(pw, ph);
-        }
-        let Some(pix) = p.pix.as_mut() else { return };
-        frame::rasterize(&frame, pix);
         let need = (pw * ph * 4) as usize;
         if p.pool.as_ref().is_none_or(|pl| pl.len() < need) {
             p.pool = SlotPool::new(need, &self.shm).ok();
@@ -326,11 +322,13 @@ impl App {
             eprintln!("oxshell: shm buffer alloc failed");
             return;
         };
-        for (dst, src) in canvas.chunks_exact_mut(4).zip(pix.data().chunks_exact(4)) {
-            dst[0] = src[2];
-            dst[1] = src[1];
-            dst[2] = src[0];
-            dst[3] = src[3];
+        // draw straight into shared memory (RGBA), then swizzle to BGRA in place
+        match tiny_skia::PixmapMut::from_bytes(canvas, pw, ph) {
+            Some(mut pm) => frame::rasterize(&frame, &mut pm),
+            None => return,
+        }
+        for px in canvas.chunks_exact_mut(4) {
+            px.swap(0, 2);
         }
         let surf = p.layer.wl_surface();
         surf.set_buffer_scale(scale);
@@ -341,8 +339,7 @@ impl App {
         p.areas = frame.areas;
         p.dirty = false;
         if p.spec.opts.borrow().lazy {
-            // rarely redrawn: don't keep a second full-size copy around
-            p.pix = None;
+            trim();
         }
         p.frame_pending = Some(Instant::now());
     }
@@ -435,6 +432,13 @@ impl App {
             Ok(v) => to_reply(&self.lua, v),
             Err(e) => format!("error: {e}"),
         }
+    }
+}
+
+/// Hand freed heap pages back to the kernel (glibc keeps them otherwise).
+pub fn trim() {
+    unsafe {
+        libc::malloc_trim(0);
     }
 }
 

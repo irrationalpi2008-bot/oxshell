@@ -6,7 +6,7 @@ use cosmic_text::Color;
 use mlua::{Function, RegistryKey, Table, UserData, UserDataFields, UserDataMethods, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
-use tiny_skia::{Paint, Pixmap, Rect, Transform};
+use tiny_skia::{Paint, Pixmap, PixmapMut, Rect, Transform};
 
 pub type Rgba = [u8; 4];
 
@@ -245,7 +245,7 @@ fn blend(data: &mut [u8], pw: i32, ph: i32, clip: [i32; 4], x: i32, y: i32, w: u
 }
 
 /// Rasterise recorded ops into `pix` (sized to physical pixels).
-pub fn rasterize(frame: &Frame, pix: &mut Pixmap) {
+pub fn rasterize(frame: &Frame, pix: &mut PixmapMut) {
     let s = frame.scale;
     let (pw, ph) = (pix.width() as i32, pix.height() as i32);
     pix.fill(tiny_skia::Color::TRANSPARENT);

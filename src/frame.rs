@@ -34,8 +34,27 @@ fn color_of(v: Value) -> Rgba {
 pub enum Op {
     Rect { x: f32, y: f32, w: f32, h: f32, c: Rgba },
     Text { x: f32, y: f32, key: Key, c: Rgba },
-    Image { x: f32, y: f32, w: f32, h: f32, img: Rc<Pixmap> },
+    Image { x: f32, y: f32, w: f32, h: f32, img: Rc<Pixmap>, opacity: f32, cover: bool },
     Clip(Option<[f32; 4]>),
+    /// filled (stroke = 0) or stroked rounded rect / circle
+    Shape { path: tiny_skia::Path, c: Rgba, stroke: f32 },
+}
+
+fn rrect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
+    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+    let k = 0.5523 * r;
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.move_to(x + r, y);
+    pb.line_to(x + w - r, y);
+    pb.cubic_to(x + w - r + k, y, x + w, y + r - k, x + w, y + r);
+    pb.line_to(x + w, y + h - r);
+    pb.cubic_to(x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h);
+    pb.line_to(x + r, y + h);
+    pb.cubic_to(x + r - k, y + h, x, y + h - r + k, x, y + h - r);
+    pb.line_to(x, y + r);
+    pb.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
+    pb.close();
+    pb.finish()
 }
 
 pub struct Area {
@@ -79,7 +98,12 @@ impl Frame {
             .as_ref()
             .and_then(|o| o.get::<Option<bool>>("bold").ok().flatten())
             .unwrap_or(false);
-        Key { text: s.to_string(), family, size: (size * self.scale * 100.0).round() as u32, bold }
+        let wrap = opts
+            .as_ref()
+            .and_then(|o| o.get::<Option<f32>>("wrap").ok().flatten())
+            .map(|w| (w * self.scale).max(1.0) as u32)
+            .unwrap_or(0);
+        Key { text: s.to_string(), family, size: (size * self.scale * 100.0).round() as u32, bold, wrap }
     }
 
     /// Logical (w, h) of a key.
@@ -133,6 +157,24 @@ impl UserData for Frame {
             this.ops.push(Op::Text { x, y, key, c });
             Ok(w)
         });
+        // ui:rrect(x, y, w, h, radius, color, stroke_width?)
+        m.add_method_mut("rrect", |_, this, (x, y, w, h, r, c, sw): (f32, f32, f32, f32, f32, Value, Option<f32>)| {
+            let s = this.scale;
+            let sw = sw.unwrap_or(0.0);
+            let inset = sw * s / 2.0;
+            if let Some(path) = rrect_path(x * s + inset, y * s + inset, w * s - 2.0 * inset, h * s - 2.0 * inset, r * s) {
+                this.ops.push(Op::Shape { path, c: color_of(c), stroke: sw * s });
+            }
+            Ok(())
+        });
+        // ui:circle(cx, cy, r, color, stroke_width?)
+        m.add_method_mut("circle", |_, this, (cx, cy, r, c, sw): (f32, f32, f32, Value, Option<f32>)| {
+            let s = this.scale;
+            if let Some(path) = tiny_skia::PathBuilder::from_circle(cx * s, cy * s, r * s) {
+                this.ops.push(Op::Shape { path, c: color_of(c), stroke: sw.unwrap_or(0.0) * s });
+            }
+            Ok(())
+        });
         m.add_method("measure", |_, this, (s, opts): (String, Option<Table>)| {
             let mut key = this.key(&s, &opts);
             if let Some(maxw) = opts.as_ref().and_then(|o| o.get::<Option<f32>>("maxw").ok().flatten()) {
@@ -141,11 +183,19 @@ impl UserData for Frame {
             Ok(this.measure(&key))
         });
         // ui:image(x, y, w, h, path_or_icon_name)
-        m.add_method_mut("image", |_, this, (x, y, w, h, src): (f32, f32, f32, f32, String)| {
-            let px = ((w.max(h)) * this.scale).round() as u32;
-            let img = this.images.borrow_mut().get(&src, px);
+        // ui:image(x, y, w, h, src, {cover=bool, opacity=0..1})
+        m.add_method_mut("image", |_, this, (x, y, w, h, src, o): (f32, f32, f32, f32, String, Option<Table>)| {
+            let cover = o.as_ref().and_then(|o| o.get::<Option<bool>>("cover").ok().flatten()).unwrap_or(false);
+            let opacity = o.as_ref().and_then(|o| o.get::<Option<f32>>("opacity").ok().flatten()).unwrap_or(1.0);
+            let img = if cover {
+                let (pw, ph) = ((w * this.scale).round() as u32, (h * this.scale).round() as u32);
+                this.images.borrow_mut().get_cover(&src, pw, ph)
+            } else {
+                let px = ((w.max(h)) * this.scale).round() as u32;
+                this.images.borrow_mut().get(&src, px)
+            };
             if let Some(img) = img {
-                this.ops.push(Op::Image { x, y, w, h, img });
+                this.ops.push(Op::Image { x, y, w, h, img, opacity, cover });
                 Ok(true)
             } else {
                 Ok(false)
@@ -214,6 +264,17 @@ pub fn rasterize(frame: &Frame, pix: &mut Pixmap) {
                     None => [0, 0, pw, ph],
                 }
             }
+            Op::Shape { path, c, stroke } => {
+                let mut p = Paint::default();
+                p.set_color_rgba8(c[0], c[1], c[2], c[3]);
+                p.anti_alias = true;
+                if *stroke > 0.0 {
+                    let st = tiny_skia::Stroke { width: *stroke, ..Default::default() };
+                    pix.stroke_path(path, &p, &st, Transform::identity(), None);
+                } else {
+                    pix.fill_path(path, &p, tiny_skia::FillRule::Winding, Transform::identity(), None);
+                }
+            }
             Op::Rect { x, y, w, h, c } => {
                 let x0 = ((x * s).round() as i32).max(clip[0]);
                 let y0 = ((y * s).round() as i32).max(clip[1]);
@@ -237,11 +298,18 @@ pub fn rasterize(frame: &Frame, pix: &mut Pixmap) {
                     blend(data, pw, ph, clip, ox + gx, oy + gy, gw, gh, col)
                 });
             }
-            Op::Image { x, y, w, h, img } => {
+            Op::Image { x, y, w, h, img, opacity, cover } => {
                 let tw = w * s;
                 let th = h * s;
-                let sx = tw / img.width() as f32;
-                let sy = th / img.height() as f32;
+                let (sx, sy) = if *cover {
+                    (1.0, 1.0)
+                } else {
+                    // contain: keep aspect ratio, centre in box
+                    let k = (tw / img.width() as f32).min(th / img.height() as f32);
+                    (k, k)
+                };
+                let dx = (tw - img.width() as f32 * sx) / 2.0;
+                let dy = (th - img.height() as f32 * sy) / 2.0;
                 let mask = if clip == [0, 0, pw, ph] {
                     None
                 } else {
@@ -260,8 +328,12 @@ pub fn rasterize(frame: &Frame, pix: &mut Pixmap) {
                     0,
                     0,
                     img.as_ref().as_ref(),
-                    &tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() },
-                    Transform::from_scale(sx, sy).post_translate((x * s).round(), (y * s).round()),
+                    &tiny_skia::PixmapPaint {
+                        quality: tiny_skia::FilterQuality::Bilinear,
+                        opacity: *opacity,
+                        ..Default::default()
+                    },
+                    Transform::from_scale(sx, sy).post_translate((x * s + dx).round(), (y * s + dy).round()),
                     mask.as_ref(),
                 );
             }

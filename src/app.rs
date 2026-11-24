@@ -6,7 +6,7 @@ use crate::lua::{self, Cmd, Host, Msg, Spec};
 use crate::text::Text;
 use mlua::{Function, IntoLuaMulti, Lua, Table, Value};
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState, FrameCallbackData},
+    compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region},
     delegate_registry,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
@@ -23,6 +23,7 @@ use smithay_client_toolkit::{
         WaylandSurface,
     },
     shm::{slot::SlotPool, Shm, ShmHandler},
+    reexports::calloop::LoopHandle,
     reexports::client::{
         protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
         Connection, QueueHandle,
@@ -47,6 +48,7 @@ struct Panel {
     areas: Vec<Area>,
     mouse: Option<(f32, f32)>,
     pix: Option<Pixmap>,
+    pool: Option<SlotPool>,
 }
 
 pub struct App {
@@ -57,8 +59,8 @@ pub struct App {
     compositor: CompositorState,
     layer_shell: LayerShell,
     shm: Shm,
-    pool: SlotPool,
     qh: QueueHandle<App>,
+    loop_handle: LoopHandle<'static, App>,
     specs: HashMap<u64, Rc<Spec>>,
     panels: Vec<Panel>,
     pub text: Rc<RefCell<Text>>,
@@ -77,12 +79,12 @@ impl App {
     pub fn new(
         globals: &smithay_client_toolkit::reexports::client::globals::GlobalList,
         qh: &QueueHandle<App>,
+        loop_handle: LoopHandle<'static, App>,
         lua: Lua,
     ) -> Result<App, Box<dyn std::error::Error>> {
         let compositor = CompositorState::bind(globals, qh)?;
         let layer_shell = LayerShell::bind(globals, qh)?;
         let shm = Shm::bind(globals, qh)?;
-        let pool = SlotPool::new(512 * 1024, &shm)?;
         Ok(App {
             lua,
             registry_state: RegistryState::new(globals),
@@ -91,8 +93,8 @@ impl App {
             compositor,
             layer_shell,
             shm,
-            pool,
             qh: qh.clone(),
+            loop_handle,
             specs: HashMap::new(),
             panels: vec![],
             text: Rc::new(RefCell::new(Text::new())),
@@ -169,6 +171,11 @@ impl App {
         });
         let scale = output.as_ref().and_then(|o| self.output_state.info(o)).map(|i| i.scale_factor).unwrap_or(1).max(1);
         ls.wl_surface().set_buffer_scale(scale);
+        if o.passthrough {
+            if let Ok(r) = Region::new(&self.compositor) {
+                ls.wl_surface().set_input_region(Some(r.wl_region()));
+            }
+        }
         ls.commit();
         let output_name = output.as_ref().map(|o| self.output_name(o)).unwrap_or_default();
         self.panels.push(Panel {
@@ -184,7 +191,23 @@ impl App {
             areas: vec![],
             mouse: None,
             pix: None,
+            pool: None,
         });
+    }
+
+    fn resize_spec(&mut self, id: u64) {
+        for p in self.panels.iter_mut().filter(|p| p.spec.id == id) {
+            let o = p.spec.opts.borrow();
+            p.layer.set_size(o.width, o.height);
+            p.layer.set_margin(o.margin[0], o.margin[1], o.margin[2], o.margin[3]);
+            let ez = if o.exclusive == -2 {
+                if o.anchor.contains("left") && o.anchor.contains("right") { o.height as i32 } else { o.width as i32 }
+            } else {
+                o.exclusive
+            };
+            p.layer.set_exclusive_zone(ez);
+            p.layer.commit();
+        }
     }
 
     fn sync_spec(&mut self, id: u64) {
@@ -224,6 +247,12 @@ impl App {
                         self.sync_spec(id);
                     }
                     Cmd::Sync(id) => self.sync_spec(id),
+                    Cmd::Resize(id) => self.resize_spec(id),
+                    Cmd::Redraw(id) => {
+                        for p in self.panels.iter_mut().filter(|p| p.spec.id == id) {
+                            p.dirty = true;
+                        }
+                    }
                     Cmd::Quit => self.exit = true,
                     Cmd::Reload => self.reload = true,
                 }
@@ -232,7 +261,9 @@ impl App {
         if self.dirty_all {
             self.dirty_all = false;
             for p in &mut self.panels {
-                p.dirty = true;
+                if !p.spec.opts.borrow().lazy {
+                    p.dirty = true;
+                }
             }
         }
         for i in 0..self.panels.len() {
@@ -285,7 +316,12 @@ impl App {
         }
         let Some(pix) = p.pix.as_mut() else { return };
         frame::rasterize(&frame, pix);
-        let Ok((buffer, canvas)) = self.pool.create_buffer(pw as i32, ph as i32, pw as i32 * 4, wl_shm::Format::Argb8888)
+        let need = (pw * ph * 4) as usize;
+        if p.pool.as_ref().is_none_or(|pl| pl.len() < need) {
+            p.pool = SlotPool::new(need, &self.shm).ok();
+        }
+        let Some(pool) = p.pool.as_mut() else { return };
+        let Ok((buffer, canvas)) = pool.create_buffer(pw as i32, ph as i32, pw as i32 * 4, wl_shm::Format::Argb8888)
         else {
             eprintln!("oxshell: shm buffer alloc failed");
             return;
@@ -304,6 +340,10 @@ impl App {
         p.layer.commit();
         p.areas = frame.areas;
         p.dirty = false;
+        if p.spec.opts.borrow().lazy {
+            // rarely redrawn: don't keep a second full-size copy around
+            p.pix = None;
+        }
         p.frame_pending = Some(Instant::now());
     }
 
@@ -472,7 +512,16 @@ impl SeatHandler for App {
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
         if cap == Capability::Keyboard && self.keyboard.is_none() {
-            self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
+            self.keyboard = self
+                .seat_state
+                .get_keyboard_with_repeat(
+                    qh,
+                    &seat,
+                    None,
+                    self.loop_handle.clone(),
+                    Box::new(|app: &mut App, _, ev| app.key(ev)),
+                )
+                .ok();
         }
         if cap == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seat_state.get_pointer(qh, &seat).ok();

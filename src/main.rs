@@ -136,7 +136,7 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     let qh = queue.handle();
     let mut event_loop: EventLoop<'static, App> = EventLoop::try_new()?;
     let lua = mlua::Lua::new();
-    let mut app = App::new(&globals, &qh, lua.clone())?;
+    let mut app = App::new(&globals, &qh, event_loop.handle(), lua.clone())?;
     queue.roundtrip(&mut app)?;
     queue.roundtrip(&mut app)?;
     WaylandSource::new(conn.clone(), queue).insert(event_loop.handle())?;

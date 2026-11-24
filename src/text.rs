@@ -4,7 +4,7 @@
 //! keeps getting drawn; entries unused for a few frames are dropped, so a
 //! ticking clock never grows the cache.
 
-use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
+use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap};
 use std::collections::HashMap;
 
 #[derive(Hash, PartialEq, Eq, Clone, Debug)]
@@ -14,6 +14,8 @@ pub struct Key {
     /// physical pixel size * 100
     pub size: u32,
     pub bold: bool,
+    /// wrap width in physical px (0 = single line)
+    pub wrap: u32,
 }
 
 struct Entry {
@@ -49,7 +51,13 @@ impl Text {
             let px = key.size as f32 / 100.0;
             let metrics = Metrics::new(px, (px * 1.3).ceil());
             let mut buf = Buffer::new(&mut self.fs, metrics);
-            buf.set_size(None, None);
+            if key.wrap > 0 {
+                buf.set_size(Some(key.wrap as f32), None);
+                buf.set_wrap(Wrap::WordOrGlyph);
+            } else {
+                buf.set_size(None, None);
+                buf.set_wrap(Wrap::None);
+            }
             let family = match key.family.as_str() {
                 "monospace" | "mono" => Family::Monospace,
                 "sans" | "sans-serif" => Family::SansSerif,

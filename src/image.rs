@@ -154,6 +154,19 @@ impl Images {
         }
     }
 
+    /// Large images (wallpapers) scaled to cover w x h. Only the scaled copy is kept.
+    pub fn get_cover(&mut self, src: &str, w: u32, h: u32) -> Option<Rc<Pixmap>> {
+        let k = (format!("cover:{w}x{h}:{src}"), 0);
+        if let Some(v) = self.cache.get(&k) {
+            return v.clone();
+        }
+        self.cache.retain(|k, _| !k.0.starts_with("cover:") || !k.0.ends_with(src));
+        let path = crate::lua::expand(src.strip_prefix("file://").unwrap_or(src));
+        let img = load_cover(&path, w, h).map(Rc::new);
+        self.cache.insert(k, img.clone());
+        img
+    }
+
     /// Get an image by path, `raw:` key, or icon name, rendered at `px` pixels.
     pub fn get(&mut self, src: &str, px: u32) -> Option<Rc<Pixmap>> {
         let px = px.clamp(1, 1024);
@@ -198,6 +211,33 @@ fn load(p: &Path, px: u32) -> Option<Pixmap> {
         resvg::render(&tree, tiny_skia::Transform::from_scale(s, s), &mut pm.as_mut());
         Some(pm)
     } else {
-        Pixmap::decode_png(&data).ok()
+        let img = image::load_from_memory(&data).ok()?;
+        let img = if img.width().max(img.height()) > px * 2 {
+            img.thumbnail(px, px)
+        } else {
+            img
+        };
+        to_pixmap(img)
     }
+}
+
+fn to_pixmap(img: image::DynamicImage) -> Option<Pixmap> {
+    let rgba = img.into_rgba8();
+    let (w, h) = rgba.dimensions();
+    let mut pm = Pixmap::new(w, h)?;
+    for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(rgba.as_raw().chunks_exact(4)) {
+        let a = s[3] as u32;
+        d[0] = (s[0] as u32 * a / 255) as u8;
+        d[1] = (s[1] as u32 * a / 255) as u8;
+        d[2] = (s[2] as u32 * a / 255) as u8;
+        d[3] = s[3];
+    }
+    Some(pm)
+}
+
+/// Decode `p` and scale/crop it to exactly w x h (CSS `object-fit: cover`).
+fn load_cover(p: &Path, w: u32, h: u32) -> Option<Pixmap> {
+    let img = image::open(p).ok()?;
+    let img = img.resize_to_fill(w.max(1), h.max(1), image::imageops::FilterType::Triangle);
+    to_pixmap(img)
 }

@@ -19,6 +19,8 @@ use std::time::Duration;
 pub enum Cmd {
     Panel(Rc<Spec>),
     Sync(u64),
+    Resize(u64),
+    Redraw(u64),
     Quit,
     Reload,
 }
@@ -42,6 +44,10 @@ pub struct PanelOpts {
     pub screen: Option<String>,
     pub keyboard: String,
     pub margin: [i32; 4],
+    /// empty input region: pointer events go to whatever is below
+    pub passthrough: bool,
+    /// only redraw on panel:redraw(), input and configure (not on every callback)
+    pub lazy: bool,
 }
 
 pub struct Spec {
@@ -222,7 +228,15 @@ pub fn parse_opts(t: &Table, base: Option<PanelOpts>) -> mlua::Result<PanelOpts>
         screen: None,
         keyboard: "none".into(),
         margin: [0; 4],
+        passthrough: false,
+        lazy: false,
     });
+    if let Some(v) = t.get::<Option<bool>>("passthrough")? {
+        o.passthrough = v;
+    }
+    if let Some(v) = t.get::<Option<bool>>("lazy")? {
+        o.lazy = v;
+    }
     if let Some(v) = t.get::<Option<String>>("anchor")? {
         o.anchor = v;
     }
@@ -295,12 +309,29 @@ impl UserData for PanelRef {
             Ok(this.0.visible.get())
         });
         m.add_method("set", |lua, this, t: Table| {
-            let o = parse_opts(&t, Some(this.0.opts.borrow().clone()))?;
+            let old = this.0.opts.borrow().clone();
+            let o = parse_opts(&t, Some(old.clone()))?;
+            // size / margin / exclusive changes can be applied in place
+            let in_place = o.anchor == old.anchor
+                && o.layer == old.layer
+                && o.namespace == old.namespace
+                && o.screen == old.screen
+                && o.keyboard == old.keyboard
+                && o.passthrough == old.passthrough;
+            let changed = o.width != old.width || o.height != old.height || o.margin != old.margin || o.exclusive != old.exclusive;
             *this.0.opts.borrow_mut() = o;
             if let Some(k) = t.get::<Option<Function>>("key")? {
                 *this.0.on_key.borrow_mut() = Some(lua.create_registry_value(k)?);
             }
-            host(lua).cmds.push(Cmd::Sync(this.0.id));
+            if !in_place {
+                host(lua).cmds.push(Cmd::Sync(this.0.id));
+            } else if changed {
+                host(lua).cmds.push(Cmd::Resize(this.0.id));
+            }
+            Ok(())
+        });
+        m.add_method("redraw", |lua, this, ()| {
+            host(lua).cmds.push(Cmd::Redraw(this.0.id));
             Ok(())
         });
     }

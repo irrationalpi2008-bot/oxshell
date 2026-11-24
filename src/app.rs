@@ -1,0 +1,622 @@
+//! Wayland client state: layer-shell panels, input routing, frame pacing.
+
+use crate::frame::{self, Area, Frame};
+use crate::image::Images;
+use crate::lua::{self, Cmd, Host, Msg, Spec};
+use crate::text::Text;
+use mlua::{Function, IntoLuaMulti, Lua, Table, Value};
+use smithay_client_toolkit::{
+    compositor::{CompositorHandler, CompositorState, FrameCallbackData},
+    delegate_registry,
+    output::{OutputHandler, OutputState},
+    registry::{ProvidesRegistryState, RegistryState},
+    registry_handlers,
+    seat::{
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        pointer::{PointerEvent, PointerEventKind, PointerHandler},
+        Capability, SeatHandler, SeatState,
+    },
+    shell::{
+        wlr_layer::{
+            Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
+        },
+        WaylandSurface,
+    },
+    shm::{slot::SlotPool, Shm, ShmHandler},
+    reexports::client::{
+        protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
+        Connection, QueueHandle,
+    },
+};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Instant;
+use tiny_skia::Pixmap;
+
+struct Panel {
+    spec: Rc<Spec>,
+    layer: LayerSurface,
+    output_name: String,
+    w: u32,
+    h: u32,
+    scale: i32,
+    configured: bool,
+    dirty: bool,
+    frame_pending: Option<Instant>,
+    areas: Vec<Area>,
+    mouse: Option<(f32, f32)>,
+    pix: Option<Pixmap>,
+}
+
+pub struct App {
+    pub lua: Lua,
+    registry_state: RegistryState,
+    seat_state: SeatState,
+    output_state: OutputState,
+    compositor: CompositorState,
+    layer_shell: LayerShell,
+    shm: Shm,
+    pool: SlotPool,
+    qh: QueueHandle<App>,
+    specs: HashMap<u64, Rc<Spec>>,
+    panels: Vec<Panel>,
+    pub text: Rc<RefCell<Text>>,
+    pub images: Rc<RefCell<Images>>,
+    pointer: Option<wl_pointer::WlPointer>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
+    kb_focus: Option<wl_surface::WlSurface>,
+    mods: Modifiers,
+    scroll_acc: f64,
+    dirty_all: bool,
+    pub exit: bool,
+    pub reload: bool,
+}
+
+impl App {
+    pub fn new(
+        globals: &smithay_client_toolkit::reexports::client::globals::GlobalList,
+        qh: &QueueHandle<App>,
+        lua: Lua,
+    ) -> Result<App, Box<dyn std::error::Error>> {
+        let compositor = CompositorState::bind(globals, qh)?;
+        let layer_shell = LayerShell::bind(globals, qh)?;
+        let shm = Shm::bind(globals, qh)?;
+        let pool = SlotPool::new(512 * 1024, &shm)?;
+        Ok(App {
+            lua,
+            registry_state: RegistryState::new(globals),
+            seat_state: SeatState::new(globals, qh),
+            output_state: OutputState::new(globals, qh),
+            compositor,
+            layer_shell,
+            shm,
+            pool,
+            qh: qh.clone(),
+            specs: HashMap::new(),
+            panels: vec![],
+            text: Rc::new(RefCell::new(Text::new())),
+            images: Rc::new(RefCell::new(Images::new())),
+            pointer: None,
+            keyboard: None,
+            kb_focus: None,
+            mods: Modifiers::default(),
+            scroll_acc: 0.0,
+            dirty_all: true,
+            exit: false,
+            reload: false,
+        })
+    }
+
+    /// Call a Lua function, report errors, schedule a redraw.
+    pub fn call<A: IntoLuaMulti>(&mut self, f: &Function, args: A) -> Option<Value> {
+        self.dirty_all = true;
+        match f.call::<Value>(args) {
+            Ok(v) => Some(v),
+            Err(e) => {
+                eprintln!("oxshell: lua error: {e}");
+                None
+            }
+        }
+    }
+
+    fn output_name(&self, o: &wl_output::WlOutput) -> String {
+        self.output_state.info(o).and_then(|i| i.name).unwrap_or_default()
+    }
+
+    pub fn refresh_outputs(&mut self) {
+        let names: Vec<String> = self.output_state.outputs().map(|o| self.output_name(&o)).collect();
+        if let Some(mut h) = self.lua.app_data_mut::<Host>() {
+            h.outputs = names;
+        }
+    }
+
+    fn create_panel(&mut self, spec: &Rc<Spec>, output: Option<wl_output::WlOutput>) {
+        let o = spec.opts.borrow().clone();
+        let layer = match o.layer.as_str() {
+            "background" => Layer::Background,
+            "bottom" => Layer::Bottom,
+            "overlay" => Layer::Overlay,
+            _ => Layer::Top,
+        };
+        let surface = self.compositor.create_surface(&self.qh);
+        let ls = self.layer_shell.create_layer_surface(&self.qh, surface, layer, Some(o.namespace.clone()), output.as_ref());
+        let mut anchor = Anchor::empty();
+        for a in o.anchor.split([' ', ',', '|']) {
+            anchor |= match a {
+                "top" => Anchor::TOP,
+                "bottom" => Anchor::BOTTOM,
+                "left" => Anchor::LEFT,
+                "right" => Anchor::RIGHT,
+                "all" | "fill" => Anchor::all(),
+                _ => Anchor::empty(),
+            };
+        }
+        ls.set_anchor(anchor);
+        ls.set_size(o.width, o.height);
+        let ez = if o.exclusive == -2 {
+            let horiz = anchor.contains(Anchor::LEFT) && anchor.contains(Anchor::RIGHT);
+            if horiz { o.height as i32 } else { o.width as i32 }
+        } else {
+            o.exclusive
+        };
+        ls.set_exclusive_zone(ez);
+        ls.set_margin(o.margin[0], o.margin[1], o.margin[2], o.margin[3]);
+        ls.set_keyboard_interactivity(match o.keyboard.as_str() {
+            "exclusive" => KeyboardInteractivity::Exclusive,
+            "ondemand" | "on_demand" => KeyboardInteractivity::OnDemand,
+            _ => KeyboardInteractivity::None,
+        });
+        let scale = output.as_ref().and_then(|o| self.output_state.info(o)).map(|i| i.scale_factor).unwrap_or(1).max(1);
+        ls.wl_surface().set_buffer_scale(scale);
+        ls.commit();
+        let output_name = output.as_ref().map(|o| self.output_name(o)).unwrap_or_default();
+        self.panels.push(Panel {
+            spec: spec.clone(),
+            layer: ls,
+            output_name,
+            w: o.width,
+            h: o.height,
+            scale,
+            configured: false,
+            dirty: true,
+            frame_pending: None,
+            areas: vec![],
+            mouse: None,
+            pix: None,
+        });
+    }
+
+    fn sync_spec(&mut self, id: u64) {
+        self.panels.retain(|p| p.spec.id != id);
+        let Some(spec) = self.specs.get(&id).cloned() else { return };
+        if !spec.visible.get() {
+            return;
+        }
+        let screen = spec.opts.borrow().screen.clone();
+        match screen.as_deref() {
+            None | Some("focused") | Some("") => self.create_panel(&spec, None),
+            Some(sel) => {
+                let outs: Vec<_> = self.output_state.outputs().collect();
+                for o in outs {
+                    if sel == "all" || self.output_name(&o) == sel {
+                        self.create_panel(&spec, Some(o));
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn flush(&mut self) {
+        for _ in 0..8 {
+            let cmds = match self.lua.app_data_mut::<Host>() {
+                Some(mut h) => std::mem::take(&mut h.cmds),
+                None => vec![],
+            };
+            if cmds.is_empty() {
+                break;
+            }
+            for c in cmds {
+                match c {
+                    Cmd::Panel(s) => {
+                        let id = s.id;
+                        self.specs.insert(id, s);
+                        self.sync_spec(id);
+                    }
+                    Cmd::Sync(id) => self.sync_spec(id),
+                    Cmd::Quit => self.exit = true,
+                    Cmd::Reload => self.reload = true,
+                }
+            }
+        }
+        if self.dirty_all {
+            self.dirty_all = false;
+            for p in &mut self.panels {
+                p.dirty = true;
+            }
+        }
+        for i in 0..self.panels.len() {
+            let p = &self.panels[i];
+            let stalled = p.frame_pending.is_some_and(|t| t.elapsed().as_millis() > 1000);
+            if p.dirty && p.configured && (p.frame_pending.is_none() || stalled) {
+                self.draw(i);
+            }
+        }
+    }
+
+    fn draw(&mut self, i: usize) {
+        let (spec, w, h, scale, output, mouse) = {
+            let p = &self.panels[i];
+            (p.spec.clone(), p.w, p.h, p.scale, p.output_name.clone(), p.mouse)
+        };
+        if w == 0 || h == 0 {
+            return;
+        }
+        let frame = Frame {
+            w: w as f32,
+            h: h as f32,
+            scale: scale as f32,
+            output,
+            mouse,
+            ops: vec![],
+            areas: vec![],
+            text: self.text.clone(),
+            images: self.images.clone(),
+        };
+        let frame = (|| -> mlua::Result<Frame> {
+            let ud = self.lua.create_userdata(frame)?;
+            let f: Function = self.lua.registry_value(&spec.draw)?;
+            if let Err(e) = f.call::<()>(ud.clone()) {
+                eprintln!("oxshell: draw error: {e}");
+            }
+            ud.take::<Frame>()
+        })();
+        let frame = match frame {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("oxshell: frame error: {e}");
+                return;
+            }
+        };
+        let (pw, ph) = (w * scale as u32, h * scale as u32);
+        let p = &mut self.panels[i];
+        if p.pix.as_ref().is_none_or(|x| x.width() != pw || x.height() != ph) {
+            p.pix = Pixmap::new(pw, ph);
+        }
+        let Some(pix) = p.pix.as_mut() else { return };
+        frame::rasterize(&frame, pix);
+        let Ok((buffer, canvas)) = self.pool.create_buffer(pw as i32, ph as i32, pw as i32 * 4, wl_shm::Format::Argb8888)
+        else {
+            eprintln!("oxshell: shm buffer alloc failed");
+            return;
+        };
+        for (dst, src) in canvas.chunks_exact_mut(4).zip(pix.data().chunks_exact(4)) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = src[3];
+        }
+        let surf = p.layer.wl_surface();
+        surf.set_buffer_scale(scale);
+        surf.damage_buffer(0, 0, pw as i32, ph as i32);
+        surf.frame(&self.qh, FrameCallbackData(surf.clone()));
+        let _ = buffer.attach_to(surf);
+        p.layer.commit();
+        p.areas = frame.areas;
+        p.dirty = false;
+        p.frame_pending = Some(Instant::now());
+    }
+
+    fn panel_of(&self, s: &wl_surface::WlSurface) -> Option<usize> {
+        self.panels.iter().position(|p| p.layer.wl_surface() == s)
+    }
+
+    fn fire(&mut self, i: usize, name: &str, arg: Value) -> bool {
+        let Some((mx, my)) = self.panels[i].mouse else { return false };
+        let f = self.panels[i]
+            .areas
+            .iter()
+            .rev()
+            .filter(|a| a.contains(mx, my))
+            .find_map(|a| frame::handler(&self.lua, a, name));
+        if let Some(f) = f {
+            self.call(&f, arg);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn on_msg(&mut self, m: Msg) {
+        match m {
+            Msg::Ipc(args, reply) => {
+                let r = self.ipc(&args);
+                let _ = reply.send(r);
+            }
+            Msg::Event(name, v) => {
+                let Ok(emit) = self.lua.load("return ox.emit").eval::<Function>() else { return };
+                let v = mlua::LuaSerdeExt::to_value_with(
+                    &self.lua,
+                    &v,
+                    mlua::serde::SerializeOptions::new().serialize_none_to_null(false).serialize_unit_to_null(false),
+                )
+                .unwrap_or(Value::Nil);
+                self.call(&emit, (name, v));
+            }
+            m => {
+                if let Some((f, args)) = lua::proc_msg(&self.lua, &m) {
+                    self.call(&f, args);
+                }
+            }
+        }
+    }
+
+    fn ipc(&mut self, args: &[String]) -> String {
+        let (Some(target), fname) = (args.first(), args.get(1).map(|s| s.as_str()).unwrap_or("")) else {
+            return "error: usage: msg <target> <function> [args...]".into();
+        };
+        if target == "shell" {
+            return match fname {
+                "reload" => {
+                    self.reload = true;
+                    "ok".into()
+                }
+                "quit" => {
+                    self.exit = true;
+                    "ok".into()
+                }
+                "ping" => "pong".into(),
+                "eval" => {
+                    let code = args[2..].join(" ");
+                    self.dirty_all = true;
+                    match self.lua.load(&code).eval::<Value>() {
+                        Ok(v) => to_reply(&self.lua, v),
+                        Err(e) => format!("error: {e}"),
+                    }
+                }
+                _ => "error: shell: reload | quit | ping | eval <lua>".into(),
+            };
+        }
+        let tbl: Option<Table> = self
+            .lua
+            .app_data_ref::<Host>()
+            .and_then(|h| h.ipc.get(target).and_then(|k| self.lua.registry_value(k).ok()));
+        let Some(tbl) = tbl else {
+            let names: Vec<String> = self.lua.app_data_ref::<Host>().map(|h| h.ipc.keys().cloned().collect()).unwrap_or_default();
+            return format!("error: no ipc target '{target}' (have: shell {})", names.join(" "));
+        };
+        let Ok(Some(f)) = tbl.get::<Option<Function>>(fname) else {
+            let fns: Vec<String> = tbl.pairs::<String, Value>().filter_map(|r| r.ok()).map(|(k, _)| k).collect();
+            return format!("error: {target} has no function '{fname}' (have: {})", fns.join(" "));
+        };
+        let rest: Vec<String> = args[2..].to_vec();
+        self.dirty_all = true;
+        match f.call::<Value>(mlua::Variadic::from_iter(rest)) {
+            Ok(v) => to_reply(&self.lua, v),
+            Err(e) => format!("error: {e}"),
+        }
+    }
+}
+
+fn to_reply(lua: &Lua, v: Value) -> String {
+    match v {
+        Value::Nil => String::new(),
+        Value::String(s) => s.to_string_lossy(),
+        Value::Table(_) => mlua::LuaSerdeExt::from_value::<serde_json::Value>(lua, v).map(|j| j.to_string()).unwrap_or_default(),
+        v => v.to_string().unwrap_or_default(),
+    }
+}
+
+impl CompositorHandler for App {
+    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, s: &wl_surface::WlSurface, f: i32) {
+        if let Some(i) = self.panel_of(s) {
+            self.panels[i].scale = f.max(1);
+            self.panels[i].dirty = true;
+        }
+    }
+    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, s: &wl_surface::WlSurface, _: u32) {
+        if let Some(i) = self.panel_of(s) {
+            self.panels[i].frame_pending = None;
+        }
+    }
+    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+}
+
+impl OutputHandler for App {
+    fn output_state(&mut self) -> &mut OutputState {
+        &mut self.output_state
+    }
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
+        self.refresh_outputs();
+        let name = self.output_name(&o);
+        let specs: Vec<_> = self.specs.values().cloned().collect();
+        for s in specs {
+            let sel = s.opts.borrow().screen.clone();
+            if s.visible.get() && (sel.as_deref() == Some("all") || sel.as_deref() == Some(name.as_str())) {
+                self.create_panel(&s, Some(o.clone()));
+            }
+        }
+    }
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+        self.refresh_outputs();
+    }
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
+        let name = self.output_name(&o);
+        self.panels.retain(|p| p.output_name.is_empty() || p.output_name != name);
+        self.refresh_outputs();
+    }
+}
+
+impl LayerShellHandler for App {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        self.panels.retain(|p| &p.layer != layer);
+    }
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
+        if let Some(p) = self.panels.iter_mut().find(|p| &p.layer == layer) {
+            let o = p.spec.opts.borrow();
+            p.w = if c.new_size.0 > 0 { c.new_size.0 } else { o.width.max(1) };
+            p.h = if c.new_size.1 > 0 { c.new_size.1 } else { o.height.max(1) };
+            p.configured = true;
+            p.dirty = true;
+            p.frame_pending = None;
+        }
+    }
+}
+
+impl SeatHandler for App {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seat_state
+    }
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
+        if cap == Capability::Keyboard && self.keyboard.is_none() {
+            self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
+        }
+        if cap == Capability::Pointer && self.pointer.is_none() {
+            self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
+        }
+    }
+    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, cap: Capability) {
+        if cap == Capability::Keyboard {
+            if let Some(k) = self.keyboard.take() {
+                k.release();
+            }
+        }
+        if cap == Capability::Pointer {
+            if let Some(p) = self.pointer.take() {
+                p.release();
+            }
+        }
+    }
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl KeyboardHandler for App {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        s: &wl_surface::WlSurface,
+        _: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+        self.kb_focus = Some(s.clone());
+    }
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
+        self.kb_focus = None;
+    }
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
+        self.key(ev);
+    }
+    fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
+        self.key(ev);
+    }
+    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
+    fn update_modifiers(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        m: Modifiers,
+        _: RawModifiers,
+        _: u32,
+    ) {
+        self.mods = m;
+    }
+}
+
+impl App {
+    fn key(&mut self, ev: KeyEvent) {
+        let Some(s) = self.kb_focus.clone() else { return };
+        let Some(i) = self.panel_of(&s) else { return };
+        let f: Option<Function> =
+            self.panels[i].spec.on_key.borrow().as_ref().and_then(|k| self.lua.registry_value(k).ok());
+        let Some(f) = f else { return };
+        let name = ev.keysym.name().map(|n| n.trim_start_matches("XK_").to_string()).unwrap_or_default();
+        let text = ev.utf8.clone().filter(|t| !t.chars().any(|c| c.is_control()));
+        let mods = self.lua.create_table().ok();
+        if let Some(m) = &mods {
+            let _ = m.set("ctrl", self.mods.ctrl);
+            let _ = m.set("alt", self.mods.alt);
+            let _ = m.set("shift", self.mods.shift);
+            let _ = m.set("super", self.mods.logo);
+        }
+        self.call(&f, (name, text, mods));
+    }
+}
+
+impl PointerHandler for App {
+    fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
+        for ev in events {
+            let Some(i) = self.panel_of(&ev.surface) else { continue };
+            let pos = (ev.position.0 as f32, ev.position.1 as f32);
+            match ev.kind {
+                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                    self.panels[i].mouse = Some(pos);
+                    self.panels[i].dirty = true;
+                }
+                PointerEventKind::Leave { .. } => {
+                    self.panels[i].mouse = None;
+                    self.panels[i].dirty = true;
+                }
+                PointerEventKind::Press { button, .. } => {
+                    self.panels[i].mouse = Some(pos);
+                    let b = match button {
+                        0x110 => "left",
+                        0x111 => "right",
+                        0x112 => "middle",
+                        0x113 => "back",
+                        0x114 => "forward",
+                        _ => "other",
+                    };
+                    let v = Value::String(self.lua.create_string(b).unwrap());
+                    if !self.fire(i, "click", v) {
+                        // clicks on empty space of a keyboard panel: let Lua close it
+                        let v = Value::String(self.lua.create_string(b).unwrap());
+                        self.fire(i, "background", v);
+                    }
+                }
+                PointerEventKind::Axis { vertical, horizontal, .. } => {
+                    let v = if vertical.value120 != 0 {
+                        vertical.value120 as f64 / 120.0
+                    } else if vertical.discrete != 0 {
+                        vertical.discrete as f64
+                    } else {
+                        vertical.absolute / 15.0
+                    };
+                    let _ = horizontal;
+                    self.scroll_acc += v;
+                    while self.scroll_acc.abs() >= 1.0 {
+                        let dir = if self.scroll_acc > 0.0 { "down" } else { "up" };
+                        self.scroll_acc -= self.scroll_acc.signum();
+                        let v = Value::String(self.lua.create_string(dir).unwrap());
+                        self.fire(i, "wheel", v);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl ShmHandler for App {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
+    }
+}
+
+delegate_registry!(App);
+
+impl ProvidesRegistryState for App {
+    fn registry(&mut self) -> &mut RegistryState {
+        &mut self.registry_state
+    }
+    registry_handlers![OutputState, SeatState];
+}
+
+smithay_client_toolkit::delegate_dispatch2!(App);

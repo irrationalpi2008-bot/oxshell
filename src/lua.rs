@@ -1,0 +1,550 @@
+//! The `ox` Lua API.
+
+use crate::app::App;
+use mlua::{Function, Lua, LuaSerdeExt, RegistryKey, Table, UserData, UserDataFields, UserDataMethods, Value};
+use smithay_client_toolkit::reexports::calloop::{
+    channel::Sender,
+    timer::{TimeoutAction, Timer},
+    LoopHandle, RegistrationToken,
+};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read};
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::rc::Rc;
+use std::time::Duration;
+
+pub enum Cmd {
+    Panel(Rc<Spec>),
+    Sync(u64),
+    Quit,
+    Reload,
+}
+
+pub enum Msg {
+    Line(u64, String),
+    Exit(u64, i32, Option<String>),
+    Ipc(Vec<String>, std::sync::mpsc::Sender<String>),
+    Event(String, serde_json::Value),
+}
+
+#[derive(Clone, Debug)]
+pub struct PanelOpts {
+    pub anchor: String,
+    pub width: u32,
+    pub height: u32,
+    pub layer: String,
+    /// None = 0, Some(-2) = auto (size along anchored edge)
+    pub exclusive: i32,
+    pub namespace: String,
+    pub screen: Option<String>,
+    pub keyboard: String,
+    pub margin: [i32; 4],
+}
+
+pub struct Spec {
+    pub id: u64,
+    pub draw: RegistryKey,
+    pub on_key: RefCell<Option<RegistryKey>>,
+    pub opts: RefCell<PanelOpts>,
+    pub visible: Cell<bool>,
+}
+
+struct Proc {
+    pid: u32,
+    on_line: Option<RegistryKey>,
+    on_exit: Option<RegistryKey>,
+}
+
+pub struct Host {
+    pub handle: LoopHandle<'static, App>,
+    pub tx: Sender<Msg>,
+    pub cmds: Vec<Cmd>,
+    procs: HashMap<u64, Proc>,
+    timers: HashMap<u64, RegistrationToken>,
+    pub ipc: HashMap<String, RegistryKey>,
+    next_id: u64,
+    pub outputs: Vec<String>,
+    pub cfg_dir: PathBuf,
+    pub text: Rc<RefCell<crate::text::Text>>,
+    pub images: Rc<RefCell<crate::image::Images>>,
+}
+
+impl Host {
+    pub fn new(
+        handle: LoopHandle<'static, App>,
+        tx: Sender<Msg>,
+        cfg_dir: PathBuf,
+        text: Rc<RefCell<crate::text::Text>>,
+        images: Rc<RefCell<crate::image::Images>>,
+    ) -> Self {
+        Host {
+            handle,
+            tx,
+            cmds: vec![],
+            procs: HashMap::new(),
+            timers: HashMap::new(),
+            ipc: HashMap::new(),
+            next_id: 1,
+            outputs: vec![],
+            cfg_dir,
+            text,
+            images,
+        }
+    }
+    fn id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+    pub fn child_pids(&self) -> Vec<u32> {
+        self.procs.values().map(|p| p.pid).collect()
+    }
+}
+
+fn host(lua: &Lua) -> mlua::AppDataRefMut<'_, Host> {
+    lua.app_data_mut::<Host>().expect("host")
+}
+
+/// Turn a Lua argv (string -> `sh -c`, or table of strings) into a Command.
+fn command(v: Value) -> mlua::Result<Command> {
+    let argv: Vec<String> = match v {
+        Value::String(s) => vec!["sh".into(), "-c".into(), s.to_str()?.to_string()],
+        Value::Table(t) => t.sequence_values::<String>().collect::<mlua::Result<_>>()?,
+        _ => return Err(mlua::Error::runtime("argv must be a string or a list")),
+    };
+    if argv.is_empty() {
+        return Err(mlua::Error::runtime("empty argv"));
+    }
+    let mut c = Command::new(&argv[0]);
+    c.args(&argv[1..]);
+    Ok(c)
+}
+
+fn thread(f: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new().stack_size(128 * 1024).spawn(f);
+}
+
+enum Mode {
+    Lines,
+    Collect,
+}
+
+fn spawn(lua: &Lua, argv: Value, mode: Mode, on_line: Option<Function>, on_exit: Option<Function>) -> mlua::Result<u64> {
+    let mut c = command(argv)?;
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit());
+    unsafe {
+        c.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+            Ok(())
+        });
+    }
+    let mut child = c.spawn().map_err(mlua::Error::external)?;
+    let mut h = host(lua);
+    let id = h.id();
+    let tx = h.tx.clone();
+    let on_line = on_line.map(|f| lua.create_registry_value(f)).transpose()?;
+    let on_exit = on_exit.map(|f| lua.create_registry_value(f)).transpose()?;
+    h.procs.insert(id, Proc { pid: child.id(), on_line, on_exit });
+    let stdout = child.stdout.take().unwrap();
+    thread(move || {
+        let mut collected = None;
+        match mode {
+            Mode::Lines => {
+                for line in BufReader::new(stdout).lines() {
+                    let Ok(l) = line else { break };
+                    if tx.send(Msg::Line(id, l)).is_err() {
+                        break;
+                    }
+                }
+            }
+            Mode::Collect => {
+                let mut s = String::new();
+                let _ = BufReader::new(stdout).read_to_string(&mut s);
+                collected = Some(s);
+            }
+        }
+        let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
+        let _ = tx.send(Msg::Exit(id, code, collected));
+    });
+    Ok(id)
+}
+
+pub fn exec_detached(argv: Value) -> mlua::Result<()> {
+    let mut c = command(argv)?;
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    unsafe {
+        c.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = c.spawn().map_err(mlua::Error::external)?;
+    thread(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// Called by the app when a process message arrives. Returns the callback to run.
+pub fn proc_msg(lua: &Lua, msg: &Msg) -> Option<(Function, mlua::MultiValue)> {
+    let mut h = host(lua);
+    match msg {
+        Msg::Line(id, l) => {
+            let p = h.procs.get(id)?;
+            let f: Function = lua.registry_value(p.on_line.as_ref()?).ok()?;
+            let s = lua.create_string(l).ok()?;
+            Some((f, mlua::MultiValue::from_vec(vec![Value::String(s)])))
+        }
+        Msg::Exit(id, code, out) => {
+            let p = h.procs.remove(id)?;
+            let f: Function = lua.registry_value(p.on_exit.as_ref()?).ok()?;
+            let mut args = vec![];
+            if let Some(o) = out {
+                args.push(Value::String(lua.create_string(o).ok()?));
+            }
+            args.push(Value::Integer(*code as i64));
+            Some((f, mlua::MultiValue::from_vec(args)))
+        }
+        _ => None,
+    }
+}
+
+pub fn parse_opts(t: &Table, base: Option<PanelOpts>) -> mlua::Result<PanelOpts> {
+    let mut o = base.unwrap_or(PanelOpts {
+        anchor: "top left right".into(),
+        width: 0,
+        height: 30,
+        layer: "top".into(),
+        exclusive: 0,
+        namespace: "oxshell".into(),
+        screen: None,
+        keyboard: "none".into(),
+        margin: [0; 4],
+    });
+    if let Some(v) = t.get::<Option<String>>("anchor")? {
+        o.anchor = v;
+    }
+    if let Some(v) = t.get::<Option<u32>>("width")? {
+        o.width = v;
+    }
+    if let Some(v) = t.get::<Option<u32>>("height")? {
+        o.height = v;
+    }
+    if let Some(v) = t.get::<Option<String>>("layer")? {
+        o.layer = v;
+    }
+    match t.get::<Value>("exclusive")? {
+        Value::Boolean(true) => o.exclusive = -2,
+        Value::Boolean(false) => o.exclusive = 0,
+        Value::Integer(i) => o.exclusive = i as i32,
+        Value::Number(n) => o.exclusive = n as i32,
+        _ => {}
+    }
+    if let Some(v) = t.get::<Option<String>>("namespace")? {
+        o.namespace = v;
+    }
+    match t.get::<Value>("screen")? {
+        Value::String(s) => o.screen = Some(s.to_str()?.to_string()),
+        Value::Boolean(false) => o.screen = None,
+        _ => {}
+    }
+    if let Some(v) = t.get::<Option<String>>("keyboard")? {
+        o.keyboard = v;
+    }
+    match t.get::<Value>("margin")? {
+        Value::Integer(i) => o.margin = [i as i32; 4],
+        Value::Number(n) => o.margin = [n as i32; 4],
+        Value::Table(m) => {
+            for (i, k) in ["top", "right", "bottom", "left"].iter().enumerate() {
+                if let Some(v) = m.get::<Option<i32>>(*k)? {
+                    o.margin[i] = v;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(o)
+}
+
+pub struct PanelRef(pub Rc<Spec>);
+
+impl UserData for PanelRef {
+    fn add_fields<F: UserDataFields<Self>>(f: &mut F) {
+        f.add_field_method_get("visible", |_, this| Ok(this.0.visible.get()));
+        f.add_field_method_get("id", |_, this| Ok(this.0.id));
+    }
+    fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
+        fn set_vis(lua: &Lua, this: &PanelRef, v: bool) {
+            if this.0.visible.get() != v {
+                this.0.visible.set(v);
+                host(lua).cmds.push(Cmd::Sync(this.0.id));
+            }
+        }
+        m.add_method("show", |lua, this, ()| {
+            set_vis(lua, this, true);
+            Ok(())
+        });
+        m.add_method("hide", |lua, this, ()| {
+            set_vis(lua, this, false);
+            Ok(())
+        });
+        m.add_method("toggle", |lua, this, ()| {
+            set_vis(lua, this, !this.0.visible.get());
+            Ok(this.0.visible.get())
+        });
+        m.add_method("set", |lua, this, t: Table| {
+            let o = parse_opts(&t, Some(this.0.opts.borrow().clone()))?;
+            *this.0.opts.borrow_mut() = o;
+            if let Some(k) = t.get::<Option<Function>>("key")? {
+                *this.0.on_key.borrow_mut() = Some(lua.create_registry_value(k)?);
+            }
+            host(lua).cmds.push(Cmd::Sync(this.0.id));
+            Ok(())
+        });
+    }
+}
+
+fn timer(lua: &Lua, ms: u64, f: Function, repeat: bool, now: bool) -> mlua::Result<u64> {
+    let key = Rc::new(lua.create_registry_value(f)?);
+    let mut h = host(lua);
+    let id = h.id();
+    let d = Duration::from_millis(ms.max(1));
+    let first = if now { Duration::ZERO } else { d };
+    let tok = h
+        .handle
+        .insert_source(Timer::from_duration(first), move |_, _, app: &mut App| {
+            if let Ok(f) = app.lua.registry_value::<Function>(&key) {
+                app.call(&f, ());
+            }
+            if repeat {
+                TimeoutAction::ToDuration(d)
+            } else {
+                if let Some(mut h) = app.lua.app_data_mut::<Host>() {
+                    h.timers.remove(&id);
+                }
+                TimeoutAction::Drop
+            }
+        })
+        .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+    h.timers.insert(id, tok);
+    Ok(id)
+}
+
+const PRELUDE: &str = include_str!("prelude.lua");
+
+pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
+    let cfg_dir = host_data.cfg_dir.clone();
+    lua.set_app_data(host_data);
+    let ox = lua.create_table()?;
+
+    ox.set(
+        "panel",
+        lua.create_function(|lua, t: Table| {
+            let draw: Function = t.get("draw")?;
+            let opts = parse_opts(&t, None)?;
+            let on_key = t.get::<Option<Function>>("key")?.map(|f| lua.create_registry_value(f)).transpose()?;
+            let visible = t.get::<Option<bool>>("visible")?.unwrap_or(true);
+            let id = host(lua).id();
+            let spec = Rc::new(Spec {
+                id,
+                draw: lua.create_registry_value(draw)?,
+                on_key: RefCell::new(on_key),
+                opts: RefCell::new(opts),
+                visible: Cell::new(visible),
+            });
+            host(lua).cmds.push(Cmd::Panel(spec.clone()));
+            Ok(PanelRef(spec))
+        })?,
+    )?;
+
+    ox.set("timer", lua.create_function(|lua, (ms, f): (u64, Function)| timer(lua, ms, f, false, false))?)?;
+    ox.set(
+        "every",
+        lua.create_function(|lua, (ms, f, now): (u64, Function, Option<bool>)| timer(lua, ms, f, true, now.unwrap_or(false)))?,
+    )?;
+    ox.set(
+        "cancel",
+        lua.create_function(|lua, id: u64| {
+            let mut h = host(lua);
+            if let Some(tok) = h.timers.remove(&id) {
+                h.handle.remove(tok);
+            }
+            Ok(())
+        })?,
+    )?;
+
+    ox.set("exec", lua.create_function(|_, argv: Value| exec_detached(argv))?)?;
+    ox.set(
+        "run",
+        lua.create_function(|lua, (argv, f): (Value, Option<Function>)| spawn(lua, argv, Mode::Collect, None, f))?,
+    )?;
+    ox.set(
+        "spawn",
+        lua.create_function(|lua, (argv, t): (Value, Option<Table>)| {
+            let line = t.as_ref().map(|t| t.get::<Option<Function>>("line")).transpose()?.flatten();
+            let exit = t.as_ref().map(|t| t.get::<Option<Function>>("exit")).transpose()?.flatten();
+            spawn(lua, argv, Mode::Lines, line, exit)
+        })?,
+    )?;
+    ox.set(
+        "kill",
+        lua.create_function(|lua, id: u64| {
+            if let Some(p) = host(lua).procs.get(&id) {
+                unsafe { libc::kill(p.pid as i32, libc::SIGTERM) };
+            }
+            Ok(())
+        })?,
+    )?;
+    // Blocking capture for tiny, fast commands only (e.g. reading one value at startup).
+    ox.set(
+        "sh",
+        lua.create_function(|_, argv: Value| {
+            let mut c = command(argv)?;
+            let o = c.stderr(Stdio::null()).output().map_err(mlua::Error::external)?;
+            Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+        })?,
+    )?;
+
+    ox.set(
+        "ipc",
+        lua.create_function(|lua, (target, t): (String, Table)| {
+            let k = lua.create_registry_value(t)?;
+            host(lua).ipc.insert(target, k);
+            Ok(())
+        })?,
+    )?;
+    let json = lua.create_table()?;
+    json.set(
+        "decode",
+        lua.create_function(|lua, s: mlua::LuaString| {
+            match serde_json::from_slice::<serde_json::Value>(&s.as_bytes()) {
+                Ok(v) => lua.to_value_with(
+                    &v,
+                    mlua::serde::SerializeOptions::new().serialize_none_to_null(false).serialize_unit_to_null(false),
+                ),
+                Err(_) => Ok(Value::Nil),
+            }
+        })?,
+    )?;
+    json.set(
+        "encode",
+        lua.create_function(|lua, v: Value| {
+            let j: serde_json::Value = lua.from_value(v)?;
+            Ok(j.to_string())
+        })?,
+    )?;
+    ox.set("json", json)?;
+
+    ox.set(
+        "read",
+        lua.create_function(|_, p: String| Ok(std::fs::read_to_string(expand(&p)).ok()))?,
+    )?;
+    ox.set(
+        "write",
+        lua.create_function(|_, (p, s): (String, mlua::LuaString)| {
+            let p = expand(&p);
+            if let Some(d) = p.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            Ok(std::fs::write(p, s.as_bytes()).is_ok())
+        })?,
+    )?;
+    ox.set("exists", lua.create_function(|_, p: String| Ok(expand(&p).exists()))?)?;
+    ox.set(
+        "ls",
+        lua.create_function(|_, p: String| {
+            let mut v: Vec<String> = std::fs::read_dir(expand(&p))
+                .map(|r| r.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+                .unwrap_or_default();
+            v.sort();
+            Ok(v)
+        })?,
+    )?;
+    ox.set("env", lua.create_function(|_, k: String| Ok(std::env::var(k).ok()))?)?;
+    ox.set(
+        "time",
+        lua.create_function(|_, (fmt, t): (Option<String>, Option<i64>)| {
+            let dt = match t {
+                Some(t) => chrono::DateTime::from_timestamp(t, 0)
+                    .map(|d| d.with_timezone(&chrono::Local))
+                    .unwrap_or_else(chrono::Local::now),
+                None => chrono::Local::now(),
+            };
+            Ok(dt.format(fmt.as_deref().unwrap_or("%H:%M")).to_string())
+        })?,
+    )?;
+    ox.set(
+        "now",
+        lua.create_function(|_, ()| {
+            Ok(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0))
+        })?,
+    )?;
+    ox.set("outputs", lua.create_function(|lua, ()| Ok(host(lua).outputs.clone()))?)?;
+    ox.set(
+        "quit",
+        lua.create_function(|lua, ()| {
+            host(lua).cmds.push(Cmd::Quit);
+            Ok(())
+        })?,
+    )?;
+    ox.set(
+        "reload",
+        lua.create_function(|lua, ()| {
+            host(lua).cmds.push(Cmd::Reload);
+            Ok(())
+        })?,
+    )?;
+    ox.set(
+        "font",
+        lua.create_function(|lua, (family, size): (Option<String>, Option<f32>)| {
+            let t = host(lua).text.clone();
+            let mut t = t.borrow_mut();
+            if let Some(f) = family {
+                t.family = f;
+            }
+            if let Some(s) = size {
+                t.size = s;
+            }
+            Ok(())
+        })?,
+    )?;
+    ox.set(
+        "icon",
+        lua.create_function(|lua, name: String| {
+            let i = host(lua).images.clone();
+            let p = i.borrow_mut().lookup_icon(&name);
+            Ok(p.map(|p| p.to_string_lossy().into_owned()))
+        })?,
+    )?;
+    // ox.argb(key, w, h, bytes): register raw ARGB32 pixels as an image usable by ui:image(key)
+    ox.set(
+        "argb",
+        lua.create_function(|lua, (key, w, h, data): (String, u32, u32, mlua::LuaString)| {
+            let i = host(lua).images.clone();
+            i.borrow_mut().insert_argb(&key, w, h, &data.as_bytes());
+            Ok(())
+        })?,
+    )?;
+    ox.set("redraw", lua.create_function(|_, ()| Ok(()))?)?;
+    ox.set("config_dir", cfg_dir.to_string_lossy().to_string())?;
+    ox.set("pid", std::process::id())?;
+
+    lua.globals().set("ox", ox)?;
+    // `require` finds modules next to shell.lua
+    let package: Table = lua.globals().get("package")?;
+    let path: String = package.get("path")?;
+    package.set("path", format!("{0}/?.lua;{0}/?/init.lua;{path}", cfg_dir.display()))?;
+
+    lua.load(PRELUDE).set_name("=prelude").exec()?;
+    Ok(())
+}
+
+pub fn expand(p: &str) -> PathBuf {
+    if let Some(r) = p.strip_prefix("~/") {
+        PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(r)
+    } else {
+        PathBuf::from(p)
+    }
+}

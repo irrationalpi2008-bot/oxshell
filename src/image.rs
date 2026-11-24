@@ -1,0 +1,203 @@
+//! Image loading (PNG / SVG / raw ARGB) and freedesktop icon-theme lookup.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use tiny_skia::Pixmap;
+
+struct Theme {
+    root: Vec<PathBuf>,
+    dirs: Vec<String>,
+    inherits: Vec<String>,
+}
+
+pub struct Images {
+    cache: HashMap<(String, u32), Option<Rc<Pixmap>>>,
+    raw: HashMap<String, Rc<Pixmap>>,
+    themes: HashMap<String, Option<Theme>>,
+    icon_paths: HashMap<String, Option<PathBuf>>,
+    pub theme: String,
+}
+
+fn data_dirs() -> Vec<PathBuf> {
+    let mut v = vec![];
+    if let Ok(h) = std::env::var("HOME") {
+        v.push(PathBuf::from(&h).join(".local/share/icons"));
+        v.push(PathBuf::from(&h).join(".icons"));
+    }
+    let xdg = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    for d in xdg.split(':').filter(|s| !s.is_empty()) {
+        v.push(PathBuf::from(d).join("icons"));
+    }
+    v
+}
+
+fn gtk_theme() -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    for f in [".config/gtk-4.0/settings.ini", ".config/gtk-3.0/settings.ini"] {
+        if let Ok(s) = std::fs::read_to_string(Path::new(&home).join(f)) {
+            for l in s.lines() {
+                if let Some(v) = l.trim().strip_prefix("gtk-icon-theme-name") {
+                    return v.trim_start_matches([' ', '=']).trim().trim_matches('"').to_string();
+                }
+            }
+        }
+    }
+    "hicolor".into()
+}
+
+impl Images {
+    pub fn new() -> Self {
+        Images {
+            cache: HashMap::new(),
+            raw: HashMap::new(),
+            themes: HashMap::new(),
+            icon_paths: HashMap::new(),
+            theme: gtk_theme(),
+        }
+    }
+
+    fn load_theme(&mut self, name: &str) -> bool {
+        if !self.themes.contains_key(name) {
+            let roots: Vec<PathBuf> = data_dirs().into_iter().map(|d| d.join(name)).filter(|d| d.is_dir()).collect();
+            let mut t = None;
+            for r in &roots {
+                if let Ok(s) = std::fs::read_to_string(r.join("index.theme")) {
+                    let mut dirs = vec![];
+                    let mut inherits = vec![];
+                    for l in s.lines() {
+                        if let Some(v) = l.strip_prefix("Directories=") {
+                            dirs.extend(v.split(',').filter(|x| !x.is_empty()).map(String::from));
+                        } else if let Some(v) = l.strip_prefix("ScaledDirectories=") {
+                            dirs.extend(v.split(',').filter(|x| !x.is_empty()).map(String::from));
+                        } else if let Some(v) = l.strip_prefix("Inherits=") {
+                            inherits = v.split(',').filter(|x| !x.is_empty()).map(String::from).collect();
+                        }
+                    }
+                    t = Some(Theme { root: roots.clone(), dirs, inherits });
+                    break;
+                }
+            }
+            self.themes.insert(name.to_string(), t);
+        }
+        self.themes.get(name).is_some_and(|t| t.is_some())
+    }
+
+    /// Resolve an icon name to a file path (prefers SVG, then larger PNGs).
+    pub fn lookup_icon(&mut self, name: &str) -> Option<PathBuf> {
+        if let Some(p) = self.icon_paths.get(name) {
+            return p.clone();
+        }
+        let mut order = vec![self.theme.clone()];
+        let mut seen = std::collections::HashSet::new();
+        let mut found = None;
+        let mut i = 0;
+        while i < order.len() && found.is_none() {
+            let tn = order[i].clone();
+            i += 1;
+            if !seen.insert(tn.clone()) || !self.load_theme(&tn) {
+                continue;
+            }
+            let t = self.themes[&tn].as_ref().unwrap();
+            let mut best: Option<(i32, PathBuf)> = None;
+            for root in &t.root {
+                for d in &t.dirs {
+                    for ext in ["svg", "png"] {
+                        let p = root.join(d).join(format!("{name}.{ext}"));
+                        if p.is_file() {
+                            let score = if ext == "svg" {
+                                1000
+                            } else {
+                                d.split(['/', 'x', '@']).filter_map(|x| x.parse::<i32>().ok()).next().unwrap_or(1)
+                            };
+                            if best.as_ref().is_none_or(|b| score > b.0) {
+                                best = Some((score, p));
+                            }
+                        }
+                    }
+                }
+            }
+            found = best.map(|b| b.1);
+            for inh in t.inherits.clone() {
+                order.push(inh);
+            }
+            if i == order.len() && !seen.contains("hicolor") {
+                order.push("hicolor".into());
+            }
+        }
+        if found.is_none() {
+            for ext in ["svg", "png", "xpm"] {
+                let p = PathBuf::from(format!("/usr/share/pixmaps/{name}.{ext}"));
+                if p.is_file() && ext != "xpm" {
+                    found = Some(p);
+                    break;
+                }
+            }
+        }
+        self.icon_paths.insert(name.to_string(), found.clone());
+        found
+    }
+
+    /// Register raw ARGB32 (network byte order, as in StatusNotifierItem) pixels under a key.
+    pub fn insert_argb(&mut self, key: &str, w: u32, h: u32, argb: &[u8]) {
+        if let Some(mut pm) = Pixmap::new(w, h) {
+            let d = pm.data_mut();
+            for (i, px) in argb.chunks_exact(4).enumerate().take((w * h) as usize) {
+                let a = px[0] as u32;
+                d[i * 4] = (px[1] as u32 * a / 255) as u8;
+                d[i * 4 + 1] = (px[2] as u32 * a / 255) as u8;
+                d[i * 4 + 2] = (px[3] as u32 * a / 255) as u8;
+                d[i * 4 + 3] = a as u8;
+            }
+            self.raw.insert(key.to_string(), Rc::new(pm));
+            self.cache.retain(|k, _| k.0 != key);
+        }
+    }
+
+    /// Get an image by path, `raw:` key, or icon name, rendered at `px` pixels.
+    pub fn get(&mut self, src: &str, px: u32) -> Option<Rc<Pixmap>> {
+        let px = px.clamp(1, 1024);
+        if let Some(r) = self.raw.get(src) {
+            return Some(r.clone());
+        }
+        let k = (src.to_string(), px);
+        if let Some(v) = self.cache.get(&k) {
+            return v.clone();
+        }
+        if self.cache.len() > 512 {
+            self.cache.clear();
+        }
+        let path = if src.starts_with('/') || src.starts_with('~') {
+            let s = if let Some(rest) = src.strip_prefix("~/") {
+                format!("{}/{}", std::env::var("HOME").unwrap_or_default(), rest)
+            } else {
+                src.strip_prefix("file://").unwrap_or(src).to_string()
+            };
+            Some(PathBuf::from(s))
+        } else if let Some(p) = src.strip_prefix("file://") {
+            Some(PathBuf::from(p))
+        } else {
+            self.lookup_icon(src)
+        };
+        let img = path.and_then(|p| load(&p, px)).map(Rc::new);
+        self.cache.insert(k, img.clone());
+        img
+    }
+}
+
+fn load(p: &Path, px: u32) -> Option<Pixmap> {
+    let data = std::fs::read(p).ok()?;
+    let is_svg = p.extension().is_some_and(|e| e == "svg" || e == "svgz") || data.starts_with(b"<");
+    if is_svg {
+        let tree = resvg::usvg::Tree::from_data(&data, &resvg::usvg::Options::default()).ok()?;
+        let size = tree.size();
+        let s = px as f32 / size.width().max(size.height());
+        let w = (size.width() * s).ceil().max(1.0) as u32;
+        let h = (size.height() * s).ceil().max(1.0) as u32;
+        let mut pm = Pixmap::new(w, h)?;
+        resvg::render(&tree, tiny_skia::Transform::from_scale(s, s), &mut pm.as_mut());
+        Some(pm)
+    } else {
+        Pixmap::decode_png(&data).ok()
+    }
+}

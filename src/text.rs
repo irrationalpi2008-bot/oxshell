@@ -48,7 +48,7 @@ impl Text {
 
     fn ensure(&mut self, key: &Key) -> &mut Entry {
         if !self.cache.contains_key(key) {
-            let px = key.size as f32 / 100.0;
+            let px = (key.size as f32 / 100.0).max(1.0);
             let metrics = Metrics::new(px, (px * 1.3).ceil());
             let mut buf = Buffer::new(&mut self.fs, metrics);
             if key.wrap > 0 {

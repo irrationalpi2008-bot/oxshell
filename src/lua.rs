@@ -34,6 +34,8 @@ pub enum Msg {
     Event(String, serde_json::Value),
     /// raw ARGB32 icon pixels for the image cache (key, w, h, data)
     Pixmap(String, u32, u32, Vec<u8>),
+    /// drop raw images whose key starts with prefix and is not in the list
+    PrunePixmaps(String, Vec<String>),
     /// async result for a registered Lua callback: args as a JSON array
     Callback(u64, serde_json::Value),
 }
@@ -159,10 +161,25 @@ fn host(lua: &Lua) -> mlua::AppDataRefMut<'_, Host> {
 }
 
 /// Turn a Lua argv (string -> `sh -c`, or table of strings) into a Command.
+/// Arguments are passed as raw bytes (argv need not be UTF-8).
 fn command(v: Value) -> mlua::Result<Command> {
-    let argv: Vec<String> = match v {
-        Value::String(s) => vec!["sh".into(), "-c".into(), s.to_str()?.to_string()],
-        Value::Table(t) => t.sequence_values::<String>().collect::<mlua::Result<_>>()?,
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let os = |s: &mlua::LuaString| OsString::from_vec(s.as_bytes().to_vec());
+    let argv: Vec<OsString> = match v {
+        Value::String(s) => vec!["sh".into(), "-c".into(), os(&s)],
+        Value::Table(t) => {
+            let mut v = vec![];
+            for x in t.sequence_values::<Value>() {
+                match x? {
+                    Value::String(s) => v.push(os(&s)),
+                    Value::Integer(i) => v.push(i.to_string().into()),
+                    Value::Number(n) => v.push(n.to_string().into()),
+                    other => return Err(mlua::Error::runtime(format!("argv: unexpected {}", other.type_name()))),
+                }
+            }
+            v
+        }
         _ => return Err(mlua::Error::runtime("argv must be a string or a list")),
     };
     if argv.is_empty() {
@@ -171,6 +188,33 @@ fn command(v: Value) -> mlua::Result<Command> {
     let mut c = Command::new(&argv[0]);
     c.args(&argv[1..]);
     Ok(c)
+}
+
+/// Read lines tolerating invalid UTF-8 (lossy), so one bad byte never ends a stream.
+fn for_each_line(r: impl Read, mut f: impl FnMut(String) -> bool) {
+    let mut r = BufReader::new(r);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match r.read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                while matches!(buf.last(), Some(b'\n' | b'\r')) {
+                    buf.pop();
+                }
+                if !f(String::from_utf8_lossy(&buf).into_owned()) {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// SIGTERM a child's whole process group (spawned children lead their own group).
+pub fn kill_group(pid: u32) {
+    if pid > 0 && pid <= i32::MAX as u32 {
+        unsafe { libc::kill(-(pid as i32), libc::SIGTERM) };
+    }
 }
 
 fn thread(f: impl FnOnce() + Send + 'static) {
@@ -187,6 +231,8 @@ fn spawn(lua: &Lua, argv: Value, mode: Mode, on_line: Option<Function>, on_exit:
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit());
     unsafe {
         c.pre_exec(|| {
+            // own process group, so ox.kill / reload reach `sh -c` pipelines too
+            libc::setpgid(0, 0);
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
             Ok(())
         });
@@ -202,18 +248,11 @@ fn spawn(lua: &Lua, argv: Value, mode: Mode, on_line: Option<Function>, on_exit:
     thread(move || {
         let mut collected = None;
         match mode {
-            Mode::Lines => {
-                for line in BufReader::new(stdout).lines() {
-                    let Ok(l) = line else { break };
-                    if tx.send(Msg::Line(id, l)).is_err() {
-                        break;
-                    }
-                }
-            }
+            Mode::Lines => for_each_line(stdout, |l| tx.send(Msg::Line(id, l)).is_ok()),
             Mode::Collect => {
-                let mut s = String::new();
-                let _ = BufReader::new(stdout).read_to_string(&mut s);
-                collected = Some(s);
+                let mut b = Vec::new();
+                let _ = BufReader::new(stdout).read_to_end(&mut b);
+                collected = Some(String::from_utf8_lossy(&b).into_owned());
             }
         }
         let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
@@ -226,7 +265,15 @@ pub fn exec_detached(argv: Value) -> mlua::Result<()> {
     let mut c = command(argv)?;
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     unsafe {
+        // double fork: the intermediate exits at once (we reap it), the real
+        // program is re-parented to init / the subreaper and never becomes our
+        // zombie — not even across a hot-reload exec
         c.pre_exec(|| {
+            match libc::fork() {
+                -1 => return Err(std::io::Error::last_os_error()),
+                0 => {}
+                _ => libc::_exit(0),
+            }
             libc::setsid();
             Ok(())
         });
@@ -480,9 +527,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             if let Some(s) = h.sockets.remove(&id) {
                 let _ = s.shutdown(std::net::Shutdown::Both);
             } else if let Some(p) = h.procs.get(&id) {
-                if p.pid > 0 {
-                    unsafe { libc::kill(p.pid as i32, libc::SIGTERM) };
-                }
+                kill_group(p.pid);
             }
             Ok(())
         })?,
@@ -504,12 +549,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             h.sockets.insert(id, s);
             let tx = h.tx.clone();
             thread(move || {
-                for line in BufReader::new(reader).lines() {
-                    let Ok(l) = line else { break };
-                    if tx.send(Msg::Line(id, l)).is_err() {
-                        return;
-                    }
-                }
+                for_each_line(reader, |l| tx.send(Msg::Line(id, l)).is_ok());
                 let _ = tx.send(Msg::Exit(id, 0, None));
             });
             Ok(id)
@@ -680,7 +720,9 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 t.family = f;
             }
             if let Some(s) = size {
-                t.size = s;
+                if s.is_finite() && s >= 1.0 {
+                    t.size = s;
+                }
             }
             Ok(())
         })?,

@@ -106,7 +106,9 @@ impl Frame {
             .and_then(|o| o.get::<Option<f32>>("wrap").ok().flatten())
             .map(|w| (w * self.scale).max(1.0) as u32)
             .unwrap_or(0);
-        Key { text: s.to_string(), family, size: (size * self.scale * 100.0).round() as u32, bold, wrap }
+        // cosmic-text asserts on a zero line height: clamp silly sizes from Lua
+        let size = if size.is_finite() { size.clamp(1.0, 2000.0) } else { 12.0 };
+        Key { text: s.to_string(), family, size: (size * self.scale * 100.0).round().max(100.0) as u32, bold, wrap }
     }
 
     /// Logical (w, h) of a key.
@@ -190,9 +192,10 @@ impl UserData for Frame {
         m.add_method_mut("image", |_, this, (x, y, w, h, src, o): (f32, f32, f32, f32, String, Option<Table>)| {
             let cover = o.as_ref().and_then(|o| o.get::<Option<bool>>("cover").ok().flatten()).unwrap_or(false);
             let opacity = o.as_ref().and_then(|o| o.get::<Option<f32>>("opacity").ok().flatten()).unwrap_or(1.0);
+            let cache = o.as_ref().and_then(|o| o.get::<Option<bool>>("cache").ok().flatten()).unwrap_or(false);
             let img = if cover {
                 let (pw, ph) = ((w * this.scale).round() as u32, (h * this.scale).round() as u32);
-                this.images.borrow_mut().get_cover(&src, pw, ph)
+                this.images.borrow_mut().get_cover(&src, pw, ph, cache)
             } else {
                 let px = ((w.max(h)) * this.scale).round() as u32;
                 this.images.borrow_mut().get(&src, px)

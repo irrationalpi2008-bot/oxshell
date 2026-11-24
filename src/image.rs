@@ -16,6 +16,7 @@ pub struct Images {
     raw: HashMap<String, Rc<Pixmap>>,
     themes: HashMap<String, Option<Theme>>,
     icon_paths: HashMap<String, Option<PathBuf>>,
+    cover: Option<((String, u32, u32), Rc<Pixmap>)>,
     pub theme: String,
 }
 
@@ -53,6 +54,7 @@ impl Images {
             raw: HashMap::new(),
             themes: HashMap::new(),
             icon_paths: HashMap::new(),
+            cover: None,
             theme: gtk_theme(),
         }
     }
@@ -138,6 +140,10 @@ impl Images {
         found
     }
 
+    pub fn prune_raw(&mut self, prefix: &str, keep: &[String]) {
+        self.raw.retain(|k, _| !k.starts_with(prefix) || keep.iter().any(|x| x == k));
+    }
+
     /// Register raw ARGB32 (network byte order, as in StatusNotifierItem) pixels under a key.
     pub fn insert_argb(&mut self, key: &str, w: u32, h: u32, argb: &[u8]) {
         if let Some(mut pm) = Pixmap::new(w, h) {
@@ -155,11 +161,28 @@ impl Images {
     }
 
     /// Large images (wallpapers) scaled to cover w x h. Only the scaled copy is kept.
-    pub fn get_cover(&mut self, src: &str, w: u32, h: u32) -> Option<Rc<Pixmap>> {
-        // Not cached: a full-screen image is several MB and is only drawn by
-        // lazy panels, so decode on demand and let it go right after.
+    /// Not cached by default: a full-screen image is several MB and is normally
+    /// drawn by lazy panels. `cache = true` keeps exactly one (for panels that
+    /// redraw often, e.g. a lock screen with a wallpaper).
+    pub fn get_cover(&mut self, src: &str, w: u32, h: u32, cache: bool) -> Option<Rc<Pixmap>> {
+        if cache {
+            if let Some((k, img)) = &self.cover {
+                if k.0 == src && k.1 == w && k.2 == h {
+                    return Some(img.clone());
+                }
+            }
+        }
         let path = crate::lua::expand(src.strip_prefix("file://").unwrap_or(src));
-        load_cover(&path, w, h).map(Rc::new)
+        let img = load_cover(&path, w, h).map(Rc::new);
+        if cache {
+            self.cover = img.clone().map(|i| ((src.to_string(), w, h), i));
+        }
+        img
+    }
+
+    /// Drop the cached cover image (call when the panel using it goes away).
+    pub fn drop_cover(&mut self) {
+        self.cover = None;
     }
 
     /// Get an image by path, `raw:` key, or icon name, rendered at `px` pixels.

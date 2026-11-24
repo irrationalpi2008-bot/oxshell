@@ -16,7 +16,9 @@ use zbus::blocking::Connection;
 static BUS: OnceLock<Option<Connection>> = OnceLock::new();
 
 pub fn bus() -> Option<&'static Connection> {
-    BUS.get_or_init(|| match Connection::session() {
+    BUS.get_or_init(|| match zbus::blocking::connection::Builder::session()
+        .and_then(|b| b.method_timeout(std::time::Duration::from_secs(5)).build())
+    {
         Ok(c) => Some(c),
         Err(e) => {
             eprintln!("oxshell: no session bus: {e}");
@@ -31,6 +33,52 @@ pub fn background(f: impl FnOnce(&Connection) + Send + 'static) {
     if let Some(c) = bus() {
         let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || f(c));
     }
+}
+
+/// Watch signals matching `rules` (each on its own filtered iterator, so method
+/// replies never queue up unread) and run `refresh` on a worker thread whenever
+/// one arrives. Bursts are coalesced: one refresh per `settle`.
+pub fn watch_signals(
+    name: &str,
+    conn: Connection,
+    rules: Vec<String>,
+    settle: std::time::Duration,
+    mut on_signal: impl FnMut(&zbus::Message) -> bool + Send + 'static,
+    mut refresh: impl FnMut(&Connection) -> bool + Send + 'static,
+) {
+    let (poke_tx, poke_rx) = std::sync::mpsc::channel::<zbus::Message>();
+    for r in rules {
+        let c = conn.clone();
+        let tx = poke_tx.clone();
+        let _ = std::thread::Builder::new().name(format!("{name}-sig")).stack_size(256 * 1024).spawn(move || {
+            let Ok(it) = zbus::blocking::MessageIterator::for_match_rule(r.as_str(), &c, Some(256)) else {
+                eprintln!("oxshell: cannot watch {r}");
+                return;
+            };
+            for m in it.flatten() {
+                if tx.send(m).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    drop(poke_tx);
+    let _ = std::thread::Builder::new().name(name.to_string()).stack_size(256 * 1024).spawn(move || {
+        if !refresh(&conn) {
+            return;
+        }
+        while let Ok(m) = poke_rx.recv() {
+            let mut relevant = on_signal(&m);
+            // coalesce a burst
+            std::thread::sleep(settle);
+            while let Ok(m) = poke_rx.try_recv() {
+                relevant |= on_signal(&m);
+            }
+            if relevant && !refresh(&conn) {
+                break;
+            }
+        }
+    });
 }
 
 fn err(e: impl std::fmt::Display) -> mlua::Error {

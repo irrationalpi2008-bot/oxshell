@@ -153,6 +153,10 @@ pub struct App {
     lock_state: SessionLockState,
     lock: Option<SessionLock>,
     lock_spec: Option<Rc<Spec>>,
+    /// ox.unlock() arrived before the compositor confirmed the lock
+    unlock_pending: bool,
+    /// a screen-less panel lost its surface; recreate on next flush
+    resync: bool,
     viewporter: Option<WpViewporter>,
     frac_mgr: Option<WpFractionalScaleManagerV1>,
 }
@@ -192,6 +196,8 @@ impl App {
             lock_state: SessionLockState::new(globals, qh),
             lock: None,
             lock_spec: None,
+            unlock_pending: false,
+            resync: false,
             viewporter: globals.bind(qh, 1..=1, NoEvents).ok(),
             frac_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
         })
@@ -250,7 +256,8 @@ impl App {
             };
         }
         ls.set_anchor(anchor);
-        ls.set_size(o.width, o.height);
+        let (w, h) = valid_size(anchor, o.width, o.height);
+        ls.set_size(w, h);
         let ez = if o.exclusive == -2 {
             let horiz = anchor.contains(Anchor::LEFT) && anchor.contains(Anchor::RIGHT);
             if horiz { o.height as i32 } else { o.width as i32 }
@@ -300,6 +307,13 @@ impl App {
             Ok(l) => {
                 self.lock = Some(l);
                 self.lock_spec = Some(spec);
+                self.unlock_pending = false;
+                // create lock surfaces right away: some compositors only confirm
+                // the lock once every output has a lock surface
+                let outs: Vec<_> = self.output_state.outputs().collect();
+                for o in outs {
+                    self.add_lock_surface(o);
+                }
             }
             Err(e) => {
                 eprintln!("oxshell: session lock unavailable: {e}");
@@ -310,6 +324,10 @@ impl App {
 
     fn add_lock_surface(&mut self, output: wl_output::WlOutput) {
         let (Some(lock), Some(spec)) = (self.lock.as_ref(), self.lock_spec.clone()) else { return };
+        let name = self.output_name(&output);
+        if self.panels.iter().any(|p| matches!(p.layer, Surf::Lock(_)) && p.output_name == name) {
+            return;
+        }
         let surface = self.compositor.create_surface(&self.qh);
         let scale = self.output_state.info(&output).map(|i| i.scale_factor).unwrap_or(1).max(1);
         surface.set_buffer_scale(scale);
@@ -334,16 +352,38 @@ impl App {
         });
     }
 
+    /// Exiting while locked would leave the compositor locked with no client.
+    fn quit(&mut self) {
+        if self.is_locked() {
+            eprintln!("oxshell: ignoring quit while the session is locked");
+        } else {
+            self.exit = true;
+        }
+    }
+
     pub fn is_locked(&self) -> bool {
         self.lock.is_some()
     }
 
     fn do_unlock(&mut self) {
+        match self.lock.as_ref() {
+            None => return,
+            // not confirmed yet: destroying it now could race the `locked` event
+            // (protocol error -> disconnected -> session stuck locked). Unlock
+            // as soon as the compositor confirms.
+            Some(l) if !l.is_locked() => {
+                self.unlock_pending = true;
+                return;
+            }
+            Some(_) => {}
+        }
         if let Some(l) = self.lock.take() {
             l.unlock();
         }
+        self.unlock_pending = false;
         self.panels.retain(|p| !matches!(p.layer, Surf::Lock(_)));
         self.lock_spec = None;
+        self.images.borrow_mut().drop_cover();
         trim();
         self.emit("unlocked", serde_json::Value::Null);
     }
@@ -364,7 +404,19 @@ impl App {
         for p in self.panels.iter_mut().filter(|p| p.spec.id == id) {
             let o = p.spec.opts.borrow();
             let Some(l) = p.layer.layer() else { continue };
-            l.set_size(o.width, o.height);
+            let mut anchor = Anchor::empty();
+            for a in o.anchor.split([' ', ',', '|']) {
+                anchor |= match a {
+                    "top" => Anchor::TOP,
+                    "bottom" => Anchor::BOTTOM,
+                    "left" => Anchor::LEFT,
+                    "right" => Anchor::RIGHT,
+                    "all" | "fill" => Anchor::all(),
+                    _ => Anchor::empty(),
+                };
+            }
+            let (w, h) = valid_size(anchor, o.width, o.height);
+            l.set_size(w, h);
             l.set_margin(o.margin[0], o.margin[1], o.margin[2], o.margin[3]);
             let ez = if o.exclusive == -2 {
                 if o.anchor.contains("left") && o.anchor.contains("right") { o.height as i32 } else { o.width as i32 }
@@ -425,9 +477,24 @@ impl App {
                     }
                     Cmd::Lock(spec) => self.do_lock(spec),
                     Cmd::Unlock => self.do_unlock(),
-                    Cmd::Quit => self.exit = true,
+                    Cmd::Quit => self.quit(),
                     Cmd::Reload => self.reload = true,
                 }
+            }
+        }
+        if std::mem::take(&mut self.resync) {
+            // visible screen-less panels whose surface the compositor closed
+            // (output unplugged / turned off) get a new one
+            let missing: Vec<u64> = self
+                .specs
+                .values()
+                .filter(|s| s.visible.get())
+                .filter(|s| matches!(s.opts.borrow().screen.as_deref(), None | Some("focused") | Some("")))
+                .filter(|s| !self.panels.iter().any(|p| p.spec.id == s.id))
+                .map(|s| s.id)
+                .collect();
+            for id in missing {
+                self.sync_spec(id);
             }
         }
         if self.dirty_all {
@@ -558,6 +625,7 @@ impl App {
                     self.call(&f, a);
                 }
             }
+            Msg::PrunePixmaps(prefix, keep) => self.images.borrow_mut().prune_raw(&prefix, &keep),
             Msg::Pixmap(key, w, h, data) => {
                 self.images.borrow_mut().insert_argb(&key, w, h, &data);
                 self.dirty_all = true;
@@ -582,14 +650,18 @@ impl App {
                     "ok".into()
                 }
                 "quit" => {
-                    self.exit = true;
-                    "ok".into()
+                    if self.is_locked() {
+                        "error: session is locked; unlock first".into()
+                    } else {
+                        self.exit = true;
+                        "ok".into()
+                    }
                 }
                 "ping" => "pong".into(),
                 "eval" => {
                     let code = args[2..].join(" ");
                     self.dirty_all = true;
-                    match self.lua.load(&code).eval::<Value>() {
+                    match self.lua.load(&code).set_name("=eval").eval::<Value>() {
                         Ok(v) => to_reply(&self.lua, v),
                         Err(e) => format!("error: {e}"),
                     }
@@ -616,6 +688,13 @@ impl App {
             Err(e) => format!("error: {e}"),
         }
     }
+}
+
+/// Layer-shell forbids a 0 size unless both opposite edges are anchored.
+fn valid_size(anchor: Anchor, w: u32, h: u32) -> (u32, u32) {
+    let w = if w == 0 && !(anchor.contains(Anchor::LEFT) && anchor.contains(Anchor::RIGHT)) { 1 } else { w };
+    let h = if h == 0 && !(anchor.contains(Anchor::TOP) && anchor.contains(Anchor::BOTTOM)) { 1 } else { h };
+    (w, h)
 }
 
 /// Hand freed heap pages back to the kernel (glibc keeps them otherwise).
@@ -657,6 +736,7 @@ impl OutputHandler for App {
     }
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         self.refresh_outputs();
+        self.resync = true;
         if self.lock.is_some() {
             self.add_lock_surface(o.clone());
         }
@@ -682,6 +762,7 @@ impl OutputHandler for App {
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         self.panels.retain(|p| p.layer.layer() != Some(layer));
+        self.resync = true;
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
         if let Some(p) = self.panels.iter_mut().find(|p| p.layer.layer() == Some(layer)) {
@@ -702,12 +783,16 @@ impl SessionLockHandler for App {
             self.add_lock_surface(o);
         }
         self.emit("locked", serde_json::Value::Null);
+        if self.unlock_pending {
+            self.do_unlock();
+        }
     }
     fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
         // compositor refused (another locker active) or ended the lock
         let was_locked = self.panels.iter().any(|p| matches!(p.layer, Surf::Lock(_)));
         self.lock = None;
         self.lock_spec = None;
+        self.unlock_pending = false;
         self.panels.retain(|p| !matches!(p.layer, Surf::Lock(_)));
         self.emit(if was_locked { "unlocked" } else { "lock-failed" }, serde_json::Value::Null);
     }

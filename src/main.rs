@@ -174,6 +174,33 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         TimeoutAction::ToDuration(Duration::from_millis(700))
     })?;
 
+    // children inherited from the image we replaced on hot reload: reap them
+    // (escalating to SIGKILL) so they don't linger as zombies
+    if let Ok(list) = std::env::var("OXSHELL_REAP") {
+        unsafe { std::env::remove_var("OXSHELL_REAP") };
+        let mut pending: Vec<i32> = list.split(',').filter_map(|p| p.parse().ok()).filter(|p| *p > 0).collect();
+        let mut tries = 0;
+        if !pending.is_empty() {
+            event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(200)), move |_, _, _| {
+                tries += 1;
+                pending.retain(|&pid| unsafe {
+                    let r = libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG);
+                    r == 0 // still running
+                });
+                if tries == 50 {
+                    for &pid in &pending {
+                        unsafe { libc::kill(-pid, libc::SIGKILL) };
+                    }
+                }
+                if pending.is_empty() || tries > 60 {
+                    TimeoutAction::Drop
+                } else {
+                    TimeoutAction::ToDuration(Duration::from_millis(200))
+                }
+            })?;
+        }
+    }
+
     match std::fs::read(&cfg.entry) {
         Ok(src) => {
             if let Err(e) = lua.load(&src[..]).set_name(format!("@{}", cfg.entry.display())).exec() {
@@ -187,15 +214,19 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     loop {
         event_loop.dispatch(None, &mut app)?;
         app.flush();
-        if app.exit {
+        if app.exit && !app.is_locked() {
             break;
         }
         // never exec while the session is locked: the lock would be dropped
         // without an unlock and the compositor would stay locked forever
         if app.reload && !app.is_locked() {
-            for pid in lua.app_data_ref::<lua::Host>().map(|h| h.child_pids()).unwrap_or_default() {
-                unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+            let pids = lua.app_data_ref::<lua::Host>().map(|h| h.child_pids()).unwrap_or_default();
+            for pid in &pids {
+                lua::kill_group(*pid);
             }
+            // the new image inherits these children; tell it to reap them
+            let list: Vec<String> = pids.iter().map(|p| p.to_string()).collect();
+            unsafe { std::env::set_var("OXSHELL_REAP", list.join(",")) };
             let _ = std::fs::remove_file(&sock);
             use std::os::unix::process::CommandExt;
             let err = std::process::Command::new(&exe).args(std::env::args().skip(1)).exec();
@@ -206,7 +237,7 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     }
     let _ = std::fs::remove_file(&sock);
     for pid in lua.app_data_ref::<lua::Host>().map(|h| h.child_pids()).unwrap_or_default() {
-        unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+        lua::kill_group(pid);
     }
     Ok(())
 }

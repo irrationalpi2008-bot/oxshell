@@ -5,9 +5,8 @@ use crate::lua::Msg;
 use serde_json::json;
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
-use zbus::blocking::{MessageIterator, Proxy, fdo::DBusProxy};
-use zbus::message::Type as MsgType;
+use std::time::Duration;
+use zbus::blocking::{Proxy, fdo::DBusProxy};
 use zbus::zvariant::OwnedValue;
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
@@ -51,53 +50,17 @@ fn snapshot(conn: &zbus::blocking::Connection) -> serde_json::Value {
 
 pub fn start(tx: Sender<Msg>) -> Result<bool, String> {
     let conn = bus().ok_or("no session bus")?.clone();
-    let dbus = DBusProxy::new(&conn).map_err(|e| e.to_string())?;
-    let rules = [
-        "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2'",
-        "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'",
-    ];
-    for r in rules {
-        if let Ok(rule) = zbus::MatchRule::try_from(r) {
-            dbus.add_match_rule(rule).map_err(|e| e.to_string())?;
-        }
-    }
-    std::thread::Builder::new()
-        .name("mpris".into())
-        .stack_size(256 * 1024)
-        .spawn(move || {
-            let _ = tx.send(Msg::Event("mpris".into(), snapshot(&conn)));
-            let it = MessageIterator::from(&conn);
-            let mut last = Instant::now() - Duration::from_secs(1);
-            for m in it {
-                let Ok(m) = m else { continue };
-                if m.message_type() != MsgType::Signal {
-                    continue;
-                }
-                let h = m.header();
-                let relevant = match (h.interface().map(|i| i.as_str()), h.member().map(|m| m.as_str())) {
-                    (Some("org.freedesktop.DBus.Properties"), Some("PropertiesChanged")) => {
-                        h.path().is_some_and(|p| p.as_str() == PATH)
-                    }
-                    (Some("org.freedesktop.DBus"), Some("NameOwnerChanged")) => m
-                        .body()
-                        .deserialize::<(String, String, String)>()
-                        .is_ok_and(|(n, _, _)| n.starts_with(PREFIX)),
-                    _ => false,
-                };
-                if !relevant {
-                    continue;
-                }
-                // coalesce bursts (players often send several property changes at once)
-                if last.elapsed() < Duration::from_millis(50) {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                last = Instant::now();
-                if tx.send(Msg::Event("mpris".into(), snapshot(&conn))).is_err() {
-                    break;
-                }
-            }
-        })
-        .map_err(|e| e.to_string())?;
+    super::watch_signals(
+        "mpris",
+        conn,
+        vec![
+            format!("type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='{PATH}'"),
+            "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'".into(),
+        ],
+        Duration::from_millis(60),
+        |_| true,
+        move |c| tx.send(Msg::Event("mpris".into(), snapshot(c))).is_ok(),
+    );
     Ok(true)
 }
 

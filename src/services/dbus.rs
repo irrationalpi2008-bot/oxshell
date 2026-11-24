@@ -18,7 +18,9 @@ static SYSTEM: OnceLock<Option<Connection>> = OnceLock::new();
 fn conn(bus: &str) -> Option<&'static Connection> {
     match bus {
         "system" => SYSTEM
-            .get_or_init(|| match Connection::system() {
+            .get_or_init(|| match zbus::blocking::connection::Builder::system()
+                .and_then(|b| b.method_timeout(std::time::Duration::from_secs(5)).build())
+            {
                 Ok(c) => Some(c),
                 Err(e) => {
                     eprintln!("oxshell: no system bus: {e}");
@@ -143,6 +145,9 @@ fn to_value(sig: &str, j: &J) -> Result<Value<'static>, String> {
         "d" => Value::F64(j.as_f64().ok_or_else(bad)?),
         "v" => Value::Value(Box::new(infer(j))),
         s if s.starts_with("a{") => {
+            if s.len() < 4 || !s.ends_with('}') {
+                return Err(bad());
+            }
             let inner = &s[2..s.len() - 1];
             let parts = split_sig(inner);
             let (ks, vs) = (parts.first().ok_or_else(bad)?, parts.get(1).ok_or_else(bad)?);
@@ -157,6 +162,9 @@ fn to_value(sig: &str, j: &J) -> Result<Value<'static>, String> {
         }
         s if s.starts_with('a') => {
             let es = &s[1..];
+            if es.is_empty() {
+                return Err(bad());
+            }
             let mut a = Array::new(&Signature::try_from(es).map_err(|e| e.to_string())?);
             for x in j.as_array().ok_or_else(bad)? {
                 a.append(to_value(es, x)?).map_err(|e| e.to_string())?;
@@ -164,6 +172,9 @@ fn to_value(sig: &str, j: &J) -> Result<Value<'static>, String> {
             Value::Array(a)
         }
         s if s.starts_with('(') => {
+            if s.len() < 3 || !s.ends_with(')') {
+                return Err(bad());
+            }
             let parts = split_sig(&s[1..s.len() - 1]);
             let arr = j.as_array().ok_or_else(bad)?;
             let mut b = StructureBuilder::new();
@@ -240,18 +251,13 @@ pub fn install(lua: &Lua, ox: &Table, tx: Sender<Msg>) -> mlua::Result<()> {
             for (ts, j) in split_sig(&sig).iter().zip(args_j.iter()) {
                 args.push(to_value(ts, j).map_err(mlua::Error::runtime)?);
             }
+            let bus = s(&o, "bus")?.unwrap_or_else(|| "session".into());
+            let dest = s(&o, "dest")?.ok_or_else(|| mlua::Error::runtime("dest required"))?;
+            let path = s(&o, "path")?.unwrap_or_else(|| "/".into());
+            let iface = s(&o, "iface")?;
+            let method = s(&o, "method")?.ok_or_else(|| mlua::Error::runtime("method required"))?;
             let id = lua::register_callback(lua, f, false)?;
-            call_async(
-                t.clone(),
-                id,
-                s(&o, "bus")?.unwrap_or_else(|| "session".into()),
-                s(&o, "dest")?.ok_or_else(|| mlua::Error::runtime("dest required"))?,
-                s(&o, "path")?.unwrap_or_else(|| "/".into()),
-                s(&o, "iface")?,
-                s(&o, "method")?.ok_or_else(|| mlua::Error::runtime("method required"))?,
-                args,
-                false,
-            );
+            call_async(t.clone(), id, bus, dest, path, iface, method, args, false);
             Ok(id)
         })?,
     )?;
@@ -260,15 +266,18 @@ pub fn install(lua: &Lua, ox: &Table, tx: Sender<Msg>) -> mlua::Result<()> {
     d.set(
         "get",
         lua.create_function(move |lua, (o, f): (Table, Option<Function>)| {
-            let id = lua::register_callback(lua, f, false)?;
             let iface = s(&o, "iface")?.unwrap_or_default();
             let prop = s(&o, "prop")?.ok_or_else(|| mlua::Error::runtime("prop required"))?;
+            let bus = s(&o, "bus")?.unwrap_or_else(|| "session".into());
+            let dest = s(&o, "dest")?.ok_or_else(|| mlua::Error::runtime("dest required"))?;
+            let path = s(&o, "path")?.unwrap_or_else(|| "/".into());
+            let id = lua::register_callback(lua, f, false)?;
             call_async(
                 t.clone(),
                 id,
-                s(&o, "bus")?.unwrap_or_else(|| "session".into()),
-                s(&o, "dest")?.ok_or_else(|| mlua::Error::runtime("dest required"))?,
-                s(&o, "path")?.unwrap_or_else(|| "/".into()),
+                bus,
+                dest,
+                path,
                 Some("org.freedesktop.DBus.Properties".into()),
                 "Get".into(),
                 vec![Value::from(iface), Value::from(prop)],
@@ -282,16 +291,20 @@ pub fn install(lua: &Lua, ox: &Table, tx: Sender<Msg>) -> mlua::Result<()> {
     d.set(
         "get_all",
         lua.create_function(move |lua, (o, f): (Table, Option<Function>)| {
+            let bus = s(&o, "bus")?.unwrap_or_else(|| "session".into());
+            let dest = s(&o, "dest")?.ok_or_else(|| mlua::Error::runtime("dest required"))?;
+            let path = s(&o, "path")?.unwrap_or_else(|| "/".into());
+            let iface = s(&o, "iface")?.unwrap_or_default();
             let id = lua::register_callback(lua, f, false)?;
             call_async(
                 t.clone(),
                 id,
-                s(&o, "bus")?.unwrap_or_else(|| "session".into()),
-                s(&o, "dest")?.ok_or_else(|| mlua::Error::runtime("dest required"))?,
-                s(&o, "path")?.unwrap_or_else(|| "/".into()),
+                bus,
+                dest,
+                path,
                 Some("org.freedesktop.DBus.Properties".into()),
                 "GetAll".into(),
-                vec![Value::from(s(&o, "iface")?.unwrap_or_default())],
+                vec![Value::from(iface)],
                 true,
             );
             Ok(id)
@@ -305,11 +318,18 @@ pub fn install(lua: &Lua, ox: &Table, tx: Sender<Msg>) -> mlua::Result<()> {
             let bus = s(&o, "bus")?.unwrap_or_else(|| "session".into());
             let rule = s(&o, "rule")?.ok_or_else(|| mlua::Error::runtime("rule required"))?;
             let rule = zbus::MatchRule::try_from(rule.as_str()).map_err(|e| mlua::Error::runtime(e.to_string()))?.to_owned();
-            let c = conn(&bus).ok_or_else(|| mlua::Error::runtime("no bus"))?;
-            let it = MessageIterator::for_match_rule(rule, c, Some(64)).map_err(|e| mlua::Error::runtime(e.to_string()))?;
             let id = lua::register_callback(lua, Some(f), true)?;
             let tx = t.clone();
             let _ = std::thread::Builder::new().name("dbus-watch".into()).stack_size(256 * 1024).spawn(move || {
+                // AddMatch is a blocking bus call: do it here, not on the UI thread
+                let Some(c) = conn(&bus) else { return };
+                let it = match MessageIterator::for_match_rule(rule, c, Some(256)) {
+                    Ok(it) => it,
+                    Err(e) => {
+                        eprintln!("oxshell: dbus.watch: {e}");
+                        return;
+                    }
+                };
                 for m in it {
                     let Ok(m) = m else { continue };
                     let h = m.header();
@@ -342,6 +362,13 @@ mod tests {
         assert_eq!(split_sig("sua{sv}as(ii)"), vec!["s", "u", "a{sv}", "as", "(ii)"]);
         assert_eq!(split_sig("aa{sv}v"), vec!["aa{sv}", "v"]);
         assert!(split_sig("").is_empty());
+    }
+
+    #[test]
+    fn rejects_malformed_signatures() {
+        for sig in ["a{", "(", "a", "a{s", "(s"] {
+            assert!(to_value(sig, &json!([])).is_err(), "{sig}");
+        }
     }
 
     #[test]

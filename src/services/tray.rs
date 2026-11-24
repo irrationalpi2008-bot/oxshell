@@ -8,10 +8,10 @@ use serde_json::json;
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-use zbus::blocking::{MessageIterator, Proxy, fdo::DBusProxy};
+use std::time::Duration;
+use zbus::blocking::Proxy;
 use zbus::fdo::RequestNameFlags;
-use zbus::message::{Header, Type as MsgType};
+use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
@@ -147,98 +147,81 @@ fn snapshot(conn: &zbus::blocking::Connection, list: &[String], tx: &Sender<Msg>
 
 pub fn start(tx: Sender<Msg>) -> Result<bool, String> {
     let conn = bus().ok_or("no session bus")?.clone();
-    let items: Items = Arc::new(Mutex::new(vec![]));
-    let own = conn.request_name_with_flags(WATCHER, RequestNameFlags::DoNotQueue.into()).is_ok();
-    if own {
-        conn.object_server()
-            .at(WATCHER_PATH, Watcher { items: items.clone() })
-            .map_err(|e| e.to_string())?;
-    }
-    let host = format!("org.kde.StatusNotifierHost-{}", std::process::id());
-    let _ = conn.request_name_with_flags(host.as_str(), RequestNameFlags::DoNotQueue.into());
-    if !own {
-        let _ = conn.call_method(Some(WATCHER), WATCHER_PATH, Some(WATCHER), "RegisterStatusNotifierHost", &(host.as_str(),));
-    }
-    let dbus = DBusProxy::new(&conn).map_err(|e| e.to_string())?;
-    for r in [
-        "type='signal',interface='org.kde.StatusNotifierWatcher'",
-        "type='signal',interface='org.kde.StatusNotifierItem'",
-        "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged'",
-    ] {
-        if let Ok(rule) = zbus::MatchRule::try_from(r) {
-            let _ = dbus.add_match_rule(rule);
-        }
-    }
-
+    // all blocking setup happens off the UI thread
     std::thread::Builder::new()
-        .name("tray".into())
+        .name("tray-setup".into())
         .stack_size(256 * 1024)
         .spawn(move || {
-            let current = |conn: &zbus::blocking::Connection| -> Vec<String> {
-                if own {
-                    items.lock().unwrap().clone()
-                } else {
-                    Proxy::new(conn, WATCHER, WATCHER_PATH, WATCHER)
-                        .ok()
-                        .and_then(|p| p.get_property::<Vec<String>>("RegisteredStatusNotifierItems").ok())
-                        .unwrap_or_default()
-                }
-            };
-            let _ = tx.send(Msg::Event("tray".into(), snapshot(&conn, &current(&conn), &tx)));
-            let mut last = Instant::now() - Duration::from_secs(1);
-            for m in MessageIterator::from(&conn) {
-                let Ok(m) = m else { continue };
-                if m.message_type() != MsgType::Signal {
-                    continue;
-                }
-                let h = m.header();
-                let iface = h.interface().map(|i| i.to_string()).unwrap_or_default();
-                let relevant = match iface.as_str() {
-                    "org.kde.StatusNotifierWatcher" | "org.kde.StatusNotifierItem" => true,
-                    "org.freedesktop.DBus" => {
-                        // an item's owner vanished
-                        match m.body().deserialize::<(String, String, String)>() {
-                            Ok((name, _old, new)) if new.is_empty() => {
-                                let prefix = format!("{name}/");
-                                let mut v = items.lock().unwrap();
-                                let before = v.len();
-                                let gone: Vec<String> = v.iter().filter(|s| s.starts_with(&prefix)).cloned().collect();
-                                v.retain(|s| !s.starts_with(&prefix));
-                                let changed = v.len() != before;
-                                drop(v);
-                                if own {
-                                    for g in gone {
-                                        let _ = conn.emit_signal(
-                                            None::<()>,
-                                            WATCHER_PATH,
-                                            WATCHER,
-                                            "StatusNotifierItemUnregistered",
-                                            &(g.as_str(),),
-                                        );
-                                    }
-                                }
-                                changed || !own
-                            }
-                            _ => false,
-                        }
-                    }
-                    _ => false,
-                };
-                if !relevant {
-                    continue;
-                }
-                if last.elapsed() < Duration::from_millis(80) {
-                    std::thread::sleep(Duration::from_millis(80));
-                }
-                last = Instant::now();
-                let list = current(&conn);
-                if tx.send(Msg::Event("tray".into(), snapshot(&conn, &list, &tx))).is_err() {
-                    break;
+            let items: Items = Arc::new(Mutex::new(vec![]));
+            let own = conn.request_name_with_flags(WATCHER, RequestNameFlags::DoNotQueue.into()).is_ok();
+            if own {
+                if let Err(e) = conn.object_server().at(WATCHER_PATH, Watcher { items: items.clone() }) {
+                    eprintln!("oxshell: tray watcher: {e}");
                 }
             }
+            let host = format!("org.kde.StatusNotifierHost-{}", std::process::id());
+            let _ = conn.request_name_with_flags(host.as_str(), RequestNameFlags::DoNotQueue.into());
+            if !own {
+                let _ = conn.call_method(Some(WATCHER), WATCHER_PATH, Some(WATCHER), "RegisterStatusNotifierHost", &(host.as_str(),));
+            }
+            let items_sig = items.clone();
+            let sig_conn = conn.clone();
+            super::watch_signals(
+                "tray",
+                conn,
+                vec![
+                    "type='signal',interface='org.kde.StatusNotifierWatcher'".into(),
+                    "type='signal',interface='org.kde.StatusNotifierItem'".into(),
+                    "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged'".into(),
+                ],
+                Duration::from_millis(80),
+                move |m| {
+                    let h = m.header();
+                    if h.interface().map(|i| i.as_str()) != Some("org.freedesktop.DBus") {
+                        return true;
+                    }
+                    // an item's owner vanished?
+                    match m.body().deserialize::<(String, String, String)>() {
+                        Ok((name, _old, new)) if new.is_empty() => {
+                            let prefix = format!("{name}/");
+                            let mut v = items_sig.lock().unwrap();
+                            let gone: Vec<String> = v.iter().filter(|s| s.starts_with(&prefix)).cloned().collect();
+                            v.retain(|s| !s.starts_with(&prefix));
+                            drop(v);
+                            if own {
+                                for g in &gone {
+                                    let _ = sig_conn.emit_signal(
+                                        None::<()>,
+                                        WATCHER_PATH,
+                                        WATCHER,
+                                        "StatusNotifierItemUnregistered",
+                                        &(g.as_str(),),
+                                    );
+                                }
+                            }
+                            !gone.is_empty() || !own
+                        }
+                        _ => false,
+                    }
+                },
+                move |c| {
+                    let list = if own {
+                        items.lock().unwrap().clone()
+                    } else {
+                        Proxy::new(c, WATCHER, WATCHER_PATH, WATCHER)
+                            .ok()
+                            .and_then(|p| p.get_property::<Vec<String>>("RegisteredStatusNotifierItems").ok())
+                            .unwrap_or_default()
+                    };
+                    let keep: Vec<String> = list.iter().map(|f| format!("tray:{f}")).collect();
+                    let snap = snapshot(c, &list, &tx);
+                    let _ = tx.send(Msg::PrunePixmaps("tray:".into(), keep));
+                    tx.send(Msg::Event("tray".into(), snap)).is_ok()
+                },
+            );
         })
         .map_err(|e| e.to_string())?;
-    Ok(own)
+    Ok(true)
 }
 
 pub fn activate(service: String, path: String, method: String) {

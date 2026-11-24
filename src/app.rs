@@ -30,6 +30,11 @@ use smithay_client_toolkit::{
         Connection, QueueHandle,
     },
 };
+use smithay_client_toolkit::dispatch2::Dispatch2;
+use smithay_client_toolkit::reexports::protocols::wp::{
+    fractional_scale::v1::client::{wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, wp_fractional_scale_v1},
+    viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
+};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -74,6 +79,53 @@ struct Panel {
     areas: Vec<Area>,
     mouse: Option<(f32, f32)>,
     pool: Option<SlotPool>,
+    /// fractional scaling: (scale object, viewport) and the preferred scale (0 = unknown)
+    frac: Option<(wp_fractional_scale_v1::WpFractionalScaleV1, WpViewport)>,
+    fscale: f32,
+}
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        if let Some((f, vp)) = self.frac.take() {
+            vp.destroy();
+            f.destroy();
+        }
+    }
+}
+
+impl Panel {
+    fn eff_scale(&self) -> f32 {
+        if self.frac.is_some() && self.fscale > 0.0 { self.fscale } else { self.scale as f32 }
+    }
+}
+
+/// user data for globals / objects without events
+pub struct NoEvents;
+impl<I: smithay_client_toolkit::reexports::client::Proxy> Dispatch2<I, App> for NoEvents {
+    fn event(&self, _: &mut App, _: &I, _: I::Event, _: &Connection, _: &QueueHandle<App>) {}
+}
+
+/// user data for wp_fractional_scale_v1: which surface it belongs to
+pub struct FracData(wl_surface::WlSurface);
+impl Dispatch2<wp_fractional_scale_v1::WpFractionalScaleV1, App> for FracData {
+    fn event(
+        &self,
+        app: &mut App,
+        _: &wp_fractional_scale_v1::WpFractionalScaleV1,
+        ev: wp_fractional_scale_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<App>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = ev {
+            if let Some(i) = app.panel_of(&self.0) {
+                let s = scale as f32 / 120.0;
+                if (app.panels[i].fscale - s).abs() > f32::EPSILON {
+                    app.panels[i].fscale = s;
+                    app.panels[i].dirty = true;
+                }
+            }
+        }
+    }
 }
 
 pub struct App {
@@ -101,6 +153,8 @@ pub struct App {
     lock_state: SessionLockState,
     lock: Option<SessionLock>,
     lock_spec: Option<Rc<Spec>>,
+    viewporter: Option<WpViewporter>,
+    frac_mgr: Option<WpFractionalScaleManagerV1>,
 }
 
 impl App {
@@ -138,6 +192,8 @@ impl App {
             lock_state: SessionLockState::new(globals, qh),
             lock: None,
             lock_spec: None,
+            viewporter: globals.bind(qh, 1..=1, NoEvents).ok(),
+            frac_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
         })
     }
 
@@ -151,6 +207,14 @@ impl App {
                 None
             }
         }
+    }
+
+    /// Fractional-scale + viewport objects for a new surface, if supported.
+    fn frac_for(&self, s: &wl_surface::WlSurface) -> Option<(wp_fractional_scale_v1::WpFractionalScaleV1, WpViewport)> {
+        let (Some(m), Some(v)) = (self.frac_mgr.as_ref(), self.viewporter.as_ref()) else { return None };
+        let f = m.get_fractional_scale(s, &self.qh, FracData(s.clone()));
+        let vp = v.get_viewport(s, &self.qh, NoEvents);
+        Some((f, vp))
     }
 
     fn output_name(&self, o: &wl_output::WlOutput) -> String {
@@ -209,6 +273,7 @@ impl App {
         }
         ls.commit();
         let output_name = output.as_ref().map(|o| self.output_name(o)).unwrap_or_default();
+        let frac = self.frac_for(ls.wl_surface());
         self.panels.push(Panel {
             spec: spec.clone(),
             layer: Surf::Layer(ls),
@@ -222,6 +287,8 @@ impl App {
             areas: vec![],
             mouse: None,
             pool: None,
+            frac,
+            fscale: 0.0,
         });
     }
 
@@ -246,6 +313,7 @@ impl App {
         let surface = self.compositor.create_surface(&self.qh);
         let scale = self.output_state.info(&output).map(|i| i.scale_factor).unwrap_or(1).max(1);
         surface.set_buffer_scale(scale);
+        let frac = self.frac_for(&surface);
         let ls = lock.create_lock_surface(surface, &output, &self.qh);
         let output_name = self.output_name(&output);
         self.panels.push(Panel {
@@ -261,6 +329,8 @@ impl App {
             areas: vec![],
             mouse: None,
             pool: None,
+            frac,
+            fscale: 0.0,
         });
     }
 
@@ -380,7 +450,7 @@ impl App {
     fn draw(&mut self, i: usize) {
         let (spec, w, h, scale, output, mouse) = {
             let p = &self.panels[i];
-            (p.spec.clone(), p.w, p.h, p.scale, p.output_name.clone(), p.mouse)
+            (p.spec.clone(), p.w, p.h, p.eff_scale(), p.output_name.clone(), p.mouse)
         };
         if w == 0 || h == 0 {
             return;
@@ -388,7 +458,7 @@ impl App {
         let frame = Frame {
             w: w as f32,
             h: h as f32,
-            scale: scale as f32,
+            scale,
             output,
             mouse,
             ops: vec![],
@@ -411,7 +481,7 @@ impl App {
                 return;
             }
         };
-        let (pw, ph) = (w * scale as u32, h * scale as u32);
+        let (pw, ph) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
         let p = &mut self.panels[i];
         let need = (pw * ph * 4) as usize;
         if p.pool.as_ref().is_none_or(|pl| pl.len() < need) {
@@ -432,7 +502,13 @@ impl App {
             px.swap(0, 2);
         }
         let surf = p.layer.wl();
-        surf.set_buffer_scale(scale);
+        match &p.frac {
+            Some((_, vp)) => {
+                surf.set_buffer_scale(1);
+                vp.set_destination(w as i32, h as i32);
+            }
+            None => surf.set_buffer_scale(p.scale),
+        }
         surf.damage_buffer(0, 0, pw as i32, ph as i32);
         surf.frame(&self.qh, FrameCallbackData(surf.clone()));
         let _ = buffer.attach_to(surf);

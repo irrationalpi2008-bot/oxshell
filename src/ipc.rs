@@ -52,3 +52,29 @@ pub fn send(p: &Path, args: &[String]) -> std::io::Result<String> {
     c.read_to_string(&mut s)?;
     Ok(s.trim_end_matches('\n').to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smithay_client_toolkit::reexports::calloop::channel;
+
+    #[test]
+    fn roundtrip() {
+        let dir = std::env::temp_dir().join(format!("oxshell-ipc-test-{}", std::process::id()));
+        let sock = dir.join("t.sock");
+        let (tx, rx) = channel::channel::<Msg>();
+        serve(&sock, tx).unwrap();
+        assert!(alive(&sock));
+        // answer on another thread like the event loop would
+        std::thread::spawn(move || {
+            while let Ok(m) = rx.recv() {
+                if let Msg::Ipc(args, reply) = m {
+                    let _ = reply.send(args.join("+"));
+                }
+            }
+        });
+        let r = send(&sock, &["a".into(), "b c".into(), "ü".into()]).unwrap();
+        assert_eq!(r, "a+b c+ü");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

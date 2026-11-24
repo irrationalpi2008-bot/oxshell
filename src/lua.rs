@@ -601,6 +601,24 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         })?,
     )?;
     ox.set("exists", lua.create_function(|_, p: String| Ok(expand(&p).exists()))?)?;
+    // ox.stat(path) -> {size, mtime, dir} | nil
+    ox.set(
+        "stat",
+        lua.create_function(|lua, p: String| {
+            let Ok(m) = std::fs::metadata(expand(&p)) else { return Ok(None) };
+            let t = lua.create_table()?;
+            t.set("size", m.len())?;
+            t.set("dir", m.is_dir())?;
+            let mt = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            t.set("mtime", mt)?;
+            Ok(Some(t))
+        })?,
+    )?;
     ox.set(
         "ls",
         lua.create_function(|_, p: String| {
@@ -743,5 +761,102 @@ pub fn expand(p: &str) -> PathBuf {
         PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(r)
     } else {
         PathBuf::from(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PRELUDE;
+    use mlua::Lua;
+
+    /// Prelude with a stubbed `ox` (no event loop): timers run when `flush()` is called.
+    fn lua() -> Lua {
+        let lua = Lua::new();
+        lua.load(
+            r##"
+            ox = { _t = {}, _id = 0 }
+            function ox.timer(ms, f) ox._id = ox._id + 1; ox._t[ox._id] = f; return ox._id end
+            ox.every = ox.timer
+            function ox.cancel(id) ox._t[id] = nil end
+            function ox.now() return 0 end
+            function flush() local t = ox._t; ox._t = {}; for _, f in pairs(t) do f() end end
+            "##,
+        )
+        .exec()
+        .unwrap();
+        lua.load(PRELUDE).exec().unwrap();
+        lua
+    }
+
+    #[test]
+    fn string_helpers() {
+        let l = lua();
+        l.load(
+            r##"
+            local p = ox.split("a,b,,c", ",")
+            assert(#p == 4 and p[1] == "a" and p[3] == "" and p[4] == "c")
+            assert(ox.trim("  x y  ") == "x y")
+            assert(ox.gauge(50, 4) == "██░░")
+            assert(ox.gauge(150, 4) == "████")
+            assert(ox.gauge(-5, 2) == "░░")
+            assert(ox.pad(7, 3) == "  7")
+            assert(#ox.lines("a\n\nb\n") == 2)
+            assert(ox.mix("#000000", "#ffffff", 0.5) == "#808080")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn hbox_layout() {
+        let l = lua();
+        l.load(
+            r##"
+            local calls = {}
+            local ui = { w = 300, h = 20 }
+            function ui:measure(s) return #s * 7, 14 end
+            function ui:text(x, y, s) calls[#calls + 1] = { "text", x, y, s }; return #s * 7 end
+            function ui:rect(x, y, w, h, c) calls[#calls + 1] = { "rect", x, y, w, h, c } end
+            function ui:area(x, y, w, h, t) calls[#calls + 1] = { "area", x, y, w, h } end
+            function ui:hover() return false end
+            function ui:image() end
+            local items = { "ab", { gap = 5 }, false, { text = "cde", pad = 2, bg = "#fff", on = { click = print } } }
+            local x, w = ox.hbox(ui, items, { x = 10, spacing = 1 })
+            assert(x == 10, "x " .. x)
+            assert(w == 14 + 1 + 5 + 1 + 25, "w " .. w)
+            assert(calls[1][1] == "text" and calls[1][2] == 10 and calls[1][3] == 3)
+            assert(calls[2][1] == "rect" and calls[2][2] == 31 and calls[2][4] == 25)
+            assert(calls[3][1] == "text" and calls[3][2] == 33)
+            assert(calls[4][1] == "area")
+            -- right alignment
+            local x2 = ox.hbox(ui, { "abcd" }, { x = 100, align = "right" })
+            assert(x2 == 72, "x2 " .. x2)
+            assert(ox.hbox_width(ui, { "ab", "cd" }, { spacing = 3 }) == 31)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn events_and_debounce() {
+        let l = lua();
+        l.load(
+            r##"
+            local got = {}
+            ox.on("x", function(v) got[#got + 1] = v end)
+            ox.on("x", function() error("boom") end)   -- errors are contained
+            ox.emit("x", 1); ox.emit("x", 2)
+            assert(#got == 2 and got[2] == 2)
+            local n = 0
+            local d = ox.debounce(10, function(v) n = n + v end)
+            d(1); d(2); d(3)
+            flush()
+            assert(n == 3, "debounce ran " .. n)
+            "##,
+        )
+        .exec()
+        .unwrap();
     }
 }

@@ -12,6 +12,9 @@ pub type Rgba = [u8; 4];
 
 pub fn parse_color(s: &str) -> Rgba {
     let h = s.trim_start_matches('#');
+    if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return [255, 0, 255, 255];
+    }
     let p = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("ff"), 16).unwrap_or(255);
     match h.len() {
         6 => [p(0), p(2), p(4), 255],
@@ -346,4 +349,17 @@ pub fn rasterize(frame: &Frame, pix: &mut PixmapMut) {
 pub fn handler(lua: &mlua::Lua, area: &Area, name: &str) -> Option<Function> {
     let t: Table = lua.registry_value(&area.handlers).ok()?;
     t.get::<Option<Function>>(name).ok().flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_color;
+
+    #[test]
+    fn colors() {
+        assert_eq!(parse_color("#ff8000"), [255, 128, 0, 255]);
+        assert_eq!(parse_color("#ff800080"), [255, 128, 0, 128]);
+        assert_eq!(parse_color("#fff"), [255, 255, 255, 255]);
+        assert_eq!(parse_color("nonsense"), [255, 0, 255, 255]);
+    }
 }

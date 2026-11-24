@@ -160,3 +160,71 @@ function ox.textc(ui, x, y, h, s, o)
   local _, th = ui:measure(s, o)
   return ui:text(x, y + math.floor((h - th) / 2), s, o)
 end
+
+-- ── files ───────────────────────────────────────────────────────────────────
+-- ox.watch(path, fn(contents), ms=1000): call fn now and whenever the file changes.
+function ox.watch(path, fn, ms)
+  local last
+  local function check()
+    local st = ox.stat(path)
+    local key = st and (st.mtime .. ":" .. st.size) or "missing"
+    if key ~= last then
+      last = key
+      fn(ox.read(path))
+    end
+  end
+  check()
+  return ox.every(ms or 1000, check)
+end
+
+-- ── animation ───────────────────────────────────────────────────────────────
+ox.ease = {
+  linear = function(t) return t end,
+  out_cubic = function(t) return 1 - (1 - t) ^ 3 end,
+  in_out_cubic = function(t) return t < 0.5 and 4 * t ^ 3 or 1 - (-2 * t + 2) ^ 3 / 2 end,
+  out_back = function(t) local c = 1.70158; return 1 + (c + 1) * (t - 1) ^ 3 + c * (t - 1) ^ 2 end,
+}
+
+-- ox.animate(ms, fn(t), {ease=ox.ease.out_cubic, done=fn}) -> cancel()
+-- Calls fn with eased progress 0..1 at ~60 fps; every call triggers a redraw.
+function ox.animate(ms, fn, o)
+  o = o or {}
+  local ease = o.ease or ox.ease.out_cubic
+  local t0 = ox.now()
+  local id
+  fn(0)
+  id = ox.every(16, function()
+    local t = math.min(1, (ox.now() - t0) * 1000 / ms)
+    fn(ease(t))
+    if t >= 1 then
+      ox.cancel(id)
+      if o.done then o.done() end
+    end
+  end)
+  return function() ox.cancel(id) end
+end
+
+function ox.lerp(a, b, t) return a + (b - a) * t end
+
+-- ox.mix("#rrggbb", "#rrggbb", t) -> "#rrggbb"
+function ox.mix(a, b, t)
+  local function ch(c, i) return tonumber(c:sub(i, i + 1), 16) end
+  local out = "#"
+  for i = 2, 6, 2 do
+    out = out .. string.format("%02x", math.floor(ch(a, i) + (ch(b, i) - ch(a, i)) * t + 0.5))
+  end
+  return out
+end
+
+-- ── popups ──────────────────────────────────────────────────────────────────
+-- Position a panel as a popup under (or above) a bar item:
+--   ox.popup_margin{x=item_x, w=popup_w, screen_w=ui.w, bar_h=26, bottom=false, gap=6}
+-- returns anchor + margin options for ox.panel / panel:set.
+function ox.popup_margin(o)
+  local left = math.max(0, math.min(o.screen_w - o.w, math.floor(o.x)))
+  local gap = o.gap or 6
+  if o.bottom then
+    return { anchor = "bottom left", margin = { left = left, bottom = (o.bar_h or 0) + gap } }
+  end
+  return { anchor = "top left", margin = { left = left, top = (o.bar_h or 0) + gap } }
+end

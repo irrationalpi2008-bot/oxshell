@@ -75,6 +75,13 @@ fn lua_mtime(dir: &PathBuf) -> SystemTime {
 }
 
 fn main() {
+    // Big temporary buffers (image decodes, full-screen frames) must go straight
+    // back to the kernel. glibc's *dynamic* mmap threshold would otherwise move
+    // them onto the heap after the first large free and pin ~30 MB for good.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 256 * 1024);
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut name = None;
     let mut path = None;

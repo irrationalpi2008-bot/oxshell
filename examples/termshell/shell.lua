@@ -7,6 +7,8 @@ local O = require("osd")
 require("backdrop")
 require("bar")
 pcall(require, "notifs")
+local lock = require("lock")
+ox.ipc("lock", { now = function() lock.lock() end })
 
 ox.ipc("panel", {
   toggle = function(name) return menu.toggle(name) end,

@@ -21,6 +21,8 @@ pub enum Cmd {
     Sync(u64),
     Resize(u64),
     Redraw(u64),
+    Lock(Rc<Spec>),
+    Unlock,
     Quit,
     Reload,
 }
@@ -671,6 +673,54 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         lua.create_function(|lua, (key, w, h, data): (String, u32, u32, mlua::LuaString)| {
             let i = host(lua).images.clone();
             i.borrow_mut().insert_argb(&key, w, h, &data.as_bytes());
+            Ok(())
+        })?,
+    )?;
+    // ── session lock ──
+    // ox.lock{draw=fn(ui), key=fn(name, text, mods)} ; ox.unlock() ; events: "locked", "unlocked", "lock-failed"
+    ox.set(
+        "lock",
+        lua.create_function(|lua, t: Table| {
+            let draw: Function = t.get("draw")?;
+            let on_key = t.get::<Option<Function>>("key")?.map(|f| lua.create_registry_value(f)).transpose()?;
+            let mut opts = parse_opts(&lua.create_table()?, None)?;
+            opts.namespace = "oxshell-lock".into();
+            let id = host(lua).id();
+            let spec = Rc::new(Spec {
+                id,
+                draw: lua.create_registry_value(draw)?,
+                on_key: RefCell::new(on_key),
+                opts: RefCell::new(opts),
+                visible: Cell::new(true),
+            });
+            host(lua).cmds.push(Cmd::Lock(spec));
+            Ok(())
+        })?,
+    )?;
+    ox.set(
+        "unlock",
+        lua.create_function(|lua, ()| {
+            host(lua).cmds.push(Cmd::Unlock);
+            Ok(())
+        })?,
+    )?;
+    // ox.authenticate(password, fn(ok, err) [, service]) -- PAM, off the main thread
+    ox.set(
+        "authenticate",
+        lua.create_function(|lua, (pw, f, service): (mlua::LuaString, Function, Option<String>)| {
+            let id = register_callback(lua, Some(f), false)?;
+            let tx = host(lua).tx.clone();
+            let pw = pw.as_bytes().to_vec();
+            let user = std::env::var("USER").unwrap_or_default();
+            let service = service.unwrap_or_else(|| crate::pam::default_service().to_string());
+            let _ = std::thread::Builder::new().stack_size(512 * 1024).spawn(move || {
+                let r = crate::pam::authenticate(&service, &user, pw);
+                let args = match r {
+                    Ok(()) => serde_json::json!([true, null]),
+                    Err(e) => serde_json::json!([false, e]),
+                };
+                let _ = tx.send(Msg::Callback(id, args));
+            });
             Ok(())
         })?,
     )?;

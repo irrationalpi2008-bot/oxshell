@@ -3,6 +3,7 @@ mod frame;
 mod image;
 mod ipc;
 mod lua;
+mod pam;
 mod services;
 mod text;
 
@@ -189,7 +190,9 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         if app.exit {
             break;
         }
-        if app.reload {
+        // never exec while the session is locked: the lock would be dropped
+        // without an unlock and the compositor would stay locked forever
+        if app.reload && !app.is_locked() {
             for pid in lua.app_data_ref::<lua::Host>().map(|h| h.child_pids()).unwrap_or_default() {
                 unsafe { libc::kill(pid as i32, libc::SIGTERM) };
             }

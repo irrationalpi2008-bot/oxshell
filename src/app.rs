@@ -23,6 +23,7 @@ use smithay_client_toolkit::{
         WaylandSurface,
     },
     shm::{slot::SlotPool, Shm, ShmHandler},
+    session_lock::{SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface, SessionLockSurfaceConfigure},
     reexports::calloop::LoopHandle,
     reexports::client::{
         protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
@@ -34,9 +35,35 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
+enum Surf {
+    Layer(LayerSurface),
+    Lock(SessionLockSurface),
+}
+
+impl Surf {
+    fn wl(&self) -> &wl_surface::WlSurface {
+        match self {
+            Surf::Layer(l) => l.wl_surface(),
+            Surf::Lock(l) => l.wl_surface(),
+        }
+    }
+    fn commit(&self) {
+        match self {
+            Surf::Layer(l) => l.commit(),
+            Surf::Lock(l) => l.wl_surface().commit(),
+        }
+    }
+    fn layer(&self) -> Option<&LayerSurface> {
+        match self {
+            Surf::Layer(l) => Some(l),
+            _ => None,
+        }
+    }
+}
+
 struct Panel {
     spec: Rc<Spec>,
-    layer: LayerSurface,
+    layer: Surf,
     output_name: String,
     w: u32,
     h: u32,
@@ -71,6 +98,9 @@ pub struct App {
     dirty_all: bool,
     pub exit: bool,
     pub reload: bool,
+    lock_state: SessionLockState,
+    lock: Option<SessionLock>,
+    lock_spec: Option<Rc<Spec>>,
 }
 
 impl App {
@@ -105,6 +135,9 @@ impl App {
             dirty_all: true,
             exit: false,
             reload: false,
+            lock_state: SessionLockState::new(globals, qh),
+            lock: None,
+            lock_spec: None,
         })
     }
 
@@ -178,7 +211,7 @@ impl App {
         let output_name = output.as_ref().map(|o| self.output_name(o)).unwrap_or_default();
         self.panels.push(Panel {
             spec: spec.clone(),
-            layer: ls,
+            layer: Surf::Layer(ls),
             output_name,
             w: o.width,
             h: o.height,
@@ -192,18 +225,84 @@ impl App {
         });
     }
 
+    fn do_lock(&mut self, spec: Rc<Spec>) {
+        if self.lock.is_some() {
+            return;
+        }
+        match self.lock_state.lock(&self.qh) {
+            Ok(l) => {
+                self.lock = Some(l);
+                self.lock_spec = Some(spec);
+            }
+            Err(e) => {
+                eprintln!("oxshell: session lock unavailable: {e}");
+                self.emit("lock-failed", serde_json::json!({ "error": e.to_string() }));
+            }
+        }
+    }
+
+    fn add_lock_surface(&mut self, output: wl_output::WlOutput) {
+        let (Some(lock), Some(spec)) = (self.lock.as_ref(), self.lock_spec.clone()) else { return };
+        let surface = self.compositor.create_surface(&self.qh);
+        let scale = self.output_state.info(&output).map(|i| i.scale_factor).unwrap_or(1).max(1);
+        surface.set_buffer_scale(scale);
+        let ls = lock.create_lock_surface(surface, &output, &self.qh);
+        let output_name = self.output_name(&output);
+        self.panels.push(Panel {
+            spec,
+            layer: Surf::Lock(ls),
+            output_name,
+            w: 0,
+            h: 0,
+            scale,
+            configured: false,
+            dirty: true,
+            frame_pending: None,
+            areas: vec![],
+            mouse: None,
+            pool: None,
+        });
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.lock.is_some()
+    }
+
+    fn do_unlock(&mut self) {
+        if let Some(l) = self.lock.take() {
+            l.unlock();
+        }
+        self.panels.retain(|p| !matches!(p.layer, Surf::Lock(_)));
+        self.lock_spec = None;
+        trim();
+        self.emit("unlocked", serde_json::Value::Null);
+    }
+
+    /// Deliver an event to Lua's `ox.on(name, fn)` handlers.
+    pub fn emit(&mut self, name: &str, v: serde_json::Value) {
+        let Ok(emit) = self.lua.load("return ox.emit").eval::<Function>() else { return };
+        let v = mlua::LuaSerdeExt::to_value_with(
+            &self.lua,
+            &v,
+            mlua::serde::SerializeOptions::new().serialize_none_to_null(false).serialize_unit_to_null(false),
+        )
+        .unwrap_or(Value::Nil);
+        self.call(&emit, (name.to_string(), v));
+    }
+
     fn resize_spec(&mut self, id: u64) {
         for p in self.panels.iter_mut().filter(|p| p.spec.id == id) {
             let o = p.spec.opts.borrow();
-            p.layer.set_size(o.width, o.height);
-            p.layer.set_margin(o.margin[0], o.margin[1], o.margin[2], o.margin[3]);
+            let Some(l) = p.layer.layer() else { continue };
+            l.set_size(o.width, o.height);
+            l.set_margin(o.margin[0], o.margin[1], o.margin[2], o.margin[3]);
             let ez = if o.exclusive == -2 {
                 if o.anchor.contains("left") && o.anchor.contains("right") { o.height as i32 } else { o.width as i32 }
             } else {
                 o.exclusive
             };
-            p.layer.set_exclusive_zone(ez);
-            p.layer.commit();
+            l.set_exclusive_zone(ez);
+            l.commit();
         }
     }
 
@@ -254,6 +353,8 @@ impl App {
                             p.dirty = true;
                         }
                     }
+                    Cmd::Lock(spec) => self.do_lock(spec),
+                    Cmd::Unlock => self.do_unlock(),
                     Cmd::Quit => self.exit = true,
                     Cmd::Reload => self.reload = true,
                 }
@@ -330,7 +431,7 @@ impl App {
         for px in canvas.chunks_exact_mut(4) {
             px.swap(0, 2);
         }
-        let surf = p.layer.wl_surface();
+        let surf = p.layer.wl();
         surf.set_buffer_scale(scale);
         surf.damage_buffer(0, 0, pw as i32, ph as i32);
         surf.frame(&self.qh, FrameCallbackData(surf.clone()));
@@ -345,7 +446,7 @@ impl App {
     }
 
     fn panel_of(&self, s: &wl_surface::WlSurface) -> Option<usize> {
-        self.panels.iter().position(|p| p.layer.wl_surface() == s)
+        self.panels.iter().position(|p| p.layer.wl() == s)
     }
 
     fn fire(&mut self, i: usize, name: &str, arg: Value) -> bool {
@@ -379,16 +480,7 @@ impl App {
                 self.images.borrow_mut().insert_argb(&key, w, h, &data);
                 self.dirty_all = true;
             }
-            Msg::Event(name, v) => {
-                let Ok(emit) = self.lua.load("return ox.emit").eval::<Function>() else { return };
-                let v = mlua::LuaSerdeExt::to_value_with(
-                    &self.lua,
-                    &v,
-                    mlua::serde::SerializeOptions::new().serialize_none_to_null(false).serialize_unit_to_null(false),
-                )
-                .unwrap_or(Value::Nil);
-                self.call(&emit, (name, v));
-            }
+            Msg::Event(name, v) => self.emit(&name, v),
             m => {
                 if let Some((f, args)) = lua::proc_msg(&self.lua, &m) {
                     self.call(&f, args);
@@ -483,6 +575,9 @@ impl OutputHandler for App {
     }
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         self.refresh_outputs();
+        if self.lock.is_some() {
+            self.add_lock_surface(o.clone());
+        }
         let name = self.output_name(&o);
         let specs: Vec<_> = self.specs.values().cloned().collect();
         for s in specs {
@@ -504,13 +599,47 @@ impl OutputHandler for App {
 
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        self.panels.retain(|p| &p.layer != layer);
+        self.panels.retain(|p| p.layer.layer() != Some(layer));
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
-        if let Some(p) = self.panels.iter_mut().find(|p| &p.layer == layer) {
+        if let Some(p) = self.panels.iter_mut().find(|p| p.layer.layer() == Some(layer)) {
             let o = p.spec.opts.borrow();
             p.w = if c.new_size.0 > 0 { c.new_size.0 } else { o.width.max(1) };
             p.h = if c.new_size.1 > 0 { c.new_size.1 } else { o.height.max(1) };
+            p.configured = true;
+            p.dirty = true;
+            p.frame_pending = None;
+        }
+    }
+}
+
+impl SessionLockHandler for App {
+    fn locked(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
+        let outs: Vec<_> = self.output_state.outputs().collect();
+        for o in outs {
+            self.add_lock_surface(o);
+        }
+        self.emit("locked", serde_json::Value::Null);
+    }
+    fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
+        // compositor refused (another locker active) or ended the lock
+        let was_locked = self.panels.iter().any(|p| matches!(p.layer, Surf::Lock(_)));
+        self.lock = None;
+        self.lock_spec = None;
+        self.panels.retain(|p| !matches!(p.layer, Surf::Lock(_)));
+        self.emit(if was_locked { "unlocked" } else { "lock-failed" }, serde_json::Value::Null);
+    }
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        surface: SessionLockSurface,
+        c: SessionLockSurfaceConfigure,
+        _: u32,
+    ) {
+        if let Some(p) = self.panels.iter_mut().find(|p| p.layer.wl() == surface.wl_surface()) {
+            p.w = c.new_size.0.max(1);
+            p.h = c.new_size.1.max(1);
             p.configured = true;
             p.dirty = true;
             p.frame_pending = None;

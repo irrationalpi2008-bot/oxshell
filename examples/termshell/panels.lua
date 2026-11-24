@@ -106,7 +106,7 @@ menu.new{
   box_w = 520, box_h = 300, label_fraction = 0.35,
   source = function()
     return {
-      { label = "lock", hint = "swaylock", cmd = { home .. "/.local/bin/termshell", "lock" } },
+      { label = "lock", hint = "ext-session-lock", lock = true },
       { label = "suspend", hint = "systemctl suspend", cmd = { "systemctl", "suspend" } },
       { label = "logout", hint = "niri msg action quit", cmd = { "niri", "msg", "action", "quit", "--skip-confirmation" } },
       { label = "reboot", hint = "systemctl reboot", cmd = { "systemctl", "reboot" } },
@@ -116,7 +116,8 @@ menu.new{
   end,
   on_accept = function(item)
     if not item then return end
-    if item.panel then ox.timer(1, function() menu.toggle(item.panel) end)
+    if item.lock then ox.timer(150, function() require("lock").lock() end)
+    elseif item.panel then ox.timer(1, function() menu.toggle(item.panel) end)
     else ox.exec(item.cmd) end
   end,
 }

@@ -32,6 +32,8 @@ pub enum Msg {
     Event(String, serde_json::Value),
     /// raw ARGB32 icon pixels for the image cache (key, w, h, data)
     Pixmap(String, u32, u32, Vec<u8>),
+    /// async result for a registered Lua callback: args as a JSON array
+    Callback(u64, serde_json::Value),
 }
 
 #[derive(Clone, Debug)]
@@ -78,6 +80,8 @@ pub struct Host {
     pub cfg_dir: PathBuf,
     pub text: Rc<RefCell<crate::text::Text>>,
     pub images: Rc<RefCell<crate::image::Images>>,
+    callbacks: HashMap<u64, (RegistryKey, bool)>,
+    sockets: HashMap<u64, std::os::unix::net::UnixStream>,
 }
 
 impl Host {
@@ -100,15 +104,52 @@ impl Host {
             cfg_dir,
             text,
             images,
+            callbacks: HashMap::new(),
+            sockets: HashMap::new(),
         }
     }
     fn id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id
     }
+    /// pids of spawned children (never 0: socket entries share the table)
     pub fn child_pids(&self) -> Vec<u32> {
-        self.procs.values().map(|p| p.pid).collect()
+        self.procs.values().map(|p| p.pid).filter(|p| *p > 0).collect()
     }
+}
+
+/// Register a Lua function to be called later with `Msg::Callback(id, args)`.
+pub fn register_callback(lua: &Lua, f: Option<Function>, persistent: bool) -> mlua::Result<u64> {
+    let key = f.map(|f| lua.create_registry_value(f)).transpose()?;
+    let mut h = host(lua);
+    let id = h.id();
+    if let Some(k) = key {
+        h.callbacks.insert(id, (k, persistent));
+    }
+    Ok(id)
+}
+
+/// Resolve a callback message into (function, args).
+pub fn callback_msg(lua: &Lua, id: u64, args: &serde_json::Value) -> Option<(Function, mlua::MultiValue)> {
+    let f: Function = {
+        let mut h = host(lua);
+        let persistent = h.callbacks.get(&id)?.1;
+        if persistent {
+            lua.registry_value(&h.callbacks.get(&id)?.0).ok()?
+        } else {
+            let (k, _) = h.callbacks.remove(&id)?;
+            lua.registry_value(&k).ok()?
+        }
+    };
+    let opts = mlua::serde::SerializeOptions::new().serialize_none_to_null(false).serialize_unit_to_null(false);
+    let vals: Vec<Value> = match args {
+        serde_json::Value::Array(a) => a.iter().map(|v| lua.to_value_with(v, opts).unwrap_or(Value::Nil)).collect(),
+        v => vec![lua.to_value_with(v, opts).unwrap_or(Value::Nil)],
+    };
+    Some((f, mlua::MultiValue::from_vec(vals)))
+}
+
+impl Host {
 }
 
 fn host(lua: &Lua) -> mlua::AppDataRefMut<'_, Host> {
@@ -207,6 +248,7 @@ pub fn proc_msg(lua: &Lua, msg: &Msg) -> Option<(Function, mlua::MultiValue)> {
         }
         Msg::Exit(id, code, out) => {
             let p = h.procs.remove(id)?;
+            h.sockets.remove(id);
             let f: Function = lua.registry_value(p.on_exit.as_ref()?).ok()?;
             let mut args = vec![];
             if let Some(o) = out {
@@ -424,10 +466,82 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
     ox.set(
         "kill",
         lua.create_function(|lua, id: u64| {
-            if let Some(p) = host(lua).procs.get(&id) {
-                unsafe { libc::kill(p.pid as i32, libc::SIGTERM) };
+            let mut h = host(lua);
+            if let Some(s) = h.sockets.remove(&id) {
+                let _ = s.shutdown(std::net::Shutdown::Both);
+            } else if let Some(p) = h.procs.get(&id) {
+                if p.pid > 0 {
+                    unsafe { libc::kill(p.pid as i32, libc::SIGTERM) };
+                }
             }
             Ok(())
+        })?,
+    )?;
+
+    // ox.socket(path, {line=fn, exit=fn}) -> id : persistent unix-socket line reader
+    ox.set(
+        "socket",
+        lua.create_function(|lua, (path, t): (String, Option<Table>)| {
+            let s = std::os::unix::net::UnixStream::connect(expand(&path)).map_err(mlua::Error::external)?;
+            let reader = s.try_clone().map_err(mlua::Error::external)?;
+            let on_line = t.as_ref().map(|t| t.get::<Option<Function>>("line")).transpose()?.flatten();
+            let on_exit = t.as_ref().map(|t| t.get::<Option<Function>>("exit")).transpose()?.flatten();
+            let on_line = on_line.map(|f| lua.create_registry_value(f)).transpose()?;
+            let on_exit = on_exit.map(|f| lua.create_registry_value(f)).transpose()?;
+            let mut h = host(lua);
+            let id = h.id();
+            h.procs.insert(id, Proc { pid: 0, on_line, on_exit });
+            h.sockets.insert(id, s);
+            let tx = h.tx.clone();
+            thread(move || {
+                for line in BufReader::new(reader).lines() {
+                    let Ok(l) = line else { break };
+                    if tx.send(Msg::Line(id, l)).is_err() {
+                        return;
+                    }
+                }
+                let _ = tx.send(Msg::Exit(id, 0, None));
+            });
+            Ok(id)
+        })?,
+    )?;
+    ox.set(
+        "send",
+        lua.create_function(|lua, (id, data): (u64, mlua::LuaString)| {
+            use std::io::Write;
+            let mut h = host(lua);
+            Ok(match h.sockets.get_mut(&id) {
+                Some(s) => s.write_all(&data.as_bytes()).is_ok(),
+                None => false,
+            })
+        })?,
+    )?;
+    // ox.request(path, data, fn(reply, err)) : connect, send, read until EOF
+    ox.set(
+        "request",
+        lua.create_function(|lua, (path, data, f): (String, mlua::LuaString, Option<Function>)| {
+            let id = register_callback(lua, f, false)?;
+            let tx = host(lua).tx.clone();
+            let data = data.as_bytes().to_vec();
+            let path = expand(&path);
+            thread(move || {
+                use std::io::Write;
+                let r = (|| -> std::io::Result<String> {
+                    let mut s = std::os::unix::net::UnixStream::connect(&path)?;
+                    s.set_read_timeout(Some(Duration::from_secs(5)))?;
+                    s.write_all(&data)?;
+                    let _ = s.shutdown(std::net::Shutdown::Write);
+                    let mut out = String::new();
+                    s.read_to_string(&mut out)?;
+                    Ok(out)
+                })();
+                let args = match r {
+                    Ok(s) => serde_json::json!([s, null]),
+                    Err(e) => serde_json::json!([null, e.to_string()]),
+                };
+                let _ = tx.send(Msg::Callback(id, args));
+            });
+            Ok(id)
         })?,
     )?;
     // Blocking capture for tiny, fast commands only (e.g. reading one value at startup).

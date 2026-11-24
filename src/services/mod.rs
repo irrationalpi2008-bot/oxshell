@@ -2,6 +2,7 @@
 //! which Lua receives through `ox.on(name, fn)`. Nothing here starts until a
 //! config asks for it, so a plain bar never even connects to the bus.
 
+pub mod dbus;
 mod mpris;
 mod notify;
 mod tray;
@@ -99,5 +100,6 @@ pub fn install(lua: &Lua, tx: Sender<Msg>) -> mlua::Result<()> {
     )?;
 
     ox.set("services", svc)?;
+    dbus::install(lua, &ox, tx)?;
     Ok(())
 }

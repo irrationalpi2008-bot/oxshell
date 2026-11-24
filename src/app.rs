@@ -370,6 +370,11 @@ impl App {
                 let r = self.ipc(&args);
                 let _ = reply.send(r);
             }
+            Msg::Callback(id, args) => {
+                if let Some((f, a)) = lua::callback_msg(&self.lua, id, &args) {
+                    self.call(&f, a);
+                }
+            }
             Msg::Pixmap(key, w, h, data) => {
                 self.images.borrow_mut().insert_argb(&key, w, h, &data);
                 self.dirty_all = true;

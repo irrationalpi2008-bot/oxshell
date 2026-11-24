@@ -1,6 +1,6 @@
--- Live niri state. Listens to `niri msg -j event-stream` and re-queries
--- workspaces / focused window (debounced) whenever anything changes.
-local N = { workspaces = {}, focused = nil, overview = false }
+-- Live niri state straight from the IPC socket ($NIRI_SOCKET): one persistent
+-- connection, state kept up to date from the event stream (no subprocesses).
+local N = { workspaces = {}, windows = {}, focused = nil, overview = false }
 
 function N.title() return N.focused and N.focused.title or "" end
 function N.app_id() return N.focused and N.focused.app_id or "" end
@@ -15,38 +15,78 @@ function N.on_output(name)
   return out
 end
 
-local function query()
-  ox.run({ "niri", "msg", "-j", "workspaces" }, function(s)
-    local a = ox.json.decode(s)
-    if type(a) ~= "table" then return end
-    table.sort(a, function(x, y)
-      local ox_, oy = x.output or "", y.output or ""
-      if ox_ ~= oy then return ox_ < oy end
-      return x.idx < y.idx
-    end)
-    N.workspaces = a
-  end)
-  ox.run({ "niri", "msg", "-j", "focused-window" }, function(s)
-    local w = ox.json.decode(s)
-    N.focused = type(w) == "table" and w or nil
+local function sort_ws()
+  table.sort(N.workspaces, function(x, y)
+    local a, b = x.output or "", y.output or ""
+    if a ~= b then return a < b end
+    return x.idx < y.idx
   end)
 end
 
-local requery = ox.debounce(40, query)
+local function ws_by_id(id)
+  for _, w in ipairs(N.workspaces) do if w.id == id then return w end end
+end
 
-local function listen()
-  ox.spawn({ "niri", "msg", "-j", "event-stream" }, {
+local function refocus()
+  N.focused = nil
+  for _, w in pairs(N.windows) do if w.is_focused then N.focused = w end end
+end
+
+local handlers = {
+  WorkspacesChanged = function(e) N.workspaces = e.workspaces; sort_ws() end,
+  WorkspaceActivated = function(e)
+    local ws = ws_by_id(e.id)
+    if not ws then return end
+    for _, w in ipairs(N.workspaces) do
+      if w.output == ws.output then w.is_active = false end
+      if e.focused then w.is_focused = false end
+    end
+    ws.is_active = true
+    if e.focused then ws.is_focused = true end
+  end,
+  WorkspaceActiveWindowChanged = function(e)
+    local ws = ws_by_id(e.workspace_id)
+    if ws then ws.active_window_id = e.active_window_id end
+  end,
+  WorkspaceUrgencyChanged = function(e)
+    local ws = ws_by_id(e.id)
+    if ws then ws.is_urgent = e.urgent end
+  end,
+  WindowsChanged = function(e)
+    N.windows = {}
+    for _, w in ipairs(e.windows) do N.windows[w.id] = w end
+    refocus()
+  end,
+  WindowOpenedOrChanged = function(e)
+    local w = e.window
+    if w.is_focused then for _, o in pairs(N.windows) do o.is_focused = false end end
+    N.windows[w.id] = w
+    refocus()
+  end,
+  WindowClosed = function(e) N.windows[e.id] = nil; refocus() end,
+  WindowFocusChanged = function(e)
+    for id, w in pairs(N.windows) do w.is_focused = (id == e.id) end
+    refocus()
+  end,
+  OverviewOpenedOrClosed = function(e) N.overview = e.is_open end,
+}
+
+local function connect()
+  local path = ox.env("NIRI_SOCKET")
+  if not path then return end
+  local ok, sock = pcall(ox.socket, path, {
     line = function(l)
-      if l:sub(1, 26) == '{"OverviewOpenedOrClosed"' then
-        local e = ox.json.decode(l)
-        if e then N.overview = e.OverviewOpenedOrClosed.is_open end
+      local e = ox.json.decode(l)
+      if type(e) ~= "table" then return end
+      for k, v in pairs(e) do
+        local h = handlers[k]
+        if h then h(v) end
       end
-      requery()
     end,
-    exit = function() ox.timer(2000, listen) end,
+    exit = function() ox.timer(2000, connect) end,
   })
+  if ok then ox.send(sock, '"EventStream"\n') else ox.timer(2000, connect) end
 end
 
-query()
-listen()
+connect()
 return N

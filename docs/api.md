@@ -1,0 +1,194 @@
+# oxshell Lua API
+
+Everything lives in the global `ox` table. Config entry point is `shell.lua`;
+`require("x")` loads `x.lua` from the same directory. Coordinates are logical
+pixels; colours are `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"` strings.
+
+**Redraw rule:** after any Lua callback (timer, process line, click, key, IPC,
+D-Bus/service event, async callback) every panel without `lazy = true` is
+redrawn at its next frame callback. Lazy panels redraw only on
+`panel:redraw()`, configure, input and scale changes.
+
+---
+
+## Panels
+
+```lua
+local p = ox.panel{
+  draw = function(ui) ... end,        -- required
+  key = function(name, text, mods) end, -- keyboard input (needs keyboard ~= "none")
+  anchor = "top left right",          -- any of top bottom left right, or "all"; "" = centred
+  width = 0, height = 30,             -- 0 along an anchored pair = stretch
+  layer = "top",                      -- background | bottom | top | overlay
+  exclusive = false,                  -- true = reserve own size, number = explicit zone, -1 = ignore others
+  margin = 0 | { top=, right=, bottom=, left= },
+  keyboard = "none",                  -- none | ondemand | exclusive
+  screen = nil,                       -- nil = compositor's choice (focused), "all", or an output name
+  namespace = "oxshell",
+  passthrough = false,                -- empty input region (click-through)
+  lazy = false,                       -- only redraw on panel:redraw()
+  visible = true,
+}
+p:show()  p:hide()  p:toggle() -> bool  p.visible  p.id
+p:set{ ...same options... }   -- size/margin/exclusive change in place; others recreate the surface
+p:redraw()
+```
+
+`key(name, text, mods)`: `name` is the xkb keysym name (`"Return"`, `"Escape"`,
+`"BackSpace"`, `"Down"`, `"a"`, `"Next"` = PageDown, `"Prior"` = PageUp…),
+`text` the UTF-8 it produces (nil for control keys), `mods = {ctrl, alt, shift, super}`.
+Key repeat is handled for you.
+
+## The `ui` object (inside `draw`)
+
+| call | does |
+|------|------|
+| `ui.w`, `ui.h`, `ui.scale`, `ui.output` | panel size, scale (may be fractional), output name |
+| `ui.mx`, `ui.my` | pointer position or nil |
+| `ui:rect(x, y, w, h, color)` | filled rectangle |
+| `ui:rrect(x, y, w, h, radius, color, stroke?)` | rounded rectangle (filled, or stroked with width) |
+| `ui:circle(cx, cy, r, color, stroke?)` | circle |
+| `ui:text(x, y, s, opts) -> w` | text at top-left `x,y`; returns width |
+| `ui:measure(s, opts) -> w, h` | size without drawing |
+| `ui:image(x, y, w, h, src, {cover, opacity}) -> ok` | icon name, file path, `file://` URL, or `ox.argb` key; SVG/PNG/JPEG/WebP. Default fit is *contain*; `cover = true` crops to fill (not cached — for wallpapers) |
+| `ui:clip(x, y, w, h)` / `ui:clip()` | set / clear clip rectangle |
+| `ui:area(x, y, w, h, handlers)` | pointer handlers: `click(button)`, `wheel(dir)`; `background(button)` on any area fires for clicks that hit nothing else |
+| `ui:hover(x, y, w, h) -> bool` | pointer inside? (panels redraw on motion) |
+
+Text opts: `{ color, font, size, bold, maxw (ellipsize), wrap (wrap width) }`.
+Buttons are `"left" | "right" | "middle" | "back" | "forward"`; wheel dirs `"up" | "down"`.
+Areas added later win.
+
+## Layout helpers (prelude)
+
+```lua
+ox.hbox(ui, items, { x, y = 0, h = ui.h, align = "left"|"right"|"center", spacing = 0,
+                     color, size, font }) -> x0, width
+ox.hbox_width(ui, items, opts) -> width
+ox.textc(ui, x, y, h, s, opts) -> w        -- vertically centred text
+```
+
+Items: a string, or
+`{ text, color, bold, size, font, maxw, pad, bg, hover_bg, hover_color, on = {click=, wheel=} }`,
+`{ gap = px }`, `{ image = src, size = px, on = ... }`,
+`{ group = {items...}, spacing, pad, bg, on = ... }`,
+`{ draw = function(ui, x, y, h) end, w = px }`. Falsy entries are skipped,
+so `cond and item` works inline.
+
+## Timers, processes, sockets
+
+```lua
+local id = ox.timer(ms, fn)            -- once
+local id = ox.every(ms, fn, now?)      -- repeating (now = fire immediately too)
+ox.cancel(id)
+ox.debounce(ms, fn) -> wrapped fn
+
+ox.exec(argv)                          -- detached; argv = "shell string" or {"prog", "arg"...}
+ox.run(argv, function(stdout, code) end)          -- collect output
+local id = ox.spawn(argv, { line = fn(l), exit = fn(code) })  -- stream lines
+ox.kill(id)
+ox.sh(argv) -> stdout                  -- BLOCKING; only for tiny one-off reads
+
+local s = ox.socket(path, { line = fn(l), exit = fn() })   -- persistent unix socket
+ox.send(s, data) -> ok
+ox.request(path, data, function(reply, err) end)          -- connect, send, read to EOF
+```
+
+Children get `PR_SET_PDEATHSIG`, so they die with the shell.
+
+## Files, JSON, time, misc
+
+```lua
+ox.read(path) -> string|nil     ox.write(path, s) -> ok (creates dirs)
+ox.exists(path)  ox.ls(dir) -> {names}  ox.stat(path) -> {size, mtime, dir}|nil
+ox.watch(path, fn(contents), ms=1000) -> timer id   -- fires now and on change
+ox.json.decode(s) -> value|nil  ox.json.encode(v) -> string   (JSON null -> nil)
+local st = ox.store(path, defaults); st.k = v; ox.save(st)   -- persisted JSON table
+ox.env(name)  ox.time(fmt?, epoch?)  ox.now() -> seconds (float)
+ox.font(family?, size?)          -- defaults for text opts
+ox.icon(name) -> path|nil        -- icon theme lookup
+ox.argb(key, w, h, bytes)        -- register raw ARGB32 pixels as an image
+ox.outputs() -> {names}  ox.config_dir  ox.pid
+ox.quit()  ox.reload()
+ox.split(s, sep)  ox.trim(s)  ox.lines(s)  ox.pad(v, n)  ox.gauge(pct, cells)
+ox.lerp(a, b, t)  ox.mix(c1, c2, t)
+ox.animate(ms, fn(t), { ease = ox.ease.out_cubic, done = fn }) -> cancel()
+   -- ox.ease.linear / out_cubic / in_out_cubic / out_back
+ox.popup_margin{ x, w, screen_w, bar_h, bottom, gap } -> { anchor, margin }
+```
+
+## Events
+
+```lua
+ox.on(name, fn)        ox.emit(name, ...)
+```
+
+Built-in event names: `notification`, `notification-close`, `mpris`, `tray`,
+`tray-menu`, `locked`, `unlocked`, `lock-failed`. Your own names work too.
+
+## IPC
+
+```lua
+ox.ipc("panel", { toggle = function(name) ... return "reply" end })
+```
+
+```bash
+oxshell -c NAME msg panel toggle launcher   # args arrive as strings; return value is printed
+oxshell -c NAME msg shell ping | reload | quit | eval <lua>
+```
+
+Socket: `$XDG_RUNTIME_DIR/oxshell/NAME.sock` (one JSON array per connection).
+A reply starting with `error:` makes `msg` exit 1.
+
+## Services (start on demand)
+
+```lua
+ox.services.notifications() -> bus_name    -- org.freedesktop.Notifications
+ox.on("notification", function(n) end)     -- n = {id, replaces, app, icon, summary, body,
+                                           --      actions = {{key, text}}, urgency, timeout, desktop_entry, time}
+ox.services.notification_closed(id, reason)   -- 1 expired, 2 dismissed, 3 closed
+ox.services.notification_action(id, key)
+
+ox.services.mpris()
+ox.on("mpris", function(players) end)  -- {bus, name, identity, status, playing, title, artist, album, art}
+ox.services.mpris_call(bus, "PlayPause" | "Next" | "Previous" | ...)
+
+ox.services.tray() -> owns_watcher
+ox.on("tray", function(items) end)     -- {key, service, path, id, title, status, icon, menu, item_is_menu}
+ox.services.tray_activate(service, path, method?)  -- "Activate" | "SecondaryActivate" | "ContextMenu"
+ox.services.tray_menu(key, service, menu)          -- -> ox.on("tray-menu", {key, service, menu, items})
+ox.services.tray_menu_click(service, menu, id)
+```
+
+If another daemon owns a well-known name (e.g. a running notification
+daemon), the service still starts and stays reachable at its unique name.
+
+## Generic D-Bus
+
+```lua
+ox.dbus.get({ bus = "system", dest = "org.freedesktop.UPower",
+              path = "/org/freedesktop/UPower/devices/DisplayDevice",
+              iface = "org.freedesktop.UPower.Device", prop = "Percentage" },
+            function(value, err) end)
+ox.dbus.get_all({ bus, dest, path, iface }, function(props, err) end)
+ox.dbus.call({ bus, dest, path, iface, method, sig = "su", args = { "x", 1 } },
+             function(results, err) end)          -- results is a list
+ox.dbus.watch({ bus, rule = "type='signal',interface='...'" },
+              function(msg) end)                  -- {sender, path, iface, member, args}
+```
+
+Signatures support basic types, `v` (inferred), arrays, `a{..}` dicts and
+structs. Results: variants unwrapped, dicts → tables, structs → lists.
+
+## Lock screen
+
+```lua
+ox.lock{ draw = function(ui) end, key = function(name, text, mods) end }
+ox.authenticate(password, function(ok, err) end [, pam_service])
+ox.unlock()
+ox.on("locked", fn)  ox.on("unlocked", fn)  ox.on("lock-failed", fn)
+```
+
+Uses `ext-session-lock-v1`; one surface per output (including hotplugged
+ones). PAM service: `/etc/pam.d/oxshell` if present, else `swaylock`, else
+`login`. Hot reload is deferred while locked.

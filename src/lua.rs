@@ -411,6 +411,14 @@ fn timer(lua: &Lua, ms: u64, f: Function, repeat: bool, now: bool) -> mlua::Resu
 
 const PRELUDE: &str = include_str!("prelude.lua");
 
+/// Built-in Lua modules, available through `require("ox.<name>")`.
+const LIBS: &[(&str, &str)] = &[
+    ("ox.niri", include_str!("lib/niri.lua")),
+    ("ox.hyprland", include_str!("lib/hyprland.lua")),
+    ("ox.upower", include_str!("lib/upower.lua")),
+    ("ox.apps", include_str!("lib/apps.lua")),
+];
+
 pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
     let cfg_dir = host_data.cfg_dir.clone();
     lua.set_app_data(host_data);
@@ -753,6 +761,11 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
     package.set("path", format!("{0}/?.lua;{0}/?/init.lua;{path}", cfg_dir.display()))?;
 
     lua.load(PRELUDE).set_name("=prelude").exec()?;
+    let preload: Table = package.get("preload")?;
+    for (name, src) in LIBS {
+        let f = lua.load(*src).set_name(format!("={name}")).into_function()?;
+        preload.set(*name, f)?;
+    }
     Ok(())
 }
 

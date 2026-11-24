@@ -3,67 +3,15 @@ local T = require("theme")
 local menu = require("menu")
 local home = ox.env("HOME")
 
--- ── desktop entries ─────────────────────────────────────────────────────────
-local function app_dirs()
-  local dirs = { (ox.env("XDG_DATA_HOME") or (home .. "/.local/share")) .. "/applications" }
-  for d in (ox.env("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"):gmatch("[^:]+") do
-    dirs[#dirs + 1] = d .. "/applications"
-  end
-  return dirs
-end
-
-local function parse_desktop(path)
-  local src = ox.read(path)
-  if not src then return nil end
-  local e, in_main = {}, false
-  for line in src:gmatch("[^\n]+") do
-    local sec = line:match("^%[(.+)%]")
-    if sec then
-      if in_main then break end
-      in_main = sec == "Desktop Entry"
-    elseif in_main then
-      local k, v = line:match("^([%w%-]+)%s*=%s*(.*)$")
-      if k and e[k] == nil then e[k] = v end
-    end
-  end
-  if e.Type ~= "Application" or e.NoDisplay == "true" or e.Hidden == "true" or not e.Exec then return nil end
-  return e
-end
+-- ── launcher (desktop entries come from the built-in ox.apps module) ───────
+local apps = require("ox.apps")
 
 local function desktop_apps()
-  local seen, out = {}, {}
-  local function scan(dir, prefix)
-    for _, f in ipairs(ox.ls(dir)) do
-      local p = dir .. "/" .. f
-      if f:match("%.desktop$") then
-        local id = prefix .. f
-        if not seen[id] then
-          seen[id] = true
-          local e = parse_desktop(p)
-          if e and e.Name then
-            out[#out + 1] = { label = e.Name, hint = e.GenericName or e.Comment or "", entry = e, id = id,
-                              icon = e.Icon }
-          end
-        end
-      elseif not f:find("%.") and #prefix < 40 then
-        scan(p, prefix .. f .. "-")
-      end
-    end
+  local out = {}
+  for _, e in ipairs(apps.list()) do
+    out[#out + 1] = { label = e.name, hint = e.generic ~= "" and e.generic or e.comment, entry = e, icon = e.icon }
   end
-  for _, d in ipairs(app_dirs()) do scan(d, "") end
-  table.sort(out, function(a, b) return a.label:lower() < b.label:lower() end)
   return out
-end
-
-local function launch(e)
-  local cmd = e.Exec:gsub("%%[fFuUdDnNickvm]", ""):gsub("%%%%", "%%")
-  if e.Terminal == "true" then
-    ox.exec({ "kitty", "sh", "-c", cmd })
-  elseif e.Path and e.Path ~= "" then
-    ox.exec({ "sh", "-c", "cd \"$1\" && exec " .. cmd, "sh", e.Path })
-  else
-    ox.exec({ "sh", "-c", "exec " .. cmd })
-  end
 end
 
 menu.new{
@@ -74,7 +22,7 @@ menu.new{
     q = ox.trim(q)
     if q:sub(1, 1) == "!" then ox.exec(q:sub(2))
     elseif q:sub(1, 1) == ">" then ox.exec({ "kitty", "--hold", "sh", "-c", q:sub(2) })
-    elseif item and item.entry then launch(item.entry)
+    elseif item and item.entry then apps.launch(item.entry)
     elseif q ~= "" then ox.exec(q) end
   end,
 }

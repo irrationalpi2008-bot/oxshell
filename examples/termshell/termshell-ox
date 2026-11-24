@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# termshell-ox — the `termshell` CLI, for the oxshell (Rust + Lua) port.
+# Panel / theme / osd / audio commands talk to oxshell over its IPC socket;
+# anything shell-agnostic (shot, settings, ...) is handed to the original
+# ~/.local/bin/termshell script if it exists.
+set -u
+
+CFG=termshell
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/termshell"
+OX="${OXSHELL:-oxshell}"
+mkdir -p "$STATE"
+
+msg()     { "$OX" -c "$CFG" msg "$@"; }
+running() { msg shell ping >/dev/null 2>&1; }
+
+usage() {
+    cat <<EOF
+termshell-ox — terminal-style desktop shell for niri (oxshell port)
+
+  start | stop | restart | run      manage the shell (run = foreground)
+  reload                            re-exec with the current config
+  launcher | clipboard | session    toggle panels
+  switcher | themes | cheatsheet
+  crosshair                         toggle centre crosshair overlay
+  bar cycle|toggle                  move bar top/bottom, or hide it
+  theme <name>|next                 set palette (phosphor amber ice synthwave gruvbox mono)
+  audio up|down|mute|micmute        volume with OSD
+  brightness up|down                backlight with OSD
+  media play-pause|next|previous    MPRIS control with OSD
+  lock                              lock the screen (ext-session-lock, PAM)
+  mem                               show oxshell memory use
+  (anything else is passed to ~/.local/bin/termshell)
+EOF
+}
+
+cmd="${1:-help}"; arg="${2:-}"
+case "$cmd" in
+    start)   running && exit 0; setsid -f "$OX" -c "$CFG" >>"$STATE/oxshell.log" 2>&1 ;;
+    stop)    msg shell quit >/dev/null 2>&1 ;;
+    restart) msg shell quit >/dev/null 2>&1; sleep 0.4; setsid -f "$OX" -c "$CFG" >>"$STATE/oxshell.log" 2>&1 ;;
+    run)     exec "$OX" -c "$CFG" ;;
+    reload)  msg shell reload ;;
+
+    launcher|clipboard|session|switcher|themes|cheatsheet) msg panel toggle "$cmd" >/dev/null ;;
+    crosshair) msg crosshair toggle ;;
+    bar)       msg bar "${arg:-cycle}" ;;
+    theme)     if [ "$arg" = next ] || [ -z "$arg" ]; then msg theme next; else msg theme set "$arg"; fi ;;
+    audio)      msg audio "${arg:-mute}" ;;
+    brightness) msg brightness "${arg:-up}" ;;
+    media)      msg media "${arg:-play-pause}" ;;
+    lock)       running && msg lock now || exec swaylock ;;
+    mem)
+        pid=$(pgrep -f -- "$OX -c $CFG" | head -1)
+        [ -n "$pid" ] && awk '/^Rss|^Pss:|^Anonymous/{printf "%s %d MB  ", $1, $2/1024} END{print ""}' "/proc/$pid/smaps_rollup" ;;
+    help|-h|--help) usage ;;
+    *)
+        if [ -x "$HOME/.local/bin/termshell" ]; then exec "$HOME/.local/bin/termshell" "$@"; fi
+        usage; exit 1 ;;
+esac

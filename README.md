@@ -1,0 +1,142 @@
+# oxshell
+
+A tiny Wayland desktop-shell toolkit — the Quickshell idea, rebuilt with a
+**Rust core** and **Lua configs**. Bars, launchers, notification popups, OSDs,
+lock screens, trays, wallpapers: you describe them in Lua, oxshell draws them
+on the CPU into layer-shell surfaces.
+
+No Qt, no QML, no JavaScript engine, no GPU context.
+
+```
+termshell port (bar + backdrop + 7 menus + OSD + notifications + tray + MPRIS + lock)
+                         RSS      PSS      anonymous
+Quickshell (inir)        ~90 MB   —        ~21 MB
+oxshell (termshell)      ~28 MB   ~18 MB   ~4-5 MB      0.4% CPU idle, 8 threads
+oxshell (hello bar)      ~14 MB   ~9 MB    ~1.8 MB      2 threads
+```
+
+Most of what remains is shared memory the compositor is displaying (the
+full-screen wallpaper buffer alone is ~8 MB at 1080p) and the binary itself.
+
+## Build
+
+```bash
+cargo build --release
+```
+
+Needs Rust ≥ 1.85 (edition 2024), `libwayland-client`, `libxkbcommon`,
+`fontconfig`-discoverable fonts and `libpam` (for lock screens). The binary
+(`target/release/oxshell`, ~9 MB stripped) has no other runtime dependencies;
+Lua 5.4 is vendored.
+
+## Quick start
+
+`~/.config/oxshell/default/shell.lua`:
+
+```lua
+ox.font("JetBrainsMono Nerd Font", 12)
+
+ox.panel{
+  screen = "all", anchor = "top left right", height = 26, exclusive = true,
+  draw = function(ui)
+    ui:rect(0, 0, ui.w, ui.h, "#101418")
+    ox.hbox(ui, {
+      { text = " λ ", bold = true, color = "#101418", bg = "#3dff7f",
+        on = { click = function() ox.exec("fuzzel") end } },
+      "hello from " .. ui.output,
+    }, { x = 0, h = ui.h, spacing = 8, color = "#d0f0d8" })
+    ox.hbox(ui, { { text = ox.time("%H:%M:%S"), bold = true } },
+      { x = ui.w - 10, align = "right", h = ui.h, color = "#3dff7f" })
+  end,
+}
+ox.every(1000, function() end)  -- any callback triggers a redraw
+```
+
+```bash
+oxshell                    # runs ~/.config/oxshell/default/shell.lua
+oxshell -c termshell       # ~/.config/oxshell/termshell/shell.lua
+oxshell -p ./examples/hello
+oxshell -c termshell msg panel toggle launcher   # IPC
+oxshell -c termshell msg shell reload
+```
+
+Editing any `.lua` file in the config directory hot-reloads the shell.
+
+## How it works
+
+* **Immediate mode.** Each panel has a `draw(ui)` function. After any Lua
+  callback runs (timer, process output, click, IPC, D-Bus event) every
+  non-`lazy` panel is redrawn at the next frame callback. State is plain Lua
+  tables — there is no binding/reactivity system to learn or pay for.
+* **CPU rendering.** `tiny-skia` for shapes, `cosmic-text` for shaping and
+  glyph rasterisation (with a per-frame cache of shaped lines), straight into
+  `wl_shm` buffers. A 1920×26 bar redraw takes well under a millisecond.
+* **One thread for UI.** calloop drives Wayland, timers, child processes,
+  IPC and service events; helper threads only do blocking I/O.
+* **Memory discipline.** Panels own their shm pools (hiding a panel frees its
+  memory), large images are decoded on demand and not cached, glibc's dynamic
+  mmap threshold is pinned so big temporary buffers go back to the kernel.
+
+## What's included
+
+| Quickshell                        | oxshell                                               |
+|-----------------------------------|-------------------------------------------------------|
+| `PanelWindow` / `WlrLayershell`   | `ox.panel{anchor, layer, exclusive, keyboard, margin}`|
+| `Variants { model: screens }`     | `screen = "all"` (follows hotplug)                     |
+| `mask: Region {}`                 | `passthrough = true`                                  |
+| `Process` / `StdioCollector`      | `ox.run`, `ox.spawn{line=}`, `ox.exec`, `ox.sh`       |
+| `SplitParser`                     | `ox.spawn(cmd, {line = fn})`                          |
+| `Timer`, `SystemClock`            | `ox.timer`, `ox.every`, `ox.time`                     |
+| `IpcHandler` + `qs ipc call`      | `ox.ipc(target, {fn...})` + `oxshell msg`             |
+| `FileView` / `JsonAdapter`        | `ox.read/write/watch`, `ox.store/save`, `ox.json`     |
+| `NotificationServer`              | `ox.services.notifications()` → `ox.on("notification")` |
+| `Mpris`                           | `ox.services.mpris()` → `ox.on("mpris")`              |
+| `SystemTray` (+ menus)            | `ox.services.tray()` → `ox.on("tray")`, DBusMenu      |
+| `WlSessionLock` + PAM             | `ox.lock{draw, key}`, `ox.authenticate`, `ox.unlock`  |
+| `IconImage`, `Image`              | `ui:image` (icon themes, PNG/JPEG/WebP/SVG, cover)    |
+| `DesktopEntries`                  | plain Lua (see `examples/termshell/panels.lua`)       |
+| `Hyprland`/`I3` IPC               | `ox.socket`, `ox.send`, `ox.request` (+ Lua module)   |
+| `Quickshell.Io` D-Bus bits        | `ox.dbus.call/get/get_all/watch` (session & system)   |
+| `NumberAnimation`, `Behavior`     | `ox.animate(ms, fn(t), {ease})`, `ox.mix`, `ox.lerp`  |
+| hot reload                        | built in (re-exec on change, never while locked)      |
+| fractional scaling                | `wp_fractional_scale_v1` + `wp_viewporter`            |
+
+Full API: [docs/api.md](docs/api.md).
+
+## Example: termshell
+
+[`examples/termshell`](examples/termshell) is a complete port of a
+terminal-styled niri shell: tmux-like bar (workspaces from niri's IPC
+socket, focused-window prompt, cpu/mem gauges, volume, brightness, battery,
+network, tray, clock), CRT backdrop with a fetch block, launcher with icons,
+clipboard (cliphist), session menu, shell switcher, theme picker with live
+preview, keybind cheatsheet parsed from `binds.kdl`, volume/brightness OSD,
+crosshair overlay, notification popups and a tty-style lock screen.
+
+```bash
+ln -s "$PWD/examples/termshell" ~/.config/oxshell/termshell
+oxshell -c termshell
+examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
+```
+
+## Not (yet) included
+
+Polkit agent, greetd greeter, PipeWire native bindings (use `wpctl`),
+Bluetooth/NetworkManager/UPower services (reachable today through
+`ox.dbus`), xdg-popup (popups are layer surfaces placed with
+`ox.popup_margin`), rich text markup, GPU rendering.
+
+## Layout
+
+```
+src/main.rs        CLI, event loop, hot reload
+src/app.rs         Wayland: layer-shell + session-lock surfaces, input, frame pacing, fractional scale
+src/frame.rs       the `ui` object: recorded draw ops → tiny-skia rasteriser
+src/text.rs        cosmic-text shaping + glyph cache
+src/image.rs       PNG/JPEG/WebP/SVG decoding, freedesktop icon lookup
+src/lua.rs         the `ox` API, processes, timers, sockets, panels
+src/prelude.lua    Lua helpers: layout (hbox), events, debounce, store, animate…
+src/ipc.rs         unix-socket IPC
+src/pam.rs         PAM authentication
+src/services/      D-Bus: notifications, mpris, tray (SNI + DBusMenu), generic ox.dbus
+```

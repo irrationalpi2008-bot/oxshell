@@ -50,7 +50,7 @@ Key repeat is handled for you.
 | `ui:circle(cx, cy, r, color, stroke?)` | circle |
 | `ui:text(x, y, s, opts) -> w` | text at top-left `x,y`; returns width |
 | `ui:measure(s, opts) -> w, h` | size without drawing |
-| `ui:image(x, y, w, h, src, {cover, opacity}) -> ok` | icon name, file path, `file://` URL, or `ox.argb` key; SVG/PNG/JPEG/WebP. Default fit is *contain*; `cover = true` crops to fill (not cached — for wallpapers) |
+| `ui:image(x, y, w, h, src, {cover, opacity, cache}) -> ok` | icon name, file path, `file://` URL, or `ox.argb` key; SVG/PNG/JPEG/WebP. Default fit is *contain*; `cover = true` crops to fill. Cover images are not cached (use them in `lazy` panels); `cache = true` keeps one, e.g. for a lock screen wallpaper |
 | `ui:clip(x, y, w, h)` / `ui:clip()` | set / clear clip rectangle |
 | `ui:area(x, y, w, h, handlers)` | pointer handlers: `click(button)`, `wheel(dir)`; `background(button)` on any area fires for clicks that hit nothing else |
 | `ui:hover(x, y, w, h) -> bool` | pointer inside? (panels redraw on motion) |
@@ -94,7 +94,7 @@ ox.send(s, data) -> ok
 ox.request(path, data, function(reply, err) end)          -- connect, send, read to EOF
 ```
 
-Children get `PR_SET_PDEATHSIG`, so they die with the shell.
+Spawned children lead their own process group (`ox.kill` and reload terminate whole pipelines) and get `PR_SET_PDEATHSIG`; `ox.exec` double-forks so launched apps are never the shell's zombies. Output is read as lossy UTF-8; argv may contain arbitrary bytes.
 
 ## Files, JSON, time, misc
 
@@ -191,7 +191,7 @@ ox.on("locked", fn)  ox.on("unlocked", fn)  ox.on("lock-failed", fn)
 
 Uses `ext-session-lock-v1`; one surface per output (including hotplugged
 ones). PAM service: `/etc/pam.d/oxshell` if present, else `swaylock`, else
-`login`. Hot reload is deferred while locked.
+`login`. Hot reload and quit are refused while locked, and `ox.unlock()` before the compositor confirms the lock is applied as soon as it does — oxshell never exits with the session locked on its own.
 
 ## Built-in modules
 

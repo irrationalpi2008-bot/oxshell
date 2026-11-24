@@ -484,6 +484,12 @@ impl App {
         let (pw, ph) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
         let p = &mut self.panels[i];
         let need = (pw * ph * 4) as usize;
+        if p.spec.opts.borrow().lazy {
+            // Rarely redrawn (wallpapers): a fresh pool each time, so the old
+            // buffer's memory is freed once the compositor releases it instead
+            // of the pool growing to hold two full-screen buffers forever.
+            p.pool = None;
+        }
         if p.pool.as_ref().is_none_or(|pl| pl.len() < need) {
             p.pool = SlotPool::new(need, &self.shm).ok();
         }

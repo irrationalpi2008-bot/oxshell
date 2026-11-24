@@ -30,6 +30,8 @@ pub enum Msg {
     Exit(u64, i32, Option<String>),
     Ipc(Vec<String>, std::sync::mpsc::Sender<String>),
     Event(String, serde_json::Value),
+    /// raw ARGB32 icon pixels for the image cache (key, w, h, data)
+    Pixmap(String, u32, u32, Vec<u8>),
 }
 
 #[derive(Clone, Debug)]

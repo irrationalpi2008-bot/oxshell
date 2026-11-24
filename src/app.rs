@@ -370,6 +370,10 @@ impl App {
                 let r = self.ipc(&args);
                 let _ = reply.send(r);
             }
+            Msg::Pixmap(key, w, h, data) => {
+                self.images.borrow_mut().insert_argb(&key, w, h, &data);
+                self.dirty_all = true;
+            }
             Msg::Event(name, v) => {
                 let Ok(emit) = self.lua.load("return ox.emit").eval::<Function>() else { return };
                 let v = mlua::LuaSerdeExt::to_value_with(

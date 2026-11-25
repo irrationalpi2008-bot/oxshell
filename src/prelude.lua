@@ -495,6 +495,9 @@ end
 
 local function th(o, k) local v = o[k]; if v == nil then v = ox.theme[k] end; return v end
 -- `disabled = true` on a widget: drawn dimmed, no input, not focusable (QML `enabled: false`)
+local function unfocus(o, id)   -- a disabled widget must not keep keyboard focus
+  if o.focus and o.focus:is(id) then o.focus.current = nil end
+end
 local function dim(c)
   local ok, r = pcall(ox.mix, c, ox.theme.bg, 0.55)
   return ok and r or c
@@ -604,6 +607,7 @@ end
 function ox.button(ui, x, y, w, h, o)
   o = o or {}
   local off = o.disabled
+  if off then unfocus(o, o.id or o.label or o.icon) end
   local hov = not off and ui:hover(x, y, w, h)
   -- a custom bg without custom hover/pressed colours gets lightened variants,
   -- so state colours (e.g. "active") stay recognisable under the pointer
@@ -648,6 +652,7 @@ function ox.slider(ui, x, y, w, h, value, o)
   local t = clamp01((value - lo) / (hi - lo))
   local vert = o.vertical
   local off = o.disabled
+  if off then unfocus(o, o.id or "slider") end
   local th = off and function(oo, k) return dim(oo[k] or ox.theme[k]) end or th
   -- thickness / knob radius across the short axis, track along the long one
   local short = vert and w or h
@@ -691,6 +696,7 @@ end
 function ox.toggle(ui, x, y, w, h, on, o)
   o = o or {}
   local off = o.disabled
+  if off then unfocus(o, o.id or "toggle") end
   local c = function(k) return off and dim(th(o, k)) or th(o, k) end
   ui:rrect(x, y, w, h, h / 2, on and c("accent") or c("track"))
   local r = h / 2 - 2
@@ -708,7 +714,7 @@ end
 -- ox.radio(ui, x, y, w, h, selected, {label, on_select = fn(), ...}) -- round, selects only
 local function check_like(ui, x, y, w, h, on, o, round, act)
   local off = o.disabled
-  if off then act = nil end
+  if off then act = nil; unfocus(o, o.id or o.label or (round and "radio" or "checkbox")) end
   local th = off and function(oo, k) return dim(oo[k] or ox.theme[k]) end or th
   local sz = math.min(o.size or 16, h)
   local by = y + math.floor((h - sz) / 2)
@@ -780,7 +786,7 @@ function ox.dropdown(ui, x, y, w, h, st, o)
       if o.on_change then o.on_change(v, i) end
     end
   end
-  if st._menu and st._w ~= w and not st._menu.visible then st._menu = nil end   -- width changed: rebuild
+  if st._menu and st._w ~= w then st._menu.o.width, st._menu.w = w, w end   -- width changed: update, don't rebuild
   st._w = w
   if not st._menu then
     st._menu = ox.menu{
@@ -799,6 +805,7 @@ function ox.dropdown(ui, x, y, w, h, st, o)
   end
   st._items, st._choose = items, choose
   local off = o.disabled
+  if off then unfocus(o, o.id or "dropdown") end
   if off and st._menu.visible then st._menu:close() end
   local hov = not off and ui:hover(x, y, w, h)
   local open = st._menu.visible
@@ -868,6 +875,10 @@ end
 --           smooth = false | true | ms (glide between wheel notches), redraw = fn (reactive panels)})
 -- Clips to the viewport, scrolls with the wheel; `state.offset` persists.
 -- Areas outside the viewport are clipped away too; nests inside other clips.
+local function scroll_stop(state)   -- end a smooth glide (something else is moving the view)
+  if state._cancel then state._cancel(); state._cancel = nil end
+  state._target = nil
+end
 function ox.scroll(ui, x, y, w, h, content_h, state, draw, o)
   o = o or {}
   local maxo = math.max(0, content_h - h)
@@ -904,7 +915,9 @@ function ox.scroll(ui, x, y, w, h, content_h, state, draw, o)
     ui:rrect(x + w - (hot and 5 or 4), by, hot and 4 or 3, bh, 2, hot and (o.bar_hot_color or ox.theme.pressed) or (o.bar_color or ox.theme.track))
     -- drag the thumb (or click the track): registered last, so it wins over the content
     ui:area(x + w - 10, y, 10, h, {
+      click = function() end,   -- the press must not also click the content under the bar
       drag = function(_, my)
+        scroll_stop(state)
         state._bar_drag = true
         local t = (my - y - bh / 2) / math.max(1, h - bh)
         state.offset = math.max(0, math.min(maxo, t * maxo))
@@ -993,6 +1006,7 @@ local default_clip = {
     end)
   end,
 }
+local undo_sync, undo_mark   -- defined below (the paste callback needs them)
 local function textedit_impl(st, name, text, mods, o)
   o = o or {}
   mods = mods or {}
@@ -1057,8 +1071,10 @@ local function textedit_impl(st, name, text, mods, o)
   elseif ctrl and (name == "v" or name == "V") then
     clip.paste(function(s)
       if o.multiline then s = s:gsub("\r\n?", "\n") else s = s:gsub("[\r\n]+", " ") end
+      undo_sync(st)
       te.push_undo(st); st._ukind = nil
       te.insert(st, s)
+      undo_mark(st)
       if o.on_change then o.on_change(st.text) end
     end)
     return "edit"
@@ -1077,6 +1093,7 @@ function te.push_undo(st)
   st._undo[#st._undo + 1] = snap(st)
   if #st._undo > 100 then table.remove(st._undo, 1) end
   st._redo = nil
+  st._upushed = true
 end
 local function restore(st, sn) st.text, st.cursor, st.sel = sn.text, sn.cursor, sn.sel end
 function te.undo(st)
@@ -1097,11 +1114,22 @@ function te.redo(st)
   st._ukind = nil
   return true
 end
+function undo_sync(st)
+  -- text replaced behind our back (st.text = ""): the old history no longer applies
+  if st._ulast ~= nil and st.text ~= st._ulast then st._undo, st._redo, st._ukind = nil, nil, nil end
+  -- the caret jumped (mouse, IME, caller): a new typing run
+  if st._ucur ~= nil and st.cursor ~= st._ucur then st._ukind = nil end
+end
+function undo_mark(st) st._ulast, st._ucur = st.text, st.cursor end
 function ox.textedit(st, name, text, mods, o)
   mods = mods or {}
+  st.text = st.text or ""
+  undo_sync(st)
+  st._upushed = nil
   if mods.ctrl and (name == "z" or name == "Z" or name == "y" or name == "Y") then
     local redo = name == "y" or name == "Y" or mods.shift
     if (redo and te.redo(st)) or (not redo and te.undo(st)) then
+      undo_mark(st)
       if o and o.on_change then o.on_change(st.text) end
       return "edit"
     end
@@ -1112,7 +1140,7 @@ function ox.textedit(st, name, text, mods, o)
   local r = textedit_impl(st, name, text, mods, o)
   if r == "edit" and st.text ~= before.text then
     local kind = (text and text ~= "" and not mods.ctrl) and "type" or "other"
-    if not (kind == "type" and st._ukind == "type") then
+    if not st._upushed and not (kind == "type" and st._ukind == "type") then
       st._undo = st._undo or {}
       st._undo[#st._undo + 1] = before
       if #st._undo > 100 then table.remove(st._undo, 1) end
@@ -1122,6 +1150,7 @@ function ox.textedit(st, name, text, mods, o)
   elseif r == "move" or r == "cancel" or r == "submit" then
     st._ukind = nil
   end
+  undo_mark(st)
   return r
 end
 
@@ -1133,6 +1162,10 @@ function ox.textedit_ime(st, ev)
   local n = te.len(st.text)
   st.cursor = math.max(0, math.min(n, st.cursor or n))
   local changed = false
+  if (ev.delete_before or 0) > 0 or (ev.delete_after or 0) > 0 or (ev.commit and ev.commit ~= "") then
+    undo_sync(st)
+    te.push_undo(st); st._ukind = nil   -- an IME commit is its own undo step
+  end
   if (ev.delete_before or 0) > 0 or (ev.delete_after or 0) > 0 then
     -- lengths are in bytes: walk codepoints until that many bytes are covered
     local a, b, bytes = st.cursor, st.cursor, 0
@@ -1148,6 +1181,7 @@ function ox.textedit_ime(st, ev)
   end
   if ev.commit and ev.commit ~= "" then te.insert(st, ev.commit); changed = true end
   st.preedit = (ev.preedit ~= "" and ev.preedit) or nil
+  if changed then undo_mark(st) end
   return changed
 end
 
@@ -1190,6 +1224,7 @@ function ox.textfield(ui, x, y, w, h, st, o)
   local focused = o.focused ~= false
   local fid = o.id or "text"
   local off = o.disabled
+  if off then unfocus(o, fid) end
   if o.focus and not off then
     o.focus:item(fid)
     if o.focused == nil then focused = o.focus:is(fid) end
@@ -1266,6 +1301,7 @@ function ox.spinbox(ui, x, y, w, h, value, o)
   o = o or {}
   local lo, hi, step = o.min or 0, o.max or 100, o.step or 1
   local off = o.disabled
+  if off then unfocus(o, o.id or "spinbox") end
   local function set(v)
     v = math.max(lo, math.min(hi, v))
     if v ~= value and o.on_change and not off then o.on_change(v) end
@@ -1432,7 +1468,11 @@ function ox.textarea_layout(measure, text, width, cache)
       out[#out + 1] = { a = s, e = forced and (s + cut) or (s + cut - 1), next = s + cut }
       if cut < 1 then cut = 1 end
       s = s + cut
-      if s >= len then break end   -- nothing left (only when even one char overflows)
+      if s >= len then
+        -- nothing left: a trailing space break still leaves an (empty) last row for the caret
+        if forced then out[#out].next = len + 1 else out[#out + 1] = { a = len, e = len, next = len + 1 } end
+        break
+      end
     end
     return out
   end
@@ -1442,13 +1482,14 @@ function ox.textarea_layout(measure, text, width, cache)
   for li, l in ipairs(logical) do
     -- `cache` (kept by the caller while width / font stay the same) remembers the
     -- wrapping of every logical line, so an edit only re-wraps the line it touched
-    local rel = cache and cache[l]
+    local store = cache and (cache.l or (function() cache.l = {}; return cache.l end)())
+    local rel = store and store[l]
     if not rel then
       rel = wrap_line(l)
       if cache then
         cache.n = (cache.n or 0) + 1
-        if cache.n > 4000 then for k in pairs(cache) do cache[k] = nil end; cache.n = 1 end
-        cache[l] = rel
+        if cache.n > 4000 then cache.l = {}; store = cache.l; cache.n = 1 end
+        store[l] = rel
       end
     end
     for k, r in ipairs(rel) do
@@ -1553,6 +1594,7 @@ function ox.textarea(ui, x, y, w, h, st, o)
   local content_h = #lay * lh + 2 * pad
   if st._follow or st._seen_cursor ~= st.cursor or st._seen_text ~= st.text then
     local top, bottom = pad + (ci - 1) * lh, pad + ci * lh
+    scroll_stop(st)
     st.offset = st.offset or 0
     if top - pad < st.offset then st.offset = top - pad end
     if bottom + pad > st.offset + ch then st.offset = bottom + pad - ch end
@@ -1940,6 +1982,7 @@ local function list_clamp(st, n, rows, rh)
   st.sel = math.max(n > 0 and 1 or 0, math.min(n, st.sel or 1))
   st.offset = st.offset or 0
   if st._follow and st.sel > 0 then
+    scroll_stop(st)
     local top, bottom = (st.sel - 1) * rh, st.sel * rh
     if top < st.offset then st.offset = top end
     if bottom > st.offset + rows * rh then st.offset = bottom - rows * rh end
@@ -1964,7 +2007,7 @@ function ox.list(ui, x, y, w, h, items, st, o)
       draw_row(ui, items[i], cx, ry, w - 6, rh, i == st.sel, ui:hover(cx, ry, w - 6, rh))
       local handlers = { click = function(_, _, _, count)
         st.sel = i
-        if st._moved then st._moved = nil; return end   -- the click that ends a reorder drag
+        if o.on_reorder then st._pending = { i = i, count = count or 1 }; return end   -- decided on release
         if o.on_activate and (not o.double_click or count >= 2) then o.on_activate(items[i], i) end
       end }
       if o.on_reorder then
@@ -1973,12 +2016,24 @@ function ox.list(ui, x, y, w, h, items, st, o)
           local from = st._drag or i
           st._drag = from
           local to = math.max(1, math.min(#items, math.floor((my - y + st.offset) / rh) + 1))
-          if to ~= from then
-            o.on_reorder(from, to)
-            st._drag, st.sel, st._moved = to, to, true
+          while from ~= to do
+            local nx = from + (to > from and 1 or -1)
+            o.on_reorder(from, nx)
+            from = nx
+            st._moved = true
+          end
+          if st._moved then st._drag, st.sel, st._pending = from, from, nil end
+        end
+        handlers.release = function()
+          local pend = st._pending
+          st._pending, st._drag = nil, nil
+          local moved = st._moved
+          st._moved = nil
+          -- a press without movement is a plain click: activate now
+          if pend and not moved and o.on_activate and (not o.double_click or pend.count >= 2) then
+            o.on_activate(items[pend.i], pend.i)
           end
         end
-        handlers.release = function() st._drag = nil end
       end
       ui:area(cx, ry, w - 6, rh, handlers)
     end
@@ -2148,8 +2203,8 @@ function ox.menu(o)
       M.sel, M.open_sub_i = nil, nil
       if M.root == M and o.on_close then o.on_close() end
     end,
-    key = function(name, text)
-      if text and text ~= "" and #text <= 4 and text:match("^%S+$") and not name:match("^[A-Z][a-z]") and name ~= "Return" and name ~= "Escape" then
+    key = function(name, text, mods)
+      if text and text ~= "" and #text <= 4 and not (mods and (mods.ctrl or mods.alt or mods.super)) and text:match("^%S+$") and not name:match("^[A-Z][a-z]") and name ~= "Return" and name ~= "Escape" then
         -- type-ahead: jump to the next usable item whose label starts with the letter
         local n, c = #M.items, text:lower()
         for k = 1, n do

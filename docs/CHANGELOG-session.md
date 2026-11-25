@@ -975,3 +975,18 @@ re-wraps only the touched line instead of the whole text (tested: second layout
 measures nothing; an edit measures < 40 substrings out of ~350). Tests: 51.
 
 `ox.shortcuts` / `ox.shortcut_label` (QML Shortcut), `ox.spinner` (BusyIndicator) and indeterminate `ox.progress(…, nil)`; examples/settings uses them (Escape, Ctrl+R). Tests: 52.
+
+## Review of round 3 (second independent subagent) — fixed
+
+- textarea wrap cache: a logical line named `n` collided with the counter and
+  killed the draw; a space exactly at the wrap point lost the last (empty) row.
+- Scroll bar press no longer also clicks the content under it; every writer of
+  `offset` (bar, list follow, textarea follow) ends a smooth glide first.
+- `ox.list{on_reorder}`: `on_reorder` is called once per row crossed; activation
+  moved to release (a press without movement), so a drag never activates and
+  nothing stays swallowed.
+- Undo: IME commits are their own step; text replaced behind the editor's back
+  drops the stale history; a caret jump ends a typing run; a synchronous paste is
+  one step. Dropdown resize updates the menu instead of leaking popups; disabled
+  widgets release keyboard focus; menu type-ahead ignores Ctrl/Alt/Super.
+- Tests: 52 (extended).

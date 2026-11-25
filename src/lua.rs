@@ -2412,6 +2412,12 @@ mod tests {
             assert(d.sel == nil)
             ox.dialog_key(d, "Tab")                 -- first key of a new opening: starts at primary, Tab wraps to No
             assert(d.sel == 1)
+            -- cache collision: a logical line called "n" (the counter's name) is fine
+            local cc = {}
+            assert(#ox.textarea_layout(m, "n\nhello", 100, cc) == 2 and #ox.textarea_layout(m, "hello\nn", 100, cc) == 2)
+            -- a space exactly at the wrap point keeps an empty last row for the caret
+            local sp = ox.textarea_layout(m, "abc ", 30)
+            assert(#sp == 2 and sp[1].e == 3 and sp[2].a == 4 and sp[2].e == 4 and sp[2].next == 5, #sp)
             -- tabbar without an active tab doesn't error
             local F = ox.focus(); F:begin()
             local u2 = { measure = function(_, s) return #s * 7, 14 end, rect = function() end, hover = function() return false end,
@@ -2464,6 +2470,28 @@ mod tests {
             local o = { clipboard = { copy = function() end, paste = function(cb) cb("XYZ") end } }
             ox.textedit(st, "v", "v", { ctrl = true }, o); assert(st.text == "abXYZ")
             ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "ab")
+            -- IME commits are their own undo step and end a typing run
+            st = { text = "x", cursor = 1 }
+            ox.textedit(st, "a", "a", {}, {})
+            ox.textedit_ime(st, { commit = "語", preedit = "" })
+            ox.textedit(st, "b", "b", {}, {})
+            assert(st.text == "xa語b")
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "xa語", st.text)
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "xa", st.text)
+            -- replacing the text behind the editor's back drops the stale history
+            st.text = ""; st.cursor = 0
+            ox.textedit(st, "q", "q", {}, {})
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "", "no old history: " .. st.text)
+            -- a caret jump (mouse) ends a typing run
+            st = { text = "", cursor = 0 }
+            for _, c in ipairs({ "a", "b", "c" }) do ox.textedit(st, c, c, {}, {}) end
+            st.cursor = 0
+            ox.textedit(st, "X", "X", {}, {})
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "abc", st.text)
+            -- synchronous paste is one undo step, not two
+            st = { text = "ab", cursor = 2 }
+            ox.textedit(st, "v", "v", { ctrl = true }, { clipboard = { copy = function() end, paste = function(cb) cb("XY") end } })
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "ab", st.text)
             -- the stack is bounded
             st = { text = "", cursor = 0 }
             for i = 1, 150 do ox.textedit(st, "Return", nil, {}, { multiline = true }); ox.textedit(st, "Left", nil, {}, {}) end
@@ -2543,7 +2571,7 @@ mod tests {
             ox.scroll(ui, 0, 0, 100, 100, 400, st, function() end)
             -- areas: [1] wheel, [2] scrollbar track on the right edge
             local bar = areas[#areas]
-            assert(bar.x == 90 and bar.w == 10)
+            assert(bar.x == 90 and bar.w == 10 and bar.t.click, "bar swallows the click")
             bar.t.drag(95, 50)             -- thumb is 25 px tall: centre at 50 -> t = (50-12.5)/75 = 0.5
             assert(math.abs(st.offset - 150) < 1e-6, st.offset)
             bar.t.drag(95, 1000); assert(st.offset == 300, "clamped to the end")
@@ -2614,17 +2642,24 @@ mod tests {
             draw()
             -- areas[1] = wheel/scroll? no overflow here, so rows start at [1]
             local row1 = areas[1]
-            row1.t.drag(5, 10)                    -- press on row 1: nothing moves yet
+            row1.t.drag(5, 10)                    -- press on row 1 (drag fires first, then click)
+            row1.t.click("left", 5, 10, 1)
             assert(table.concat(items) == "abcd")
-            row1.t.drag(5, 50)                    -- pointer over row 3
+            local calls = {}
+            o.on_reorder = function(from, to) calls[#calls + 1] = from .. ">" .. to; local v = table.remove(items, from); table.insert(items, to, v) end
+            row1.t.drag(5, 50)                    -- one fast jump over rows 2 and 3
+            assert(table.concat(calls, ",") == "1>2,2>3", "one call per row crossed: " .. table.concat(calls, ","))
             assert(table.concat(items) == "bcad" and st.sel == 3, table.concat(items))
             draw()
-            row1.t.drag(5, 90)                    -- row 5 would be past the end: clamps to 4
+            row1.t.drag(5, 90)                    -- past the end: clamps to row 4
             assert(table.concat(items) == "bcda" and st.sel == 4, table.concat(items))
-            row1.t.release(); assert(st._drag == nil)
-            -- the click that follows a reorder doesn't activate; a plain click does
-            draw(); areas[1].t.click("left", 5, 10, 1); assert(act == 0)
-            draw(); areas[1].t.click("left", 5, 10, 1); assert(act == 1)
+            row1.t.release(); assert(st._drag == nil and st._moved == nil)
+            assert(act == 0, "a drag never activates")
+            -- a plain press + release activates exactly once; the next one too (nothing stays swallowed)
+            for n = 1, 2 do
+                draw(); areas[1].t.drag(5, 10); areas[1].t.click("left", 5, 10, 1); areas[1].t.release()
+                assert(act == n, "click " .. n .. " activated: " .. act)
+            end
             "##,
         )
         .exec()
@@ -2702,6 +2737,10 @@ mod tests {
             ox.textfield(ui, 0, 0, 100, 24, { text = "x", cursor = 1 }, with({}))
             assert(#areas == 0, "no input areas for disabled widgets: " .. #areas)
             assert(#F.order == 0, "not focusable")
+            -- a focused widget that becomes disabled gives up the focus
+            local F2 = ox.focus(); F2:begin(); F2:set("tf")
+            ox.textfield(ui, 0, 0, 100, 24, { text = "x", cursor = 1 }, { focus = F2, id = "tf", disabled = true })
+            assert(F2.current == nil, "focus released")
             -- the same widgets enabled do register input
             areas = {}
             ox.button(ui, 0, 0, 80, 20, { label = "b", on_click = f })

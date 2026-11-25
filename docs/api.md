@@ -538,6 +538,9 @@ local audio = require("ox.audio")      -- audio.sink / audio.source {name, descr
                                         -- audio.watch_streams = true keeps audio.streams live (off by default)
 local bl = require("ox.backlight")     -- bl.available, bl.device, bl.percent, bl.set(pct), bl.change(d)
                                         -- (sysfs read, logind SetBrightness write)  events: ox.on("backlight", fn(B))
+local sess = require("ox.session")     -- sess.suspend(), hibernate(), hybrid_sleep(), reboot(), poweroff(),
+                                        -- logout(), lock(), can(fn(caps)) via logind (optional fn(err) last)
+                                        -- events: ox.on("session-lock"), ("session-unlock"), ("prepare-sleep", fn(before))
 local net = require("ox.network")      -- net.available, net.state ("connected"|"connecting"|"disconnected"|...),
                                         -- net.connectivity ("full"|"limited"|"portal"|"none"), net.wifi_enabled,
                                         -- net.primary {id, type = "wifi"|"ethernet"|"vpn"|..., device},

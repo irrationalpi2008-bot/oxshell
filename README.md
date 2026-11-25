@@ -129,6 +129,7 @@ error in a small panel (also shown when the config fails at startup).
 | `DesktopEntries`                  | `require("ox.apps")` (`list`, `launch`)               |
 | `UPower`                          | `require("ox.upower")`                                |
 | `Bluetooth`, `Networking`         | `require("ox.bluetooth")`, `require("ox.network")` (state + actions) |
+| power menu (systemctl / loginctl) | `require("ox.session")` (logind: suspend, reboot, lock requests…) |
 | brightness (brightnessctl)        | `require("ox.backlight")` (sysfs + logind)            |
 | `Hyprland`/`I3` IPC               | `ox.socket`, `ox.send`, `ox.request` (+ Lua module)   |
 | `Quickshell.Io` D-Bus bits        | `ox.dbus.call/get/get_all/watch` (session & system)   |

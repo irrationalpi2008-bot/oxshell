@@ -696,3 +696,11 @@ sandbox bus.
 
 Lists running instances (sockets that answer; stale ones skipped). Tested
 in the sandbox runtime dir with two instances and a stale socket.
+
+## ox.session
+
+logind power/session actions (suspend, hibernate, hybrid sleep, reboot,
+poweroff, logout, lock, can*) and events for logind Lock/Unlock and
+PrepareForSleep; examples/lockscreen now locks on `loginctl lock-session`.
+Tested against a fake logind (python/Gio) on the sandbox bus via
+`OXSHELL_LOGIN1_BUS=session` — no real power actions were run.

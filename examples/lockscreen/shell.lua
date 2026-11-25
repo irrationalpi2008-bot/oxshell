@@ -1,6 +1,7 @@
 -- Lock screen over a blurred screenshot of each output.
 --   oxshell -p examples/lockscreen            then: oxshell -p examples/lockscreen msg lock now
--- (bind the msg command to a key, or call it from your idle handler)
+-- (bind the msg command to a key, call it from your idle handler, or run
+--  `loginctl lock-session`)
 ox.font("sans", 14)
 local C = { fg = "#e6e6e6", dim = "#9aa0a6", err = "#ff6b6b", accent = "#8ab4f8" }
 ox.theme.accent, ox.theme.fg, ox.theme.bg, ox.theme.track = C.accent, C.fg, "#00000066", "#ffffff33"
@@ -56,3 +57,6 @@ ox.on("unlocked", function()
 end)
 ox.every(1000, function() end) -- clock
 ox.ipc("lock", { now = lock_now })
+-- `loginctl lock-session`, lock-before-sleep and friends go through logind
+local session = require("ox.session")
+ox.on("session-lock", function() lock_now() end)

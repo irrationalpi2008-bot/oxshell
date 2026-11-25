@@ -278,42 +278,222 @@ fn blend(data: &mut [u8], pw: i32, ph: i32, clip: [i32; 4], x: i32, y: i32, w: u
     }
 }
 
-/// Rasterise recorded ops into `pix` (sized to physical pixels).
-pub fn rasterize(frame: &Frame, pix: &mut PixmapMut) {
-    let s = frame.scale;
-    let (pw, ph) = (pix.width() as i32, pix.height() as i32);
-    pix.fill(tiny_skia::Color::TRANSPARENT);
-    let mut clip = [0, 0, pw, ph];
-    let mut text = frame.text.borrow_mut();
-    for op in &frame.ops {
-        match op {
-            Op::Clip(r) => {
-                clip = match r {
-                    Some([x, y, w, h]) => [
-                        (x * s).floor() as i32,
-                        (y * s).floor() as i32,
-                        ((x + w) * s).ceil() as i32,
-                        ((y + h) * s).ceil() as i32,
-                    ],
-                    None => [0, 0, pw, ph],
+/// Integer device-pixel rectangle `[x0, y0, x1, y1)`.
+pub type IRect = [i32; 4];
+
+fn isect(a: IRect, b: IRect) -> Option<IRect> {
+    let r = [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])];
+    (r[2] > r[0] && r[3] > r[1]).then_some(r)
+}
+
+fn union(a: IRect, b: IRect) -> IRect {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+}
+
+fn area(r: IRect) -> i64 {
+    (r[2] - r[0]).max(0) as i64 * (r[3] - r[1]).max(0) as i64
+}
+
+/// Device-pixel clip rect of a `Clip` op.
+fn clip_rect(r: &Option<[f32; 4]>, s: f32, pw: i32, ph: i32) -> IRect {
+    match r {
+        Some([x, y, w, h]) => [
+            (x * s).floor() as i32,
+            (y * s).floor() as i32,
+            ((x + w) * s).ceil() as i32,
+            ((y + h) * s).ceil() as i32,
+        ],
+        None => [0, 0, pw, ph],
+    }
+}
+
+/// Glyphs can overhang the shaped line box (bearings, nerd-font icons,
+/// accents): pad text bounds generously.
+fn text_pad(key: &Key) -> i32 {
+    (key.size as f32 / 100.0 / 3.0).ceil() as i32 + 1
+}
+
+/// Bounds of every op in device pixels, clipped by the active `Clip` and the
+/// panel. `None` for ops that draw nothing (clips, fully clipped ops).
+pub fn op_bounds(ops: &[Op], s: f32, text: &mut Text, pw: i32, ph: i32) -> Vec<Option<IRect>> {
+    let full = [0, 0, pw, ph];
+    let mut clip = full;
+    ops.iter()
+        .map(|op| {
+            let r = match op {
+                Op::Clip(r) => {
+                    clip = isect(clip_rect(r, s, pw, ph), full).unwrap_or([0, 0, 0, 0]);
+                    return None;
+                }
+                Op::Rect { x, y, w, h, .. } => [
+                    (x * s).round() as i32,
+                    (y * s).round() as i32,
+                    ((x + w) * s).round() as i32,
+                    ((y + h) * s).round() as i32,
+                ],
+                Op::Text { x, y, key, .. } => {
+                    let (w, h) = text.measure(key);
+                    let (ox, oy) = ((x * s).round() as i32, (y * s).round() as i32);
+                    let pad = text_pad(key);
+                    [ox - pad, oy - pad, ox + w.ceil() as i32 + pad, oy + h.ceil() as i32 + pad]
+                }
+                Op::Image { x, y, w, h, .. } => [
+                    (x * s).floor() as i32 - 2,
+                    (y * s).floor() as i32 - 2,
+                    ((x + w) * s).ceil() as i32 + 2,
+                    ((y + h) * s).ceil() as i32 + 2,
+                ],
+                Op::Shape { path, stroke, .. } => {
+                    let b = path.bounds();
+                    let e = stroke / 2.0 + 1.0;
+                    [
+                        (b.left() - e).floor() as i32,
+                        (b.top() - e).floor() as i32,
+                        (b.right() + e).ceil() as i32,
+                        (b.bottom() + e).ceil() as i32,
+                    ]
+                }
+            };
+            match op {
+                // shapes are drawn without the clip (see `paint`)
+                Op::Shape { .. } => isect(r, full),
+                _ => isect(r, clip),
+            }
+        })
+        .collect()
+}
+
+/// What to repaint.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Damage {
+    Full,
+    /// at most `MAX_RECTS` disjoint-ish rects; empty = nothing
+    Rects(Vec<IRect>),
+}
+
+pub const MAX_RECTS: usize = 4;
+
+impl Damage {
+    pub fn none() -> Damage {
+        Damage::Rects(vec![])
+    }
+
+    /// Rects to repaint for a `pw`×`ph` buffer.
+    pub fn rects(&self, pw: i32, ph: i32) -> Vec<IRect> {
+        match self {
+            Damage::Full => vec![[0, 0, pw, ph]],
+            Damage::Rects(r) => r.clone(),
+        }
+    }
+
+    pub fn add(&mut self, other: &Damage, pw: i32, ph: i32) {
+        *self = match (&*self, other) {
+            (Damage::Full, _) | (_, Damage::Full) => Damage::Full,
+            (Damage::Rects(a), Damage::Rects(b)) => merge(a.iter().chain(b).copied().collect(), pw, ph),
+        };
+    }
+
+    pub fn bytes(&self, pw: i32, ph: i32) -> u64 {
+        self.rects(pw, ph).iter().map(|r| area(*r) as u64 * 4).sum()
+    }
+}
+
+/// Merge overlapping / nearby rects; more than `MAX_RECTS` collapse into one
+/// bounding rect; more than half the buffer becomes `Full`.
+pub fn merge(rects: Vec<IRect>, pw: i32, ph: i32) -> Damage {
+    const NEAR: i32 = 8;
+    let full = [0, 0, pw, ph];
+    let mut r: Vec<IRect> = rects.into_iter().filter_map(|r| isect(r, full)).collect();
+    if r.len() > 64 {
+        let u = r.iter().copied().reduce(union).unwrap();
+        r = vec![u];
+    }
+    'again: loop {
+        for i in 0..r.len() {
+            for j in i + 1..r.len() {
+                let (a, b) = (r[i], r[j]);
+                let grown = [a[0] - NEAR, a[1] - NEAR, a[2] + NEAR, a[3] + NEAR];
+                if isect(grown, b).is_some() {
+                    r[i] = union(a, b);
+                    r.swap_remove(j);
+                    continue 'again;
                 }
             }
+        }
+        break;
+    }
+    if r.len() > MAX_RECTS {
+        let u = r.iter().copied().reduce(union).unwrap();
+        r = vec![u];
+    }
+    let total: i64 = r.iter().map(|x| area(*x)).sum();
+    if total * 2 > area(full) { Damage::Full } else { Damage::Rects(r) }
+}
+
+/// Damage between two frames drawn at the same geometry. Ops are compared
+/// index-wise: a pixel outside every damaged rect is touched by the same ops,
+/// in the same order, with the same parameters in both frames, so it is
+/// unchanged (this holds for lists of different lengths too).
+pub fn diff(old: &[Op], ob: &[Option<IRect>], new: &[Op], nb: &[Option<IRect>], pw: i32, ph: i32) -> Damage {
+    let mut rects = vec![];
+    for i in 0..old.len().max(new.len()) {
+        let (o, n) = (old.get(i), new.get(i));
+        let (bo, bn) = (ob.get(i).copied().flatten(), nb.get(i).copied().flatten());
+        let changed = match (o, n) {
+            (Some(o), Some(n)) => bo != bn || !o.same(n),
+            _ => true,
+        };
+        if changed {
+            rects.extend(bo);
+            rects.extend(bn);
+        }
+    }
+    merge(rects, pw, ph)
+}
+
+/// Draw `ops` into `pix`, whose top-left is at device pixel `off`. With
+/// `only = Some((rect, bounds))`, ops whose bounds miss `rect` are skipped.
+fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i32), only: Option<(IRect, &[Option<IRect>])>) {
+    let (pw, ph) = (pix.width() as i32, pix.height() as i32);
+    let (fx, fy) = (off.0 as f32, off.1 as f32);
+    let shift = |r: IRect| [r[0] - off.0, r[1] - off.1, r[2] - off.0, r[3] - off.1];
+    let mut clip = [0, 0, pw, ph];
+    for (i, op) in ops.iter().enumerate() {
+        if let Op::Clip(r) = op {
+            clip = match r {
+                Some(_) => isect(shift(clip_rect(r, s, i32::MAX, i32::MAX)), [0, 0, pw, ph]).unwrap_or([0, 0, 0, 0]),
+                None => [0, 0, pw, ph],
+            };
+            continue;
+        }
+        if let Some((rect, b)) = only {
+            if !b.get(i).copied().flatten().is_some_and(|b| isect(b, rect).is_some()) {
+                continue;
+            }
+        }
+        if clip[2] <= clip[0] || clip[3] <= clip[1] {
+            continue;
+        }
+        match op {
+            Op::Clip(_) => {}
             Op::Shape { path, c, stroke } => {
                 let mut p = Paint::default();
                 p.set_color_rgba8(c[0], c[1], c[2], c[3]);
                 p.anti_alias = true;
+                let t = Transform::from_translate(-fx, -fy);
+                // shapes ignored Clip before damage tracking existed; keep that
                 if *stroke > 0.0 {
                     let st = tiny_skia::Stroke { width: *stroke, ..Default::default() };
-                    pix.stroke_path(path, &p, &st, Transform::identity(), None);
+                    pix.stroke_path(path, &p, &st, t, None);
                 } else {
-                    pix.fill_path(path, &p, tiny_skia::FillRule::Winding, Transform::identity(), None);
+                    pix.fill_path(path, &p, tiny_skia::FillRule::Winding, t, None);
                 }
             }
             Op::Rect { x, y, w, h, c } => {
-                let x0 = ((x * s).round() as i32).max(clip[0]);
-                let y0 = ((y * s).round() as i32).max(clip[1]);
-                let x1 = (((x + w) * s).round() as i32).min(clip[2]);
-                let y1 = (((y + h) * s).round() as i32).min(clip[3]);
+                let x0 = ((x * s).round() as i32 - off.0).max(clip[0]);
+                let y0 = ((y * s).round() as i32 - off.1).max(clip[1]);
+                let x1 = (((x + w) * s).round() as i32 - off.0).min(clip[2]);
+                let y1 = (((y + h) * s).round() as i32 - off.1).min(clip[3]);
                 if x1 <= x0 || y1 <= y0 {
                     continue;
                 }
@@ -325,8 +505,8 @@ pub fn rasterize(frame: &Frame, pix: &mut PixmapMut) {
                 }
             }
             Op::Text { x, y, key, c } => {
-                let ox = (x * s).round() as i32;
-                let oy = (y * s).round() as i32;
+                let ox = (x * s).round() as i32 - off.0;
+                let oy = (y * s).round() as i32 - off.1;
                 let data = pix.data_mut();
                 text.draw(key, Color::rgba(c[0], c[1], c[2], c[3]), |gx, gy, gw, gh, col| {
                     blend(data, pw, ph, clip, ox + gx, oy + gy, gw, gh, col)
@@ -367,9 +547,52 @@ pub fn rasterize(frame: &Frame, pix: &mut PixmapMut) {
                         opacity: *opacity,
                         ..Default::default()
                     },
-                    Transform::from_scale(sx, sy).post_translate((x * s + dx).round(), (y * s + dy).round()),
+                    Transform::from_scale(sx, sy)
+                        .post_translate((x * s + dx).round() - fx, (y * s + dy).round() - fy),
                     mask.as_ref(),
                 );
+            }
+        }
+    }
+}
+
+/// Rasterise recorded ops into `pix` (sized to physical pixels), RGBA.
+pub fn rasterize(frame: &Frame, pix: &mut PixmapMut) {
+    pix.fill(tiny_skia::Color::TRANSPARENT);
+    let mut text = frame.text.borrow_mut();
+    paint(&frame.ops, frame.scale, &mut text, pix, (0, 0), None);
+    text.end_frame();
+}
+
+/// Render `frame` into a `pw`×`ph` BGRA (wl_shm Argb8888) buffer that holds an
+/// older frame, repainting only `damage`. `bounds` = `op_bounds` of the frame.
+pub fn render(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut [u8], pw: i32, ph: i32, damage: &Damage) {
+    if *damage == Damage::Full {
+        if let Some(mut pm) = PixmapMut::from_bytes(canvas, pw as u32, ph as u32) {
+            rasterize(frame, &mut pm);
+        }
+        for px in canvas.chunks_exact_mut(4) {
+            px.swap(0, 2);
+        }
+        return;
+    }
+    let mut text = frame.text.borrow_mut();
+    for r in damage.rects(pw, ph) {
+        let Some(r) = isect(r, [0, 0, pw, ph]) else { continue };
+        let (w, h) = ((r[2] - r[0]) as u32, (r[3] - r[1]) as u32);
+        let Some(mut tmp) = Pixmap::new(w, h) else { continue };
+        paint(&frame.ops, frame.scale, &mut text, &mut tmp.as_mut(), (r[0], r[1]), Some((r, bounds)));
+        // copy back, swizzling RGBA -> BGRA, touching only the damaged rows/cols
+        let src = tmp.data();
+        let row = w as usize * 4;
+        for y in 0..h as usize {
+            let d0 = ((r[1] as usize + y) * pw as usize + r[0] as usize) * 4;
+            let dst = &mut canvas[d0..d0 + row];
+            for (d, s) in dst.chunks_exact_mut(4).zip(src[y * row..(y + 1) * row].chunks_exact(4)) {
+                d[0] = s[2];
+                d[1] = s[1];
+                d[2] = s[0];
+                d[3] = s[3];
             }
         }
     }
@@ -413,6 +636,181 @@ mod tests {
         let mut b = sample([1, 2, 3, 255]);
         b[3] = Op::Shape { path: rrect_path(1.0, 1.0, 21.0, 10.0, 3.0).unwrap(), c: [1, 2, 3, 255], stroke: 0.0 };
         assert!(!same_ops(&sample([1, 2, 3, 255]), &b));
+    }
+
+    // ── damage tracking ──────────────────────────────────────────────────
+    thread_local! {
+        static TEXT: Rc<RefCell<Text>> = Rc::new(RefCell::new(Text::new()));
+    }
+
+    fn frame(ops: Vec<Op>, scale: f32) -> Frame {
+        Frame {
+            w: 0.0,
+            h: 0.0,
+            scale,
+            output: String::new(),
+            mouse: None,
+            ops,
+            areas: vec![],
+            text: TEXT.with(|t| t.clone()),
+            images: Rc::new(RefCell::new(crate::image::Images::new())),
+        }
+    }
+
+    fn txt(x: f32, y: f32, s: &str, scale: f32, c: Rgba) -> Op {
+        Op::Text { x, y, key: Key { text: s.into(), family: "monospace".into(), size: (13.0 * scale * 100.0) as u32, bold: false, wrap: 0 }, c }
+    }
+
+    fn shape(x: f32, y: f32, w: f32, h: f32, r: f32, scale: f32, c: Rgba, stroke: f32) -> Op {
+        let s = scale;
+        Op::Shape { path: rrect_path(x * s, y * s, w * s, h * s, r * s).unwrap(), c, stroke: stroke * s }
+    }
+
+    fn img() -> Rc<Pixmap> {
+        thread_local! {
+            static IMG: Rc<Pixmap> = {
+                let mut p = Pixmap::new(16, 16).unwrap();
+                for (i, px) in p.pixels_mut().iter_mut().enumerate() {
+                    let v = (i * 7 % 255) as u8;
+                    *px = tiny_skia::PremultipliedColorU8::from_rgba(v, 255 - v, v / 2, 255).unwrap();
+                }
+                Rc::new(p)
+            };
+        }
+        IMG.with(|i| i.clone())
+    }
+
+    /// A bar-like frame: background, a few labels, a pill, an icon, a clock.
+    fn bar(scale: f32, clock: &str, hover: bool, accent: Rgba) -> Vec<Op> {
+        let fg = [200, 220, 200, 255];
+        let mut v = vec![
+            Op::Rect { x: 0.0, y: 0.0, w: 400.0, h: 26.0, c: [16, 20, 24, 255] },
+            Op::Rect { x: 0.0, y: 0.0, w: 26.0, h: 26.0, c: accent },
+            txt(8.0, 5.0, "λ", scale, [0, 0, 0, 255]),
+            txt(34.0, 5.0, "user@host", scale, fg),
+            shape(120.0, 4.0, 40.0, 18.0, 6.0, scale, accent, if hover { 0.0 } else { 1.5 }),
+            Op::Clip(Some([170.0, 0.0, 60.0, 26.0])),
+            txt(172.0, 5.0, "a long clipped title that overflows", scale, fg),
+            Op::Image { x: 200.0, y: 5.0, w: 16.0, h: 16.0, img: img(), opacity: 0.8, cover: false },
+            Op::Clip(None),
+        ];
+        if hover {
+            v.push(Op::Rect { x: 240.0, y: 0.0, w: 60.0, h: 26.0, c: [60, 60, 80, 255] });
+        }
+        v.push(txt(250.0, 5.0, "cpu 12%", scale, fg));
+        v.push(txt(330.0, 5.0, clock, scale, accent));
+        v.push(Op::Shape { path: tiny_skia::PathBuilder::from_circle(390.0 * scale, 13.0 * scale, 4.0 * scale).unwrap(), c: fg, stroke: 0.0 });
+        v
+    }
+
+    fn geom(scale: f32) -> (i32, i32) {
+        ((400.0 * scale).round() as i32, (26.0 * scale).round() as i32)
+    }
+
+    fn full(ops: Vec<Op>, scale: f32) -> Vec<u8> {
+        let (pw, ph) = geom(scale);
+        let f = frame(ops, scale);
+        let b = op_bounds(&f.ops, scale, &mut f.text.borrow_mut(), pw, ph);
+        let mut c = vec![0u8; (pw * ph * 4) as usize];
+        render(&f, &b, &mut c, pw, ph, &Damage::Full);
+        c
+    }
+
+    /// render `old` fully, then `new` with damage on top; must equal a full render of `new`
+    fn check(old: Vec<Op>, new: Vec<Op>, scale: f32) -> Damage {
+        let (pw, ph) = geom(scale);
+        let want = full(bar_clone(&new), scale);
+        let fo = frame(old, scale);
+        let fnew = frame(new, scale);
+        let ob = op_bounds(&fo.ops, scale, &mut fo.text.borrow_mut(), pw, ph);
+        let nb = op_bounds(&fnew.ops, scale, &mut fnew.text.borrow_mut(), pw, ph);
+        let mut c = vec![0u8; (pw * ph * 4) as usize];
+        render(&fo, &ob, &mut c, pw, ph, &Damage::Full);
+        let d = diff(&fo.ops, &ob, &fnew.ops, &nb, pw, ph);
+        render(&fnew, &nb, &mut c, pw, ph, &d);
+        let bad = c.iter().zip(&want).position(|(a, b)| a != b);
+        assert!(bad.is_none(), "pixel mismatch at byte {:?} (px {:?}) with damage {d:?}", bad, bad.map(|i| ((i / 4) as i32 % pw, (i / 4) as i32 / pw)));
+        d
+    }
+
+    fn bar_clone(ops: &[Op]) -> Vec<Op> {
+        ops.iter()
+            .map(|o| match o {
+                Op::Rect { x, y, w, h, c } => Op::Rect { x: *x, y: *y, w: *w, h: *h, c: *c },
+                Op::Text { x, y, key, c } => Op::Text { x: *x, y: *y, key: key.clone(), c: *c },
+                Op::Image { x, y, w, h, img, opacity, cover } => {
+                    Op::Image { x: *x, y: *y, w: *w, h: *h, img: img.clone(), opacity: *opacity, cover: *cover }
+                }
+                Op::Clip(r) => Op::Clip(*r),
+                Op::Shape { path, c, stroke } => Op::Shape { path: path.clone(), c: *c, stroke: *stroke },
+            })
+            .collect()
+    }
+
+    #[test]
+    fn damage_matches_full_redraw() {
+        let a = [61, 255, 127, 255];
+        let b = [255, 128, 0, 255];
+        for scale in [1.0, 1.25, 2.0] {
+            // clock tick: small rect around the clock only
+            let d = check(bar(scale, "12:00:01", false, a), bar(scale, "12:00:02", false, a), scale);
+            let Damage::Rects(r) = &d else { panic!("clock tick gave {d:?}") };
+            assert_eq!(r.len(), 1, "{d:?}");
+            assert!(r[0][0] >= (300.0 * scale) as i32, "{d:?}");
+            // hover: op inserted in the middle shifts the tail
+            check(bar(scale, "12:00:02", false, a), bar(scale, "12:00:02", true, a), scale);
+            check(bar(scale, "12:00:02", true, a), bar(scale, "12:00:03", false, a), scale);
+            // accent change touches several separated ops
+            check(bar(scale, "12:00:03", false, a), bar(scale, "12:00:03", false, b), scale);
+            // op inserted at the start
+            let mut v = bar(scale, "12:00:03", false, a);
+            v.insert(0, Op::Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0, c: b });
+            check(bar(scale, "12:00:03", false, a), v, scale);
+            // empty -> bar and back
+            check(vec![], bar(scale, "1", false, a), scale);
+            assert_eq!(check(bar(scale, "1", false, a), vec![], scale), Damage::Full);
+            // clip moved: same ops after it render differently
+            let mut v = bar(scale, "12:00:03", false, a);
+            v[5] = Op::Clip(Some([175.0, 0.0, 40.0, 26.0]));
+            check(bar(scale, "12:00:03", false, a), v, scale);
+        }
+    }
+
+    #[test]
+    fn buffer_age_accumulates() {
+        // a buffer last drawn two frames ago is repaired with both damages
+        let a = [61, 255, 127, 255];
+        let s = 1.25;
+        let (pw, ph) = geom(s);
+        let f1 = frame(bar(s, "12:00:01", false, a), s);
+        let f2 = frame(bar(s, "12:00:02", true, a), s);
+        let f3 = frame(bar(s, "12:00:03", false, a), s);
+        let mut t = f1.text.borrow_mut();
+        let (b1, b2, b3) =
+            (op_bounds(&f1.ops, s, &mut t, pw, ph), op_bounds(&f2.ops, s, &mut t, pw, ph), op_bounds(&f3.ops, s, &mut t, pw, ph));
+        drop(t);
+        let mut c = vec![0u8; (pw * ph * 4) as usize];
+        render(&f1, &b1, &mut c, pw, ph, &Damage::Full);
+        let mut d = diff(&f1.ops, &b1, &f2.ops, &b2, pw, ph);
+        d.add(&diff(&f2.ops, &b2, &f3.ops, &b3, pw, ph), pw, ph);
+        render(&f3, &b3, &mut c, pw, ph, &d);
+        assert_eq!(c, full(bar(s, "12:00:03", false, a), s));
+    }
+
+    #[test]
+    fn merge_rules() {
+        let (pw, ph) = (1000, 30);
+        // overlapping / near rects merge
+        assert_eq!(merge(vec![[0, 0, 10, 10], [12, 0, 20, 10]], pw, ph), Damage::Rects(vec![[0, 0, 20, 10]]));
+        // far apart stay separate
+        assert_eq!(merge(vec![[0, 0, 10, 10], [500, 0, 510, 10]], pw, ph).rects(pw, ph).len(), 2);
+        // more than four collapse into one bounding rect
+        let many: Vec<IRect> = (0..6).map(|i| [i * 100, 0, i * 100 + 5, 5]).collect();
+        assert_eq!(merge(many, pw, ph), Damage::Rects(vec![[0, 0, 505, 5]]));
+        // over half the buffer -> full
+        assert_eq!(merge(vec![[0, 0, 600, 30]], pw, ph), Damage::Full);
+        // zero-size and off-buffer rects vanish
+        assert_eq!(merge(vec![[5, 5, 5, 9], [-20, -20, -1, -1], [2000, 0, 2100, 10]], pw, ph), Damage::none());
     }
 
     #[test]

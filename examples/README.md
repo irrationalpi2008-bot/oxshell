@@ -24,6 +24,7 @@ contrib/nested.sh stop
 | [`settings`](settings) | an `ox.window` settings dialog: tab bar, grid of labelled controls, dropdown, text area with undo, flow of chips, confirmation dialog |
 | [`windows`](windows) | `ox.popup` menus (including a submenu) and an `ox.window` settings window |
 | [`taskbar`](taskbar) | window list over wlr-foreign-toplevel, idle inhibit toggle, idle indicator |
+| [`desktop`](desktop) | a complete small desktop from the newer modules: wallpaper with a theme derived from it, bar (workspaces, layout, CPU ring, bell), notification popups + centre with swipe-to-dismiss, control-centre drawer (dial, power profiles, DND, charts), fuzzy launcher, clipboard-history picker (`msg desktop launcher \| clipboard \| center \| wallpaper <path>`) |
 | [`gallery`](gallery) | the newer pieces in five tabs: charts with live `ox.sysinfo`, Markdown and aligned text, grid / tree / swipe views, paths, arcs, transforms, image effects, rounded clipping, colour picker and `ox.palette`, and a "More" tab: fuzzy app search, pie / rings, toasts, a drawer, a drag-and-drop target (`GALLERY_TAB=1..6` opens a tab) |
 | [`render`](render) | gradients, shadows, rounded images, markup, mixed-style spans |
 | [`lockscreen`](lockscreen) | lock screen over a blurred screenshot of each output |

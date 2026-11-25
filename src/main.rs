@@ -174,6 +174,23 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         TimeoutAction::ToDuration(Duration::from_millis(700))
     })?;
 
+    // OXSHELL_STATS=1: print commit / damage counters every 10 s
+    if std::env::var("OXSHELL_STATS").is_ok_and(|v| !v.is_empty() && v != "0") {
+        let mut last = app.stats;
+        event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(10)), move |_, _, app: &mut App| {
+            let s = app.stats;
+            eprintln!(
+                "oxshell: stats frames={} bytes_damaged={} draws={} (last 10s; total frames={})",
+                s.frames - last.frames,
+                s.bytes_damaged - last.bytes_damaged,
+                s.draws - last.draws,
+                s.frames
+            );
+            last = s;
+            TimeoutAction::ToDuration(Duration::from_secs(10))
+        })?;
+    }
+
     // children inherited from the image we replaced on hot reload: reap them
     // (escalating to SIGKILL) so they don't linger as zombies
     if let Ok(list) = std::env::var("OXSHELL_REAP") {

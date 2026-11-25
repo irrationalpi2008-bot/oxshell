@@ -159,6 +159,15 @@ pub struct App {
     resync: bool,
     viewporter: Option<WpViewporter>,
     frac_mgr: Option<WpFractionalScaleManagerV1>,
+    /// OXSHELL_STATS counters: surface commits, damaged bytes, draw() calls
+    pub stats: Stats,
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct Stats {
+    pub frames: u64,
+    pub bytes_damaged: u64,
+    pub draws: u64,
 }
 
 impl App {
@@ -200,6 +209,7 @@ impl App {
             resync: false,
             viewporter: globals.bind(qh, 1..=1, NoEvents).ok(),
             frac_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
+            stats: Stats::default(),
         })
     }
 
@@ -522,6 +532,7 @@ impl App {
         if w == 0 || h == 0 {
             return;
         }
+        self.stats.draws += 1;
         let frame = Frame {
             w: w as f32,
             h: h as f32,
@@ -583,6 +594,8 @@ impl App {
             None => surf.set_buffer_scale(p.scale),
         }
         surf.damage_buffer(0, 0, pw as i32, ph as i32);
+        self.stats.frames += 1;
+        self.stats.bytes_damaged += need as u64;
         surf.frame(&self.qh, FrameCallbackData(surf.clone()));
         let _ = buffer.attach_to(surf);
         p.layer.commit();

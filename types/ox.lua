@@ -39,6 +39,8 @@
 ---@field release? fun(x?: number, y?: number)
 ---@field background? fun(button: ox.Button, x: number, y: number)
 ---@field cursor? "pointer"|"text"|"default"|"grab"|"move"|"crosshair"|"not-allowed"|"ew-resize"|"ns-resize"
+---@field drop? fun(data: string|nil, mime_or_err: string, x: number, y: number)   Wayland drop target
+---@field drop_mimes? string[]   accepted types, in order of preference (default uri-list + text)
 
 ---@class ox.UI
 ---@field w number            panel width (logical px)
@@ -102,6 +104,9 @@ function UI:area(x, y, w, h, t) end
 function UI:hover(x, y, w, h) end
 ---@return number? x, number? y
 function UI:pointer() end
+--- While a Wayland drag is over this panel: position, whether the area under it accepts, offered types.
+---@return number? x, number? y, boolean? accepted, string[]? mimes
+function UI:drag() end
 --- Text cursor position, for input-method candidate windows.
 function UI:ime_cursor(x, y, w, h) end
 
@@ -567,6 +572,11 @@ function ox.swipeview(ui, x, y, w, h, st, pages, o) end
 function ox.swipeview_go(st, i, n) end
 ---@return boolean handled
 function ox.swipeview_key(st, name, n) end
+--- Start a Wayland drag from the current press (call from a `drag` area handler).
+---@param data string|table<string, string> @param cb? fun(ok: boolean, action: string)
+function ox.drag(data, cb) end
+---@return string[]
+function ox.uri_list_paths(text) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

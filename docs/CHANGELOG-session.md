@@ -1166,3 +1166,7 @@ Rounded clipping: `ui:push_clip(x, y, w, h, radius)`. Ops recorded until the mat
 6. The accept loop spun on persistent errors (EMFILE) and the wake-up connect in `ox.kill(server)` could block: back-off sleep, wake-up from a thread.
 7. Clients accepted just before `ox.kill(server)` were left hanging: pending streams are now shut down on kill.
 
+## Round 5
+
+Wayland drag-and-drop (new `src/dnd.rs` + App `dnd_*`): one wl_data_device per seat (v3). As a target, the area under the pointer with a `drop` handler decides acceptance by its `drop_mimes` on enter / motion (accept + set_actions), the drop reads the data through a pipe off the main thread, calls the handler, then finishes the offer (Msg::DndFinish); `ui:drag()` exposes the hovering drag for highlights. As a source, `ox.drag(data | {mime = data}, cb)` from a `drag` handler starts wl_data_device.start_drag with the latest press serial, serves `send` requests from a writer thread, and reports dnd_finished / cancelled with the negotiated action. `ox.uri_list_paths`. The long-deferred item needed no fake drag source after all: oxshell is its own source. Checked live with two windows of one config and the virtual pointer: drop at the right local position, uri decoded, source told "copy". (The virtual-pointer helper itself doesn't return after a DnD drag — the compositor's grab — so the test reads results over IPC.) Not tested: drops from GTK / Qt file managers.
+

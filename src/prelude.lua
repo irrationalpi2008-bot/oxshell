@@ -2179,6 +2179,17 @@ function ox.portal.uri_to_path(u)
   if not p then return nil end
   return (p:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
 end
+-- ox.uri_list_paths(text) -> {path, ...}: local paths from a dropped "text/uri-list" (comments skipped)
+function ox.uri_list_paths(text)
+  local out = {}
+  for line in tostring(text or ""):gmatch("[^\r\n]+") do
+    if not line:match("^#") then
+      local p = ox.portal.uri_to_path(line)
+      if p then out[#out + 1] = p end
+    end
+  end
+  return out
+end
 local portal_pending, portal_watch, portal_seq = {}, nil, 0
 local function portal_signals()
   if portal_watch then return end

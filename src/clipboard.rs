@@ -108,7 +108,7 @@ impl Clip {
 }
 
 /// Write `data` to a pipe, giving up after `limit`.
-fn write_timeout(fd: OwnedFd, data: &[u8], limit: Duration) {
+pub fn write_timeout(fd: OwnedFd, data: &[u8], limit: Duration) {
     use std::os::fd::AsRawFd;
     let raw = fd.as_raw_fd();
     unsafe {
@@ -136,7 +136,7 @@ fn write_timeout(fd: OwnedFd, data: &[u8], limit: Duration) {
 }
 
 /// Read a pipe to EOF with a 3 s overall timeout and a size cap.
-fn read_all(r: OwnedFd) -> Result<Vec<u8>, String> {
+pub fn read_all(r: OwnedFd) -> Result<Vec<u8>, String> {
     let mut f = std::fs::File::from(r);
     let start = Instant::now();
     let mut out = vec![];

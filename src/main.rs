@@ -1,5 +1,6 @@
 mod app;
 mod clipboard;
+mod dnd;
 mod extras;
 mod frame;
 mod path;

@@ -44,7 +44,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.grid` (GridLayout) and `ox.flow` (Flow) layouts
 - [x] Tutorial step 6: a form (examples/tutorial/6-form, docs/tutorial.md); disabled buttons with a custom bg dim too
 - [x] `ox.table` / `ox.table_sorted` (sortable header + virtualised rows), Data tab in examples/settings
-- [ ] (deferred) Drag-and-drop drops on panels — needs a fake drag source with its own surface + pointer grab to test; rarely used by shells
+- [x] Drag-and-drop: panels are drop targets (`drop` area handler, `ui:drag()`) and drag sources (`ox.drag`); tested oxshell → oxshell across two windows
 - [x] Region screenshots (`{region = {x, y, w, h}}`) + `ox.pick_color(output, x, y, fn(hex))`
 - [x] Panel `opacity` (0..1, e.g. fade-in/out with `ox.animate`), exact under damage tracking
 - [x] Notifications: expose `synchronous` / `x-canonical-private-synchronous` (OSD-style replace) hints
@@ -186,7 +186,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 The backlog is empty except the deferred item above. Everything below needs a real machine or the owner:
 1. Run the "Needs human" checks on the real session (polkit, Hyprland / sway, touch, multi-monitor, backlight, Wi-Fi).
 2. Check popup keyboard handling (menu type-ahead, Alt+mnemonics) with a real mouse click: the nested sandbox's virtual pointer does not give popups a keyboard grab.
-3. Wayland drag-and-drop on panels (deferred: needs a fake drag source with its own surface + pointer grab to test).
+3. Drag-and-drop from a real file manager onto a panel (only oxshell → oxshell was tested).
 4. More compositor modules? (labwc / river / dwl via ext-workspace already work through `ox.workspaces()`.)
 
 ## Needs human

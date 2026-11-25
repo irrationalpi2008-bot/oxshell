@@ -17,6 +17,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 pub enum Cmd {
+    /// ox.drag: start a drag from the surface of the latest press with (mime, bytes) pairs
+    DragStart(Vec<(String, Vec<u8>)>, Option<u64>),
     Panel(Rc<Spec>),
     Sync(u64),
     Resize(u64),
@@ -51,6 +53,8 @@ pub enum Msg {
     PrunePixmaps(String, Vec<String>),
     /// async result for a registered Lua callback: args as a JSON array
     Callback(u64, serde_json::Value),
+    /// a dropped offer's data has been read: finish and destroy it
+    DndFinish(u64),
 }
 
 #[derive(Clone, Debug)]
@@ -932,6 +936,31 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         })?,
     )?;
     ox.set("clipboard", clip)?;
+    // ox.drag(data | {[mime] = data, ...}, fn(ok, action)?) — call from a `drag` area handler: starts a
+    // Wayland drag-and-drop from this panel (a string is offered as text). ok = dropped somewhere,
+    // action = "copy" | "move" | "none".
+    ox.set(
+        "drag",
+        lua.create_function(|lua, (data, cb): (Value, Option<Function>)| {
+            let mut out: Vec<(String, Vec<u8>)> = vec![];
+            match data {
+                Value::String(s) => {
+                    for m in crate::clipboard::TEXT_MIMES {
+                        out.push((m.to_string(), s.as_bytes().to_vec()));
+                    }
+                }
+                Value::Table(t) => {
+                    for (k, v) in t.pairs::<String, mlua::LuaString>().flatten() {
+                        out.push((k, v.as_bytes().to_vec()));
+                    }
+                }
+                _ => return Err(mlua::Error::runtime("ox.drag: data must be a string or a {mime = data} table")),
+            }
+            let cb = cb.map(|f| register_callback(lua, Some(f), false)).transpose()?;
+            host(lua).cmds.push(Cmd::DragStart(out, cb));
+            Ok(())
+        })?,
+    )?;
     // ox.toplevels() -> {{id, title, app_id, activated, maximized, minimized, fullscreen,
     //                     outputs, parent}...}; also enables ox.on("toplevels", fn(list))
     ox.set(
@@ -4935,6 +4964,9 @@ Sub
             ox.dbus.call = function(c, cb) cb(nil, "no such name") end
             ox.portal.open_file({}, function(p, e) got = { p, e } end); assert(got[1] == nil and got[2] == "no such name")
             assert(ox.portal.uri_to_path("http://x") == nil)
+            local ps = ox.uri_list_paths("# from a file manager\r\nfile:///a/b%20c.png\r\nhttps://x/y\r\nfile://host/d\n")
+            assert(#ps == 2 and ps[1] == "/a/b c.png" and ps[2] == "/d")
+            assert(#ox.uri_list_paths(nil) == 0)
 
             -- glob matching
             assert(ox.glob_match("*.png", "A.PNG") and not ox.glob_match("*.png", "a.png.txt") and ox.glob_match("a?c", "abc"))

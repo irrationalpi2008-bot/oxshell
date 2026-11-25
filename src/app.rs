@@ -60,6 +60,7 @@ use smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::{
 use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::client::{
     ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
 };
+use smithay_client_toolkit::reexports::client::protocol::wl_data_offer::WlDataOffer;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -237,6 +238,7 @@ pub struct App {
     last_input: Option<wl_surface::WlSurface>,
     pub toplevels: crate::extras::Toplevels,
     pub clip: crate::clipboard::Clip,
+    pub dnd: crate::dnd::Dnd,
     ti_mgr: Option<ZwpTextInputManagerV3>,
     blur_mgr: Option<ExtBackgroundEffectManagerV1>,
     popup_token: u32,
@@ -332,6 +334,7 @@ impl App {
             popup_token: 0,
             ime: Default::default(),
             clip: crate::clipboard::Clip::new(globals.bind(qh, 1..=2, NoEvents).ok()),
+            dnd: crate::dnd::Dnd { mgr: globals.bind(qh, 3..=3, NoEvents).ok(), ..Default::default() },
             idle_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
             idles: HashMap::new(),
             inhibit_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
@@ -844,6 +847,7 @@ impl App {
                             }
                         }
                     }
+                    Cmd::DragStart(data, cb) => self.dnd_start(data, cb),
                     Cmd::ClipSet(data, mimes, primary) => {
                         self.ensure_clip();
                         let qh = self.qh.clone();
@@ -936,6 +940,10 @@ impl App {
             clip_stack: vec![],
             xf: vec![],
             groups: vec![],
+            drag: self.dnd.cur.as_ref().filter(|c| self.panel_of(&c.surface) == Some(i)).map(|c| {
+                let mimes = c.offer.as_ref().and_then(|o| self.dnd.offers.get(&crate::dnd::oid(o))).cloned().unwrap_or_default();
+                (c.x as f32, c.y as f32, c.accepted.is_some(), mimes)
+            }),
             ime_cursor: None,
             ops: vec![],
             areas: vec![],
@@ -1212,6 +1220,13 @@ impl App {
                 if let Some((f, a)) = lua::callback_msg(&self.lua, id, &args) {
                     self.call(&f, a);
                 }
+            }
+            Msg::DndFinish(id) => {
+                if let Some(o) = self.dnd.finishing.remove(&id) {
+                    o.finish();
+                    o.destroy();
+                }
+                self.dnd.offers.remove(&id);
             }
             Msg::PrunePixmaps(prefix, keep) => self.images.borrow_mut().prune_raw(&prefix, &keep),
             Msg::Pixmap(key, w, h, data) => {
@@ -1597,6 +1612,147 @@ impl App {
         }
     }
 
+    /// The topmost area under (x, y) of panel i with a `drop` handler: (handler, accepted mime types).
+    fn dnd_area(&self, i: usize, x: f32, y: f32) -> Option<(Function, Vec<String>)> {
+        for a in self.panels[i].areas.iter().rev() {
+            if !a.contains(x, y) {
+                continue;
+            }
+            let Ok(t) = self.lua.registry_value::<Table>(&a.handlers) else { continue };
+            let Ok(Some(f)) = t.get::<Option<Function>>("drop") else { continue };
+            let mimes = t.get::<Option<Vec<String>>>("drop_mimes").ok().flatten().unwrap_or_else(|| {
+                ["text/uri-list", "text/plain;charset=utf-8", "text/plain", "UTF8_STRING"].iter().map(|s| s.to_string()).collect()
+            });
+            return Some((f, mimes));
+        }
+        None
+    }
+
+    /// Re-evaluate the drag over our surface: accept the first mime the area under the pointer wants.
+    fn dnd_update(&mut self) {
+        let Some(cur) = self.dnd.cur.as_ref() else { return };
+        let Some(i) = self.panel_of(&cur.surface) else { return };
+        let have = cur.offer.as_ref().and_then(|o| self.dnd.offers.get(&crate::dnd::oid(o))).cloned().unwrap_or_default();
+        let want = self.dnd_area(i, cur.x as f32, cur.y as f32).and_then(|(_, m)| m.into_iter().find(|m| have.contains(m)));
+        let cur = self.dnd.cur.as_mut().unwrap();
+        if let Some(o) = cur.offer.as_ref() {
+            o.accept(cur.serial, want.clone());
+            use smithay_client_toolkit::reexports::client::protocol::wl_data_device_manager::DndAction;
+            if want.is_some() {
+                o.set_actions(DndAction::Copy | DndAction::Move, DndAction::Copy);
+            } else {
+                o.set_actions(DndAction::empty(), DndAction::empty());
+            }
+        }
+        cur.accepted = want;
+        self.panels[i].dirty = true;   // ui:drag() highlights follow the pointer
+    }
+
+    pub fn dnd_enter(&mut self, serial: u32, surface: wl_surface::WlSurface, x: f64, y: f64, offer: Option<WlDataOffer>) {
+        if let Some(old) = self.dnd.cur.take()
+            && let Some(o) = old.offer {
+                self.dnd.offers.remove(&crate::dnd::oid(&o));
+                o.destroy();
+            }
+        self.dnd.cur = Some(crate::dnd::Drag { offer, surface, x, y, serial, accepted: None });
+        self.dnd_update();
+    }
+
+    pub fn dnd_motion(&mut self, x: f64, y: f64) {
+        if let Some(c) = self.dnd.cur.as_mut() {
+            c.x = x;
+            c.y = y;
+        }
+        self.dnd_update();
+    }
+
+    pub fn dnd_leave(&mut self) {
+        if let Some(c) = self.dnd.cur.take() {
+            if let Some(i) = self.panel_of(&c.surface) {
+                self.panels[i].dirty = true;
+            }
+            if let Some(o) = c.offer {
+                self.dnd.offers.remove(&crate::dnd::oid(&o));
+                o.destroy();
+            }
+        }
+    }
+
+    pub fn dnd_drop(&mut self) {
+        let Some(mut c) = self.dnd.cur.take() else { return };
+        let i = self.panel_of(&c.surface);
+        let (Some(i), Some(mime), Some(offer)) = (i, c.accepted.clone(), c.offer.take()) else {
+            if let Some(o) = c.offer.take() {
+                o.destroy();
+            }
+            return;
+        };
+        self.panels[i].dirty = true;
+        let Some((f, _)) = self.dnd_area(i, c.x as f32, c.y as f32) else { offer.destroy(); return };
+        let Ok(cb) = lua::register_callback(&self.lua, Some(f), false) else { offer.destroy(); return };
+        let Some(tx) = self.lua.app_data_ref::<Host>().map(|h| h.tx.clone()) else { return };
+        let mut fds = [0i32; 2];
+        // SAFETY: plain pipe creation; both ends are owned right below
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+            offer.destroy();
+            return;
+        }
+        use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+        let (r, w) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+        offer.receive(mime.clone(), w.as_fd());
+        drop(w);
+        let id = crate::dnd::oid(&offer);
+        self.dnd.finishing.insert(id, offer);
+        let (x, y) = (c.x, c.y);
+        let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
+            let args = match crate::clipboard::read_all(r) {
+                Ok(b) => serde_json::json!([String::from_utf8_lossy(&b), mime, x, y]),
+                Err(e) => serde_json::json!([null, e, x, y]),
+            };
+            let _ = tx.send(Msg::Callback(cb, args));
+            let _ = tx.send(Msg::DndFinish(id));
+        });
+    }
+
+    fn dnd_start(&mut self, data: Vec<(String, Vec<u8>)>, cb: Option<u64>) {
+        let fail = |app: &App, why: &str| {
+            if let (Some(cb), Some(tx)) = (cb, app.lua.app_data_ref::<Host>().map(|h| h.tx.clone())) {
+                let _ = tx.send(Msg::Callback(cb, serde_json::json!([false, why])));
+            }
+        };
+        let (Some(mgr), Some(dev), Some(surf), Some(serial)) =
+            (self.dnd.mgr.as_ref(), self.dnd.dev.as_ref(), self.last_input.clone(), self.last_serial)
+        else {
+            return fail(self, "no drag source available (needs wl_data_device and a pointer press)");
+        };
+        if data.is_empty() {
+            return fail(self, "nothing to drag");
+        }
+        if let Some(old) = self.dnd.src.take() {
+            old.src.destroy();
+        }
+        let src = mgr.create_data_source(&self.qh, crate::dnd::SrcData);
+        for (m, _) in &data {
+            src.offer(m.clone());
+        }
+        use smithay_client_toolkit::reexports::client::protocol::wl_data_device_manager::DndAction;
+        src.set_actions(DndAction::Copy | DndAction::Move);
+        dev.start_drag(Some(&src), &surf, None, serial);
+        // the compositor owns the pointer now: our own drag handlers end here
+        self.grab = None;
+        self.dnd.src = Some(crate::dnd::Source { src, data: std::sync::Arc::new(data.into_iter().collect()), cb, action: "none" });
+    }
+
+    pub fn dnd_source_done(&mut self, src: &smithay_client_toolkit::reexports::client::protocol::wl_data_source::WlDataSource, ok: bool) {
+        if self.dnd.src.as_ref().is_some_and(|s| &s.src == src)
+            && let Some(s) = self.dnd.src.take()
+            && let (Some(cb), Some(tx)) = (s.cb, self.lua.app_data_ref::<Host>().map(|h| h.tx.clone()))
+        {
+            let _ = tx.send(Msg::Callback(cb, serde_json::json!([ok, if ok { s.action } else { "none" }])));
+        }
+        src.destroy();
+    }
+
     fn ensure_clip(&mut self) {
         if self.clip.dev.is_none()
             && let (Some(m), Some(seat)) = (self.clip.mgr.as_ref(), self.seat.as_ref()) {
@@ -1859,6 +2015,9 @@ impl SeatHandler for App {
             // the clipboard device needs a roundtrip before it knows the
             // current selection: create it up front, not on first use
             self.ensure_clip();
+            if let Some(m) = self.dnd.mgr.as_ref() {
+                self.dnd.dev = Some(m.get_data_device(&seat, qh, crate::dnd::DevData));
+            }
             if let Some(m) = self.ti_mgr.as_ref() {
                 self.ime.ti = Some(m.get_text_input(&seat, qh, crate::extras::TiData));
             }

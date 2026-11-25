@@ -338,6 +338,15 @@ redraw }` is QML `StackView`: `S:push(name, data)`, `S:pop()`, `S:replace(name, 
 click a dot; `st.index`; `ox.swipeview_go(st, i)`, `ox.swipeview_key(st, name, n)`. Page areas win over the swipe,
 so buttons on a page stay clickable.
 
+**Drag and drop (Wayland).** Any area can be a drop target (QML `DropArea`): `ui:area(x, y, w, h, { drop =
+fn(data, mime, x, y), drop_mimes = {"text/uri-list", …} })` — the first offered type in `drop_mimes` (default
+`text/uri-list` and plain text) is accepted while the pointer is over that area, and `drop` gets the data
+(`ox.uri_list_paths(data)` turns a file manager's `text/uri-list` into paths). `ui:drag() -> x, y, accepted, mimes`
+is non-nil while something is dragged over the panel, for highlighting drop zones. To drag *out* of the shell
+(QML `Drag`), call `ox.drag(data | { [mime] = data, … }, fn(ok, action))` from an area's `drag` handler: the
+compositor takes over the pointer, other apps (or another oxshell panel) receive the data, and the callback
+reports whether it was dropped ("copy" / "move") or cancelled.
+
 **File dialogs.** `ox.portal.open_file({ title, multiple, directory, filters = {{"Images", {"*.png", "image/jpeg"}}},
 folder, accept_label }, fn(paths, err))` and `ox.portal.save_file({ title, name, folder, filters }, fn(path, err))`
 open the desktop's own file dialog through xdg-desktop-portal (what Qt's `FileDialog` uses on Wayland); `err` is

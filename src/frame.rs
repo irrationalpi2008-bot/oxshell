@@ -242,6 +242,8 @@ pub struct Frame {
     pub clip_stack: Vec<Option<[f32; 4]>>,
     /// ui:push_transform stack (logical px); empty = identity
     pub xf: Vec<Transform>,
+    /// a Wayland drag over this panel: x, y, whether the area under it accepts, offered mime types
+    pub drag: Option<(f32, f32, bool, Vec<String>)>,
     /// open rounded clips: (ops recorded before it, its rect, radius, clip_stack depth it was pushed at)
     pub groups: Vec<(Vec<Op>, [f32; 4], f32, usize)>,
     /// text cursor rectangle reported by ui:ime_cursor (logical px)
@@ -696,6 +698,12 @@ impl UserData for Frame {
         m.add_method_mut("ime_cursor", |_, this, (x, y, w, h): (f32, f32, f32, f32)| {
             this.ime_cursor = Some([x, y, w, h]);
             Ok(())
+        });
+        // ui:drag() -> x, y, accepted, {mime, ...} while something is dragged over this panel (nil otherwise):
+        // highlight drop zones (QML DropArea.containsDrag)
+        m.add_method("drag", |lua, this, ()| match &this.drag {
+            Some((x, y, ok, mimes)) => Ok((Some(*x), Some(*y), Some(*ok), Some(lua.create_sequence_from(mimes.clone())?))),
+            None => Ok((None, None, None, None)),
         });
         // ui:pointer() -> x, y (panel coordinates) or nil when the pointer is elsewhere
         m.add_method("pointer", |_, this, ()| Ok((this.mouse.map(|m| m.0), this.mouse.map(|m| m.1))));
@@ -1414,6 +1422,7 @@ mod tests {
             clip_stack: vec![],
             xf: vec![],
             groups: vec![],
+            drag: None,
             ime_cursor: None,
             ops,
             areas: vec![],

@@ -206,7 +206,7 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 
 ## Not (yet) included
 
-Native PipeWire bindings (`ox.audio` drives `pactl`), window (toplevel) thumbnails, Wayland drag-and-drop *drops* onto panels (in-app drag handlers and `ox.list{on_reorder}` exist), perspective (3D) transforms (affine `ui:push_transform` exists), blur on compositors without
+Native PipeWire bindings (`ox.audio` drives `pactl`), window (toplevel) thumbnails (niri has no toplevel capture protocol), perspective (3D) transforms (affine `ui:push_transform` exists), blur on compositors without
 ext-background-effect (niri has it: `blur = true`),
 GPU rendering, Wi-Fi enterprise / VPN setup (use nmcli or nm-connection-editor).
 

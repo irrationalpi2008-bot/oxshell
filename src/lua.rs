@@ -883,6 +883,17 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             Ok((cols, weights))
         })?,
     )?;
+    // ox.image_frames(src, px = 256) -> {delay_ms, ...} | nil: frame delays of an animated GIF / WebP / APNG
+    ox.set(
+        "image_frames",
+        lua.create_function(|lua, (src, px): (String, Option<u32>)| {
+            let a = host(lua).images.borrow_mut().animation(&src, px.unwrap_or(256));
+            match a {
+                Some(a) => Ok(Some(lua.create_sequence_from(a.frames.iter().map(|f| f.1))?)),
+                None => Ok(None),
+            }
+        })?,
+    )?;
     // ox.image_size(src) -> w, h (natural pixels) | nil: a file, icon name or in-memory image key
     ox.set(
         "image_size",
@@ -5154,6 +5165,45 @@ Sub
             local fs = { dir = "/a/b" }
             assert(ox.filepicker_key(fs, "Left", { alt = true }, {}) and fs.dir == "/a")
             "###,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn animated_images() {
+        let l = lua();
+        l.load(
+            r##"
+            local now = 1000
+            function ox.now() return now end
+            function ox.image_frames(src) if src == "anim.gif" then return { 100, 200, 100 } end end
+            local drawn = {}
+            local ui = { scale = 1 }
+            function ui:image(x, y, w, h, src, o) drawn[#drawn + 1] = o.frame or 0; return true end
+            local st = {}
+            local f, n = ox.animated(ui, 0, 0, 50, 50, "anim.gif", st); assert(f == 1 and n == 3)
+            assert(st._timer, "next frame scheduled")
+            local t = st._timer
+            now = now + 0.150; ox.animated(ui, 0, 0, 50, 50, "anim.gif", st); assert(st.frame == 2 and st._timer == t, "one timer at a time")
+            now = now + 0.200; ox.animated(ui, 0, 0, 50, 50, "anim.gif", st); assert(st.frame == 3)
+            now = now + 0.100; ox.animated(ui, 0, 0, 50, 50, "anim.gif", st); assert(st.frame == 1, "loops")
+            -- pause keeps the frame, resume continues from it
+            st.playing = false; now = now + 0.150; ox.animated(ui, 0, 0, 50, 50, "anim.gif", st); local fp = st.frame
+            now = now + 5; ox.animated(ui, 0, 0, 50, 50, "anim.gif", st); assert(st.frame == fp, "paused")
+            st.playing = true; ox.animated(ui, 0, 0, 50, 50, "anim.gif", st); assert(st.frame == fp, "resumes in place")
+            -- no loop: stops on the last frame
+            local s2 = {}
+            ox.animated(ui, 0, 0, 50, 50, "anim.gif", s2, { loop = false }); now = now + 10
+            flush(); s2._timer = nil
+            ox.animated(ui, 0, 0, 50, 50, "anim.gif", s2, { loop = false }); assert(s2.frame == 3 and s2._timer == nil)
+            -- speed 2 halves the time
+            local s3 = {}; ox.animated(ui, 0, 0, 50, 50, "anim.gif", s3, { speed = 2 }); now = now + 0.06
+            ox.animated(ui, 0, 0, 50, 50, "anim.gif", s3, { speed = 2 }); assert(s3.frame == 2)
+            -- a still image: plain image, no frame option, no timer
+            local s4 = {}; drawn = {}
+            assert(select(2, ox.animated(ui, 0, 0, 50, 50, "still.png", s4)) == 1 and drawn[1] == 0 and s4._timer == nil)
+            "##,
         )
         .exec()
         .unwrap();

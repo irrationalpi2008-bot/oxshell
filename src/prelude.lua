@@ -2444,6 +2444,64 @@ function ox.sound(name, o)
   return true
 end
 
+-- ── animated images ─────────────────────────────────────────────────────────
+-- ox.animated(ui, x, y, w, h, src, st, {playing = true, speed = 1, loop = true, redraw, cover, radius, tint, ...})
+--   -> frame, count   (QML AnimatedImage)
+-- Plays an animated GIF / WebP / APNG: picks the frame for the time since it started and schedules the next
+-- redraw itself (reactive panels pass `redraw`). st = {} keeps the clock: st.frame / st.playing can be set;
+-- ox.animated_reset(st) restarts. A still image (or an unreadable one) is drawn as a plain ui:image.
+function ox.animated_reset(st) st.t0, st.paused_at = nil, nil end
+function ox.animated(ui, x, y, w, h, src, st, o)
+  o = o or {}
+  local px = math.floor(math.max(w, h) * (ui.scale or 1) + 0.5)
+  if st._src ~= src or st._px ~= px then
+    st._src, st._px, st._delays = src, px, ox.image_frames(src, px)
+    st.t0 = nil
+  end
+  local opts = {}
+  for k, v in pairs(o) do opts[k] = v end
+  local d = st._delays
+  if not d or #d < 2 then
+    opts.frame = nil
+    ui:image(x, y, w, h, src, opts)
+    return 1, 1
+  end
+  local total = 0
+  for _, ms in ipairs(d) do total = total + ms end
+  local now = ox.now() * 1000
+  local playing = o.playing ~= false and st.playing ~= false
+  st.t0 = st.t0 or now
+  if not playing then
+    st.paused_at = st.paused_at or now
+  elseif st.paused_at then   -- resume where it stopped
+    st.t0 = st.t0 + (now - st.paused_at); st.paused_at = nil
+  end
+  local t = ((st.paused_at or now) - st.t0) * (o.speed or 1)
+  local frame, into = #d, 0
+  if o.loop == false and t >= total then
+    frame = #d
+  else
+    t = t % total
+    local acc = 0
+    for i, ms in ipairs(d) do
+      if t < acc + ms then frame, into = i, t - acc; break end
+      acc = acc + ms
+    end
+  end
+  st.frame = frame
+  opts.frame = frame
+  ui:image(x, y, w, h, src, opts)
+  -- one timer at a time, for the moment the next frame is due
+  if playing and not st._timer and not (o.loop == false and frame == #d and t >= total) then
+    local wait = math.max(10, math.floor((d[frame] - into) / (o.speed or 1)))
+    st._timer = ox.timer(wait, function()
+      st._timer = nil
+      if o.redraw then o.redraw() end
+    end)
+  end
+  return frame, #d
+end
+
 -- ── charts ──────────────────────────────────────────────────────────────────
 local function fin(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end   -- finite number
 -- ox.alpha("#rrggbb", 0.25) -> "#rrggbb40"

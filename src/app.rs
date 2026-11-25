@@ -239,6 +239,8 @@ pub struct App {
     pub toplevels: crate::extras::Toplevels,
     pub clip: crate::clipboard::Clip,
     pub dnd: crate::dnd::Dnd,
+    /// a wake-up timer for the frame-callback stall fallback is armed
+    stall_wake: bool,
     ti_mgr: Option<ZwpTextInputManagerV3>,
     blur_mgr: Option<ExtBackgroundEffectManagerV1>,
     popup_token: u32,
@@ -334,6 +336,7 @@ impl App {
             popup_token: 0,
             ime: Default::default(),
             clip: crate::clipboard::Clip::new(globals.bind(qh, 1..=2, NoEvents).ok()),
+            stall_wake: false,
             dnd: crate::dnd::Dnd { mgr: globals.bind(qh, 3..=3, NoEvents).ok(), ..Default::default() },
             idle_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
             idles: HashMap::new(),
@@ -910,13 +913,33 @@ impl App {
                 }
         }
         self.images.borrow_mut().next_frame();
+        let mut wake: Option<std::time::Duration> = None;
         for i in 0..self.panels.len() {
             let p = &self.panels[i];
             let stalled = p.frame_pending.is_some_and(|t| t.elapsed().as_millis() > 1000);
             if p.dirty && p.configured && (p.frame_pending.is_none() || stalled) {
                 self.draw(i);
+            } else if p.dirty && p.configured && let Some(t) = p.frame_pending {
+                // waiting for a frame callback that may never come (a hidden or throttled surface):
+                // make sure the loop wakes up when the stall fallback is due, even if nothing else happens
+                let left = std::time::Duration::from_millis(1001).saturating_sub(t.elapsed());
+                wake = Some(wake.map_or(left, |w| w.min(left)));
             }
         }
+        if let Some(d) = wake
+            && !self.stall_wake {
+                self.stall_wake = true;
+                let handle = self.lua.app_data_ref::<Host>().map(|h| h.handle.clone());
+                if let Some(h) = handle {
+                    let _ = h.insert_source(
+                        smithay_client_toolkit::reexports::calloop::timer::Timer::from_duration(d),
+                        |_, _, app: &mut App| {
+                            app.stall_wake = false;
+                            smithay_client_toolkit::reexports::calloop::timer::TimeoutAction::Drop
+                        },
+                    );
+                }
+            }
     }
 
     fn draw(&mut self, i: usize) {

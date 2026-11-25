@@ -27,7 +27,14 @@ pub struct Images {
     icon_paths: HashMap<String, Option<PathBuf>>,
     cover: Option<((String, u32, u32), Rc<Pixmap>)>,
     sizes: HashMap<String, Option<(u32, u32)>>,
+    /// decoded animations by (path, px), most recently used first (a few, byte-capped)
+    anims: Vec<((String, u32), Option<Rc<Anim>>)>,
     pub theme: String,
+}
+
+/// Frames of an animated image (GIF, animated WebP, APNG) and their delays in ms.
+pub struct Anim {
+    pub frames: Vec<(Rc<Pixmap>, u32)>,
 }
 
 fn data_dirs() -> Vec<PathBuf> {
@@ -69,6 +76,7 @@ impl Images {
             icon_paths: HashMap::new(),
             cover: None,
             sizes: HashMap::new(),
+            anims: vec![],
             theme: gtk_theme(),
         }
     }
@@ -234,6 +242,34 @@ impl Images {
         self.cover = None;
     }
 
+    /// The frames of an animated image file, scaled to fit `px` (None when it isn't animated or can't be
+    /// read). At most 4 animations / 48 MB stay decoded.
+    pub fn animation(&mut self, src: &str, px: u32) -> Option<Rc<Anim>> {
+        let px = px.clamp(1, 1024);
+        let key = (src.to_string(), px);
+        if let Some(i) = self.anims.iter().position(|e| e.0 == key) {
+            let e = self.anims.remove(i);
+            let r = e.1.clone();
+            self.anims.insert(0, e);
+            return r;
+        }
+        let path = PathBuf::from(crate::lua::expand(src.strip_prefix("file://").unwrap_or(src)));
+        let a = load_anim(&path, px).map(Rc::new);
+        self.anims.insert(0, (key, a.clone()));
+        let mut bytes = 0usize;
+        let keep = self
+            .anims
+            .iter()
+            .position(|e| {
+                bytes += e.1.as_ref().map_or(0, |a| a.frames.iter().map(|f| f.0.data().len()).sum());
+                bytes > 48 << 20
+            })
+            .unwrap_or(self.anims.len())
+            .clamp(1, 4);
+        self.anims.truncate(keep);
+        a
+    }
+
     /// Natural size in pixels of a raw image, file or icon, without decoding the whole picture (headers only).
     pub fn size(&mut self, src: &str) -> Option<(u32, u32)> {
         if let Some(r) = self.raw.get(src) {
@@ -333,6 +369,49 @@ impl Images {
             n -= 1;
         }
     }
+}
+
+/// Decode every frame of a GIF / animated WebP / APNG (≤ 500 frames, ≤ 64 MB decoded), scaled to fit px.
+fn load_anim(p: &Path, px: u32) -> Option<Anim> {
+    use image::AnimationDecoder;
+    use std::io::BufReader;
+    let data = std::fs::read(p).ok()?;
+    let frames: image::Frames = match image::guess_format(&data).ok()? {
+        image::ImageFormat::Gif => image::codecs::gif::GifDecoder::new(std::io::Cursor::new(&data[..])).ok()?.into_frames(),
+        image::ImageFormat::WebP => {
+            let d = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(&data[..])).ok()?;
+            if !d.has_animation() {
+                return None;
+            }
+            d.into_frames()
+        }
+        image::ImageFormat::Png => {
+            let d = image::codecs::png::PngDecoder::new(BufReader::new(std::io::Cursor::new(&data[..]))).ok()?;
+            if !d.is_apng().ok()? {
+                return None;
+            }
+            d.apng().ok()?.into_frames()
+        }
+        _ => return None,
+    };
+    let mut out = vec![];
+    let mut bytes = 0usize;
+    for f in frames.take(500) {
+        let Ok(f) = f else { break };
+        let (num, den) = f.delay().numer_denom_ms();
+        // browsers treat delays under 20 ms as 100 ms (many GIFs say 0)
+        let ms = if den == 0 { 100 } else { (num / den).max(1) };
+        let ms = if ms < 20 { 100 } else { ms };
+        let img = image::DynamicImage::ImageRgba8(f.into_buffer());
+        let img = if img.width().max(img.height()) > px { img.thumbnail(px, px) } else { img };
+        let pm = to_pixmap(img)?;
+        bytes += pm.data().len();
+        if bytes > 64 << 20 {
+            break;
+        }
+        out.push((Rc::new(pm), ms));
+    }
+    (out.len() > 1).then_some(Anim { frames: out })
 }
 
 fn load(p: &Path, px: u32) -> Option<Pixmap> {
@@ -479,6 +558,39 @@ fn cover_pixmap(src: &Pixmap, w: u32, h: u32) -> Option<Pixmap> {
 
 #[cfg(test)]
 mod cache_tests {
+    use std::rc::Rc;
+    #[test]
+    fn animated_gif_frames() {
+        use image::codecs::gif::{GifEncoder, Repeat};
+        use image::{Delay, Frame, Rgba, RgbaImage};
+        let dir = std::env::temp_dir().join(format!("oxshell-anim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.gif");
+        {
+            let f = std::fs::File::create(&path).unwrap();
+            let mut enc = GifEncoder::new(f);
+            enc.set_repeat(Repeat::Infinite).unwrap();
+            for (i, ms) in [(0u8, 120u32), (1, 0), (2, 40)] {
+                let img = RgbaImage::from_pixel(400, 200, Rgba([i * 100, 50, 200 - i * 60, 255]));
+                enc.encode_frame(Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(ms, 1))).unwrap();
+            }
+        }
+        let a = super::load_anim(&path, 100).expect("animated");
+        assert_eq!(a.frames.len(), 3);
+        let delays: Vec<u32> = a.frames.iter().map(|f| f.1).collect();
+        assert_eq!(delays, vec![120, 100, 40], "a 0 ms delay plays as 100 ms like browsers");
+        assert_eq!((a.frames[0].0.width(), a.frames[0].0.height()), (100, 50), "scaled to fit px");
+        // a still image is not an animation; the cache returns the same frames
+        let still = dir.join("s.png");
+        RgbaImage::from_pixel(4, 4, Rgba([1, 2, 3, 255])).save(&still).unwrap();
+        assert!(super::load_anim(&still, 64).is_none());
+        let mut imgs = super::Images::new();
+        let x = imgs.animation(path.to_str().unwrap(), 100).unwrap();
+        let y = imgs.animation(path.to_str().unwrap(), 100).unwrap();
+        assert!(Rc::ptr_eq(&x, &y));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn palette_median_cut() {
         use tiny_skia::{Color, Pixmap};

@@ -37,6 +37,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `Text { horizontalAlignment; lineHeight; font.letterSpacing }` | `ui:text(x, y, s, { wrap = w, align = "center", line_height = 1.5, letter_spacing = 2 })` |
 | `Text.textFormat: RichText` | `ox.markup(ui, x, y, "<b>…</b>")`, `ox.spans` |
 | `ColorOverlay`, `MultiEffect { colorization; saturation; brightness }`, `Desaturate` | `ui:image(…, { tint = "#fff", grayscale = true, brightness = 0.2 })` |
+| `AnimatedImage` | `ox.animated(ui, x, y, w, h, "spinner.gif", st)` (GIF, WebP, APNG) |
 | `Image` / `IconImage` | `ui:image(x, y, w, h, path_or_icon, { cover, radius })` |
 | `RowLayout` / `ColumnLayout` | `ox.row` / `ox.col` (`grow`, `spacing`, `padding`, `align`) |
 | `GridLayout` / `Flow` | `ox.grid` (`cols`, `col_w`) / `ox.flow` (wraps) |

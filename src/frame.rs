@@ -579,7 +579,17 @@ impl UserData for Frame {
             let opacity = o.as_ref().and_then(|o| o.get::<Option<f32>>("opacity").ok().flatten()).unwrap_or(1.0);
             let cache = o.as_ref().and_then(|o| o.get::<Option<bool>>("cache").ok().flatten()).unwrap_or(false);
             let radius = o.as_ref().and_then(|o| o.get::<Option<f32>>("radius").ok().flatten()).unwrap_or(0.0).max(0.0);
-            let img = if cover {
+            // frame = n: that frame of an animated image (1-based, wraps); see ox.animated
+            let frame = o.as_ref().and_then(|o| o.get::<Option<i64>>("frame").ok().flatten());
+            let anim_frame = frame.and_then(|n| {
+                let px = ((w.max(h)) * this.scale).round() as u32;
+                let a = this.images.borrow_mut().animation(&src, px)?;
+                let k = a.frames.len() as i64;
+                Some(a.frames[((n - 1).rem_euclid(k)) as usize].0.clone())
+            });
+            let img = if let Some(f) = anim_frame {
+                Some(f)
+            } else if cover {
                 let (pw, ph) = ((w * this.scale).round() as u32, (h * this.scale).round() as u32);
                 this.images.borrow_mut().get_cover(&src, pw, ph, cache)
             } else {

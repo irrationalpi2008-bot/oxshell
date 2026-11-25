@@ -28,6 +28,7 @@
 ---@field cache? boolean   keep one cover image cached
 ---@field radius? number   rounded corners
 ---@field tint? string      recolour the shape (keeps alpha): symbolic icons
+---@field frame? integer    frame n of an animated GIF / WebP / APNG (1-based, wraps)
 ---@field grayscale? boolean|number   true or 0..1
 ---@field brightness? number   -1..1
 
@@ -519,6 +520,13 @@ function ox.tree_rows(roots, st, o) end
 function ox.flick(ui, x, y, w, h, content_w, content_h, st, draw, o) end
 function ox.flick_to(st, x, y) end
 function ox.flick_stop(st) end
+---@param st {playing?: boolean, frame?: integer}
+---@param o? {playing?: boolean, speed?: number, loop?: boolean, redraw?: fun(), cover?: boolean, radius?: number, tint?: string, opacity?: number}
+---@return integer frame, integer count
+function ox.animated(ui, x, y, w, h, src, st, o) end
+function ox.animated_reset(st) end
+---@return integer[]|nil delays_ms
+function ox.image_frames(src, px) end
 ---@param o? {count?: integer, size?: integer}
 ---@return string[] colors, number[] weights
 function ox.palette(src, o) end

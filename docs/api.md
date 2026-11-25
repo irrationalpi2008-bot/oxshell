@@ -356,6 +356,13 @@ with `st = { dir = "~" }` and keys through `ox.filepicker_key(st, name, mods, o)
 BackSpace goes up, Ctrl+H shows hidden files). `ox.glob_match(glob, name)`; `ox.filepicker_refresh(st)` re-reads the
 folder. Tested against `contrib/fake-portal.py` (run it inside the same `dbus-run-session` as the shell).
 
+**Animated images.** `ox.animated(ui, x, y, w, h, src, st, { playing, speed, loop = true, redraw, …image opts })`
+plays an animated GIF, WebP or APNG (QML `AnimatedImage`): it picks the frame for the elapsed time and schedules
+the next redraw itself; `st.playing = false` pauses, `st.frame` is the current frame, `ox.animated_reset(st)`
+restarts. Still images draw normally. Lower level: `ox.image_frames(src, px) -> {delay_ms, …}` and
+`ui:image(…, { frame = n })`. Frames are decoded once at the drawn size (≤ 500 frames, 64 MB; a few animations
+cached).
+
 **Colours from images.** `ox.palette(src, { count = 6, size = 64 })` returns the dominant colours of an image file,
 icon or in-memory image (`ox.screenshot` key) by median cut — `{"#rrggbb", …}, {weight, …}`, most common first,
 transparent pixels ignored (Quickshell `ColorQuantizer`; wallpaper-based themes). `ox.luminance(hex)` and

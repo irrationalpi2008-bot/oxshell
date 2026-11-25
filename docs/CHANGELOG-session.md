@@ -867,3 +867,24 @@ keyboard navigation, auto width. examples/windows now uses it; the
 windows-menu golden was regenerated. Nested: menu renders, clicking
 "Suspend" sets `picked` and closes the menu. Keyboard/submenu paths not
 yet exercised nested and there is no unit test yet.
+
+## Controls round 2: dropdown, checkbox, radio, textarea, vertical slider
+
+- `ox.menu` unit test with a stubbed `ox.popup` (keyboard skips disabled
+  rows and separators, wraps; Right/Left/Escape; hover submenu closes after
+  250 ms; function items re-read on every open).
+- `ox.dropdown(ui, x, y, w, h, st, {parent, items, on_change})` (QML
+  `ComboBox`) on top of `ox.menu`; checkmark on the current item, wheel /
+  arrows step through the values while closed.
+- `ox.checkbox` / `ox.radio` (whole row clickable, focusable); new
+  `ui:polyline(pts, color, width)` primitive (round caps) draws the tick.
+- `ox.slider{vertical = true}` (min at the bottom).
+- `ox.textarea` (QML `TextArea`): word wrap (`ox.textarea_layout` is pure and
+  tested), Up/Down/Page keep the column over wrapped lines, Home/End per
+  visual line, view follows the cursor, click / drag / double click, IME
+  preedit. `ox.textedit(..., {multiline = true})`: Return inserts a newline,
+  Ctrl+Return submits, paste keeps newlines. Vertical moves are resolved on
+  the next draw (the layout is only known there).
+- examples/widgets shows all of it; golden refreshed (crop is now 460×640).
+- Tests: 38 (was 35). Checked live in the nested niri: popup list opens,
+  choosing an item updates the button, textarea wraps and scrolls.

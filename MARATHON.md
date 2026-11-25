@@ -65,11 +65,14 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.list` / `ox.list_key`: virtualised list view with keyboard selection (QML ListView)
 - [x] `ox.tooltip` + `ui:pointer()` (hover delay; non-grabbing popup so bar tooltips extend below the bar); minimal uses it on tray icons + clock
 - [x] `ox.menu{parent, items}`: popup menus with separators, checkmarks, disabled items, shortcuts, hover submenus, keyboard (QML Menu); windows example uses it
-- [ ] `ox.dropdown` (combo box) built on ox.menu (QML ComboBox)
-- [ ] `ox.checkbox` / `ox.radio` widgets, focusable (QML CheckBox / RadioButton)
-- [ ] `ox.textarea`: multi-line text editing (wrap, Up/Down by visual line, scroll) (QML TextArea)
-- [ ] Vertical `ox.slider{vertical = true}` (volume OSD-style)
-- [ ] examples/widgets: show the new controls (menu button, dropdown, checkbox, radio, textarea, tooltip)
+- [x] `ox.dropdown` (combo box) built on ox.menu (QML ComboBox)
+- [x] `ox.checkbox` / `ox.radio` widgets, focusable (QML CheckBox / RadioButton)
+- [x] `ox.textarea`: multi-line text editing (wrap, Up/Down by visual line, scroll) (QML TextArea)
+- [x] Vertical `ox.slider{vertical = true}` (volume OSD-style)
+- [x] examples/widgets: show the new controls (menu button, dropdown, checkbox, radio, textarea, tooltip)
+
+- [x] Unit test for `ox.menu` (keyboard skips separators/disabled, submenu open/close timing)
+- [ ] `ox.spinbox`, `ox.tabbar`, `ox.dialog` / message box (QML SpinBox, TabBar, Dialog)
 
 ## Next session — start here
 1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).

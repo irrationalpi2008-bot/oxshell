@@ -291,10 +291,12 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(10)), move |_, _, app: &mut App| {
             let s = app.stats;
             eprintln!(
-                "oxshell: stats frames={} bytes_damaged={} draws={} (last 10s; total frames={})",
+                "oxshell: stats frames={} bytes_damaged={} draws={} draw_avg_us={} draw_max_us={} (last 10s; total frames={})",
                 s.frames - last.frames,
                 s.bytes_damaged - last.bytes_damaged,
                 s.draws - last.draws,
+                if s.frames > last.frames { (s.draw_us - last.draw_us) / (s.frames - last.frames) } else { 0 },
+                s.draw_max_us,
                 s.frames
             );
             last = s;

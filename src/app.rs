@@ -262,6 +262,9 @@ pub struct Stats {
     pub frames: u64,
     pub bytes_damaged: u64,
     pub draws: u64,
+    /// total / worst time spent in draw() (Lua + rasterisation + commit), microseconds
+    pub draw_us: u64,
+    pub draw_max_us: u64,
 }
 
 impl App {
@@ -924,6 +927,7 @@ impl App {
             return;
         }
         self.stats.draws += 1;
+        let t0 = Instant::now();
         let frame = Frame {
             w: w as f32,
             h: h as f32,
@@ -1092,6 +1096,9 @@ impl App {
         }
         self.stats.frames += 1;
         self.stats.bytes_damaged += damage.bytes(ipw, iph);
+        let us = t0.elapsed().as_micros() as u64;
+        self.stats.draw_us += us;
+        self.stats.draw_max_us = self.stats.draw_max_us.max(us);
         if let Some(mut h) = self.lua.app_data_mut::<Host>() {
             h.stats = self.stats;
         }
@@ -1230,6 +1237,7 @@ impl App {
                     let s = self.stats;
                     serde_json::json!({
                         "frames": s.frames, "bytes_damaged": s.bytes_damaged, "draws": s.draws,
+                        "draw_avg_us": if s.frames > 0 { s.draw_us / s.frames } else { 0 }, "draw_max_us": s.draw_max_us,
                         "rss_kb": rss, "panels": self.panels.len(),
                         "lua_kb": self.lua.used_memory() / 1024,
                     })

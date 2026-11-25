@@ -930,3 +930,12 @@ typing runs coalesced, paste as one step, bounded to 100, redo cleared by a
 new edit; review leftovers (checkbox/radio ring centred, dropdown rebuilds its
 menu when the width changes and accepts `false` values, KP_Prior/KP_Next in
 the text area). Tests: 43.
+
+## Draw timing in `msg shell stats`
+
+`draw_avg_us` / `draw_max_us` (also in the `OXSHELL_STATS` 10 s line): time
+spent in `draw()` per committed frame — Lua draw callback, rasterisation,
+damage, commit. Gallery (460×640, every widget) on hover changes in the nested
+niri: ~1.8 ms per frame steady state; the first frame costs ~35 ms (font
+loading), minimal ~54 ms cold. Also: `ox.scroll` has a draggable scroll bar
+(thumb drag / track click, highlight on hover); tests: 45.

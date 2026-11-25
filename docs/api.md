@@ -231,6 +231,11 @@ Without `w`/`h` the natural size is used. Falsy items are skipped.
 
 ### Widgets
 
+One-page overview of every widget and the state each needs: [widgets.md](widgets.md). The
+reference below covers buttons, sliders (range, vertical), toggle, checkbox, radio, dropdown, spinbox,
+tabbar, dialog, progress / spinner, list, table, scroll, menu, tooltip, calendar, shortcuts, themes,
+animation helpers and the layout helpers.
+
 Colours default to `ox.theme` (`fg bg hover pressed accent track knob radius`);
 override fields globally or pass them per call. `ox.theme_apply("tokyonight")` copies a preset (`default`, `tokyonight`, `gruvbox`, `nord`,
 `catppuccin`, `light`; add your own to `ox.themes`) into `ox.theme`.

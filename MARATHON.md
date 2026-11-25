@@ -115,6 +115,13 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] regress.sh: settings window golden
 - [x] Property tests: textedit fuzz, textarea layout, ox.layout, calendar weeks
 
+- [x] Fourth review pass fixed (animate ids, table resize, list sections, single-line newlines, tighter tests)
+- [x] docs/api.md Widgets section points at widgets.md and lists everything it covers (TOC anchors unchanged); covers the new sections (controls, table, calendar, shortcuts, themes)
+- [ ] `readonly` and `maxlength` for `ox.textedit` (QML TextField.readOnly / maxLength)
+- [ ] Termshell launcher on `ox.list` (only if the visual result stays identical: regress screenshot)
+- [ ] `ox.textfield` / `ox.textarea` `input_filter` (QML validator) — digits only etc.
+- [ ] README "what's different from Quickshell" table refreshed with the new widget list
+
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.
 2. Use `ox.list` / `ox.table` in the termshell launcher and the tutorial launcher (replaces hand-rolled scrolling).

@@ -1071,4 +1071,4 @@ Termshell re-check with everything above: 24.9 MB RSS (flat over 30 s), Lua heap
 
 `secret` option for `ox.textedit` (no clipboard copy / cut, no word jumps; dialog prompts with `secret` use it); prompt `d.on_change` for lazy / reactive panels; checked menu items with icons keep a check mark at the right edge; a dropdown whose items are all disabled never erases its value or fires `on_change(nil, 0)`; `ox.table_key` clamps `st.col`, ignores empty column sets and Ctrl/Alt shortcuts (5th argument `mods`); `ox.tabbar` clamps an out-of-range `active`. The keyboard fuzz now includes a secret prompt with a text field and no longer exempts the inert-row check. Test `review_round7_fixes`. Tests: 72.
 
-`ox.textarea{line_numbers = true}: logical line-number gutter (first row of wrapped lines only), caret / click mapping adjusted (checked live). Tests: 73.
+`ox.textarea{line_numbers = true}`: logical line-number gutter (first row of wrapped lines only), caret / click mapping adjusted (checked live). Tests: 73.

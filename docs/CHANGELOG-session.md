@@ -581,3 +581,14 @@ examples/tutorial/5-popup + docs/tutorial.md chapter: clock button →
 calendar popup anchored under it (re-anchored before opening), wheel
 changes the month, outside click closes. Checked nested (Nov/Dec 2026
 layouts correct, today highlighted).
+
+## Safer hot reload, visible config errors, `oxshell check`
+
+- Hot reload compiles every `.lua` file first; with a syntax error the
+  running shell stays up and an error panel (top right, click to dismiss)
+  shows the message. Tested: append a broken line → same PID keeps running +
+  panel; remove it → reloads.
+- A config that fails at startup (syntax or runtime error) shows the error
+  and traceback in that panel instead of leaving an empty screen.
+- `oxshell [-c NAME | -p PATH] check`: syntax-checks the config, exit 1 on
+  errors (termshell: ok; a broken file: file:line message).

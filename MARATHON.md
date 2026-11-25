@@ -20,7 +20,12 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.mirror(output, {fps, scale})`: throttled live screencopy view
 - [x] examples/minimal: tray menu as a real `ox.popup` under the icon
 - [x] Tutorial chapter: popups and windows
-- [ ] Profile termshell startup (~1 s) and trim what's avoidable
+- [x] Profile termshell startup — config loads in ~8 ms; the earlier ~1 s was a cold first run + sandbox script sleep; nothing to trim
+- [x] Hot reload: syntax-check every .lua before re-exec; keep the running shell if the new config is broken
+- [x] Config errors visible: when shell.lua fails to load, show an error panel with the message
+- [x] `oxshell check [-c NAME | -p PATH]`: syntax-check a config without starting it
+- [ ] `ox.dbus.watch` returns an id; `ox.dbus.unwatch(id)` stops delivery
+- [ ] Reuse a scratch pixmap for shape damage rects instead of allocating per frame
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

@@ -75,9 +75,13 @@ oxshell -c termshell       # ~/.config/oxshell/termshell/shell.lua
 oxshell -p ./examples/hello
 oxshell -c termshell msg panel toggle launcher   # IPC
 oxshell -c termshell msg shell reload
+oxshell -c termshell check                       # syntax-check every .lua file
 ```
 
-Editing any `.lua` file in the config directory hot-reloads the shell.
+Editing any `.lua` file in the config directory hot-reloads the shell. A
+change with a syntax error doesn't: the running shell stays up and shows the
+error in a small panel (also shown when the config fails at startup).
+`oxshell -c NAME check` syntax-checks a config without starting it.
 
 ## How it works
 

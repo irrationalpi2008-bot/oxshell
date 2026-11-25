@@ -31,6 +31,7 @@ usage:
   oxshell [-c NAME | -p PATH] msg TARGET FN [ARGS...]
                                                call an ipc function (`ox.ipc` in Lua)
   oxshell [-c NAME | -p PATH] msg shell reload|quit|ping|eval <lua>
+  oxshell [-c NAME | -p PATH] check            syntax-check every .lua file of the config
 
 options:
   -c NAME   config under $XDG_CONFIG_HOME/oxshell/NAME/shell.lua
@@ -79,6 +80,70 @@ fn lua_mtime(dir: &PathBuf) -> SystemTime {
     t
 }
 
+/// Syntax errors in the config's .lua files (compiled, never run).
+fn check_config(dir: &std::path::Path, entry: &std::path::Path) -> Vec<String> {
+    fn walk(d: &std::path::Path, depth: u32, out: &mut Vec<PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        let mut es: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        es.sort();
+        for p in es {
+            if p.is_dir() && depth > 0 {
+                walk(&p, depth - 1, out);
+            } else if p.extension().is_some_and(|x| x == "lua") {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = vec![];
+    walk(dir, 2, &mut files);
+    if entry.extension().is_some_and(|x| x == "lua") && !files.contains(&entry.to_path_buf()) {
+        files.push(entry.to_path_buf());
+    }
+    let lua = mlua::Lua::new();
+    let mut errs = vec![];
+    if !entry.exists() {
+        errs.push(format!("{}: missing", entry.display()));
+    }
+    for f in files {
+        match std::fs::read(&f) {
+            Ok(src) => {
+                if let Err(e) = lua.load(&src[..]).set_name(format!("@{}", f.display())).into_function() {
+                    errs.push(e.to_string().lines().next().unwrap_or_default().trim_start_matches("syntax error: ").to_string());
+                }
+            }
+            Err(e) => errs.push(format!("{}: {e}", f.display())),
+        }
+    }
+    errs
+}
+
+/// Show `msg` in a small error panel (dismissed by clicking it).
+fn show_error(lua: &mlua::Lua, msg: &str) {
+    let r = lua
+        .load(
+            r##"
+            local msg = ...
+            if _G.__ox_error_panel then _G.__ox_error_panel:hide() end
+            _G.__ox_error_panel = ox.panel{
+              namespace = "oxshell-error", anchor = "top right", width = 520, height = 46 + 16 * (select(2, msg:gsub("\n", "")) + 1 + #msg // 64),
+              margin = { top = 8, right = 8 }, layer = "overlay",
+              draw = function(ui)
+                ui:rrect(0, 0, ui.w, ui.h, 8, "#3b0d12ee")
+                ui:rrect(0, 0, ui.w, ui.h, 8, "#ff6b6b", 1)
+                ui:text(12, 8, "oxshell: config error (click to dismiss)", { color = "#ff9b9b", bold = true, size = 12, font = "monospace" })
+                ui:text(12, 30, msg, { color = "#ffd6d6", size = 11, font = "monospace", wrap = ui.w - 24 })
+                ui:area(0, 0, ui.w, ui.h, { click = function() _G.__ox_error_panel:hide() end })
+              end,
+            }
+            "##,
+        )
+        .set_name("=error-panel")
+        .call::<()>(msg.to_string());
+    if let Err(e) = r {
+        eprintln!("oxshell: cannot show error panel: {e}");
+    }
+}
+
 fn main() {
     // Big temporary buffers (image decodes, full-screen frames) must go straight
     // back to the kernel. glibc's *dynamic* mmap threshold would otherwise move
@@ -117,6 +182,17 @@ fn main() {
             }
             if let Err(e) = run(cfg, sock) {
                 eprintln!("oxshell: {e}");
+                std::process::exit(1);
+            }
+        }
+        Some("check") => {
+            let errs = check_config(&cfg.dir, &cfg.entry);
+            for e in &errs {
+                eprintln!("{e}");
+            }
+            if errs.is_empty() {
+                println!("ok: {}", cfg.dir.display());
+            } else {
                 std::process::exit(1);
             }
         }
@@ -171,12 +247,21 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     // hot reload when any .lua file in the config changes
     let mut stamp = lua_mtime(&cfg.dir);
     let dir = cfg.dir.clone();
+    let entry = cfg.entry.clone();
     event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(700)), move |_, _, app: &mut App| {
         let now = lua_mtime(&dir);
         if now != stamp {
             stamp = now;
-            eprintln!("oxshell: config changed, reloading");
-            app.reload = true;
+            // a broken edit must not take the running shell down with it
+            let errs = check_config(&dir, &entry);
+            if errs.is_empty() {
+                eprintln!("oxshell: config changed, reloading");
+                app.reload = true;
+            } else {
+                let msg = errs.join("\n");
+                eprintln!("oxshell: not reloading, config has errors:\n{msg}");
+                show_error(&app.lua, &msg);
+            }
         }
         TimeoutAction::ToDuration(Duration::from_millis(700))
     })?;
@@ -229,9 +314,15 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         Ok(src) => {
             if let Err(e) = lua.load(&src[..]).set_name(format!("@{}", cfg.entry.display())).exec() {
                 eprintln!("oxshell: {e}");
+                // keep running (hot reload picks up the fix) and say so on screen
+                let first: String = e.to_string().lines().take(6).collect::<Vec<_>>().join("\n");
+                show_error(&lua, &first);
             }
         }
-        Err(e) => eprintln!("oxshell: cannot read {}: {e}", cfg.entry.display()),
+        Err(e) => {
+            eprintln!("oxshell: cannot read {}: {e}", cfg.entry.display());
+            show_error(&lua, &format!("cannot read {}: {e}", cfg.entry.display()));
+        }
     }
     app.flush();
 

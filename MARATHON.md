@@ -142,7 +142,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Termshell re-soak with the new prelude: 24.9 MB RSS, Lua heap 0.65 -> 0.73 MB, ~0.3 % CPU idle (10 ticks in 30 s), 34 frames in 30 s
 
 - [x] Sixth review pass fixed (secret textedit, prompt redraw, menu icon + check, dropdown disabled, table_key clamp, tab clamp)
-- [x] `ox.tabbar{on_reorder}` drag-to-reorder tabs (one call per tab crossed; needs an id)
+- [x] `ox.tabbar{on_reorder}` drag-to-reorder tabs (one call per tab crossed; needs an id; checked live)
 - [ ] `ox.table` multi-select (Ctrl/Shift click, `st.selected` set) for file-manager style lists
 - [x] `ox.textarea{line_numbers = true}` gutter (checked live: numbers only on the first row of wrapped lines, clicks map correctly)
 - [ ] `ox.menu` keyboard mnemonics (`&File` style underline + Alt+letter)

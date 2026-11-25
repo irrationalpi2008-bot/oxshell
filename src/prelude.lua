@@ -741,7 +741,17 @@ function ox.scroll(ui, x, y, w, h, content_h, state, draw, o)
   if maxo > 0 and o.bar ~= false then
     local bh = math.max(12, h * h / content_h)
     local by = y + (h - bh) * state.offset / maxo
-    ui:rrect(x + w - 4, by, 3, bh, 1.5, o.bar_color or ox.theme.track)
+    local hot = state._bar_drag or ui:hover(x + w - 10, y, 10, h)
+    ui:rrect(x + w - (hot and 5 or 4), by, hot and 4 or 3, bh, 2, hot and (o.bar_hot_color or ox.theme.pressed) or (o.bar_color or ox.theme.track))
+    -- drag the thumb (or click the track): registered last, so it wins over the content
+    ui:area(x + w - 10, y, 10, h, {
+      drag = function(_, my)
+        state._bar_drag = true
+        local t = (my - y - bh / 2) / math.max(1, h - bh)
+        state.offset = math.max(0, math.min(maxo, t * maxo))
+      end,
+      release = function() state._bar_drag = nil end,
+    })
   end
 end
 

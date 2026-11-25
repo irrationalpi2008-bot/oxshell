@@ -2243,7 +2243,7 @@ mod tests {
             assert(ta.offset > 0, "scrolled to keep the cursor visible: " .. tostring(ta.offset))
             -- clicking places the cursor on the clicked wrapped line
             ta.sel = nil; ta.offset = 0; draw()
-            local a = areas[#areas]
+            local a = areas[#areas - 1]   -- the last area is the scroll bar
             a.drag(2 + 30, 2 + 14 + 3)   -- second line, column 3
             draw()
             assert(ta.cursor == lay[2].a + 3, "click placed the cursor: " .. ta.cursor)
@@ -2492,6 +2492,38 @@ mod tests {
             local g = { text = "xä", cursor = 2 }
             ox.textedit_ime(g, { delete_before = 2, preedit = "" })
             assert(g.text == "x" and g.cursor == 1, g.text)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn scrollbar_drag() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas = {}
+            local ui = {}
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:rrect() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, w = w, t = t } end
+            local st = {}
+            ox.scroll(ui, 0, 0, 100, 100, 400, st, function() end)
+            -- areas: [1] wheel, [2] scrollbar track on the right edge
+            local bar = areas[#areas]
+            assert(bar.x == 90 and bar.w == 10)
+            bar.t.drag(95, 50)             -- thumb is 25 px tall: centre at 50 -> t = (50-12.5)/75 = 0.5
+            assert(math.abs(st.offset - 150) < 1e-6, st.offset)
+            bar.t.drag(95, 1000); assert(st.offset == 300, "clamped to the end")
+            bar.t.drag(95, -50); assert(st.offset == 0, "clamped to the start")
+            assert(st._bar_drag); bar.t.release(); assert(not st._bar_drag)
+            -- no bar when the content fits
+            areas = {}
+            ox.scroll(ui, 0, 0, 100, 100, 50, {}, function() end)
+            assert(#areas == 0)
             "##,
         )
         .exec()

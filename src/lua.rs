@@ -5573,6 +5573,103 @@ Sub
     }
 
     #[test]
+    fn controls_round4() {
+        let l = lua();
+        l.load(
+            r##"
+            local now = 0
+            function ox.now() return now end
+            local areas, texts = {}, {}
+            local ui = { w = 400, h = 400 }
+            for _, k in ipairs({ "rect", "rrect", "circle", "arc", "polyline", "push_clip", "pop_clip" }) do ui[k] = function() end end
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            function ui:measure(s) return #(s or "") * 6, 12 end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, y = y, w = w, h = h, t = t } end
+            local function reset() areas, texts = {}, {} end
+
+            -- dial: drag to angles (12 o'clock = middle of a 270° sweep starting at -135°)
+            local v
+            ox.dial(ui, 100, 100, 40, 0, { on_change = function(n) v = n end, label = true })
+            assert(texts[1] == "0%")
+            areas[1].t.drag(100, 60); assert(math.abs(v - 0.5) < 1e-9, "top = middle: " .. tostring(v))
+            areas[1].t.drag(140, 100); assert(math.abs(v - 225 / 270) < 1e-9, "3 o'clock")
+            areas[1].t.drag(100, 140); assert(v == 1 or v == 0, "dead zone at the bottom snaps to an end")
+            areas[1].t.drag(101, 101); local before = v; assert(v == before, "centre ignored")
+            reset(); ox.dial(ui, 100, 100, 40, 5, { min = 0, max = 10, step = 1, on_change = function(n) v = n end })
+            areas[1].t.wheel("up"); assert(v == 6); areas[1].t.drag(140, 100); assert(v == 8, "snapped to steps: " .. v)
+            assert(ox.dial_key(5, "Up", { min = 0, max = 10, step = 1 }) == 6 and ox.dial_key(10, "Up", { max = 10 }) == 10 and ox.dial_key(3, "x", {}) == nil)
+
+            -- tumbler: drag by rows, settles on the nearest, wraps when asked
+            local hours = {}
+            for i = 0, 23 do hours[#hours + 1] = string.format("%02d", i) end
+            local ts, picked = { index = 1 }, nil
+            reset(); ox.tumbler(ui, 0, 0, 60, 150, hours, ts, { visible = 5, on_change = function(i) picked = i end })
+            areas[1].t.drag(0, 100); areas[1].t.drag(0, 10); areas[1].t.release()
+            assert(ts.index == 4 and picked == 4, "dragged three rows up: " .. ts.index)
+            reset(); ox.tumbler(ui, 0, 0, 60, 150, hours, ts, { visible = 5 })
+            areas[1].t.wheel("up"); areas[1].t.wheel("up"); areas[1].t.wheel("up"); areas[1].t.wheel("up")
+            assert(ts.index == 1, "clamped without wrap")
+            local w = { index = 1 }
+            reset(); ox.tumbler(ui, 0, 0, 60, 150, hours, w, { wrap = true }); areas[1].t.wheel("up"); assert(w.index == 24, "wraps")
+            assert(ox.tumbler_key(w, hours, "Down", { wrap = true }) and w.index == 1)
+            ox.tumbler(ui, 0, 0, 60, 150, {}, {}, {})
+
+            -- delay button: fires once after the delay, drains when released early
+            local fired = 0
+            local ds = {}
+            local o = { label = "Power off", delay = 1000, on_activate = function() fired = fired + 1 end }
+            reset(); ox.delaybutton(ui, 0, 0, 120, 30, ds, o)
+            areas[1].t.drag(5, 5); now = 0.5; ox.delaybutton(ui, 0, 0, 120, 30, ds, o); assert(fired == 0)
+            areas[1].t.release(); assert(ds.drain and ds.t0 == nil, "released early: drains")
+            now = 1; reset(); ox.delaybutton(ui, 0, 0, 120, 30, ds, o); areas[1].t.drag(5, 5)
+            now = 2.1; ox.delaybutton(ui, 0, 0, 120, 30, ds, o); ox.delaybutton(ui, 0, 0, 120, 30, ds, o)
+            assert(fired == 1, "fires once")
+
+            -- group box returns the inner rect
+            local ix, iy, iw, ih = ox.groupbox(ui, 10, 10, 200, 100, "Audio")
+            assert(ix == 20 and iy == 29 and iw == 180 and ih == 73)
+
+            -- menu bar: click opens, hovering another switches, Alt+mnemonic, F10
+            local pops = {}
+            function ox.popup(spec)
+                local p = { spec = spec, visible = false }
+                function p:set(t) for k, v in pairs(t) do self.spec[k] = v end end
+                function p:show() self.visible = true end
+                function p:hide() self.visible = false; if self.spec.close then self.spec.close() end end
+                pops[#pops + 1] = p
+                return p
+            end
+            local mb = {}
+            local menus = { { title = "&File", items = { { label = "Open" } } }, { title = "&Edit", items = { { label = "Copy" } } } }
+            reset(); ox.menubar(ui, 0, 0, 300, 26, mb, menus, { parent = {} })
+            areas[1].t.click(); assert(mb.open == 1 and mb.menus[1].visible)
+            ox.menubar_open(mb, 2); assert(mb.open == 2 and not mb.menus[1].visible and mb.menus[2].visible, "switch")
+            areas[2].t.click(); assert(mb.open == nil and not mb.menus[2].visible, "click again closes")
+            assert(ox.menubar_key(mb, "e", { alt = true }) and mb.open == 2)
+            assert(ox.menubar_key(mb, "F10", {}) and mb.open == nil)
+            assert(not ox.menubar_key(mb, "x", { alt = true }))
+
+            -- swipe row: drag left past half reveals, action click closes + runs; small drag = click
+            local rs, acted, clicked = {}, false, false
+            local ro = { actions = { { label = "Delete", on_click = function() acted = true end } }, action_w = 80,
+                         on_click = function() clicked = true end }
+            reset(); ox.swipe_row(ui, 0, 0, 300, 40, rs, ro)
+            local row = areas[#areas].t
+            row.drag(250, 20); row.drag(180, 20); row.release()
+            assert(rs.open, "opened"); flush()
+            reset(); ox.swipe_row(ui, 0, 0, 300, 40, rs, ro); rs.off = -80
+            reset(); ox.swipe_row(ui, 0, 0, 300, 40, rs, ro)
+            areas[1].t.click(); assert(acted and not rs.open, "action runs and closes")
+            rs.off = 0; reset(); ox.swipe_row(ui, 0, 0, 300, 40, rs, ro)
+            areas[#areas].t.drag(100, 20); areas[#areas].t.release(); assert(clicked, "a tap is a click")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

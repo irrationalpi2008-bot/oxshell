@@ -629,6 +629,27 @@ function ox.fuzzy_spans(text, positions, o) end
 ---@param o? {on_click?: fun(x: number, y: number), on_hold?: fun(x: number, y: number), hold_ms?: integer, slop?: number, cursor?: string}
 ---@return boolean pressed, boolean held
 function ox.pressable(ui, x, y, w, h, st, o) end
+---@param o? {min?: number, max?: number, step?: number, start?: number, sweep?: number, on_change?: fun(v: number), color?: ox.Color, track?: ox.Color, bg?: ox.Color, label?: boolean|string, format?: fun(v: number): string, disabled?: boolean}
+function ox.dial(ui, cx, cy, r, value, o) end
+---@return number|nil
+function ox.dial_key(value, name, o) end
+---@param st {index?: integer} @param o? {visible?: integer, wrap?: boolean, on_change?: fun(i: integer, item: any), format?: fun(item: any): string, color?: ox.Color, size?: number, redraw?: fun()}
+function ox.tumbler(ui, x, y, w, h, items, st, o) end
+---@return boolean
+function ox.tumbler_key(st, items, name, o) end
+---@param o? {label?: string, delay?: integer, on_activate?: fun(), color?: ox.Color, accent?: ox.Color, radius?: number, disabled?: boolean, redraw?: fun()}
+function ox.delaybutton(ui, x, y, w, h, st, o) end
+---@return number x, number y, number w, number h
+function ox.groupbox(ui, x, y, w, h, title, o) end
+---@param menus {title: string, items: table, width?: number}[] @param o? {parent?: ox.Panel, color?: ox.Color, bg?: ox.Color}
+function ox.menubar(ui, x, y, w, h, st, menus, o) end
+---@return boolean
+function ox.menubar_open(st, i) end
+function ox.menubar_close(st) end
+---@return boolean
+function ox.menubar_key(st, name, mods) end
+---@param o? {draw?: fun(ui: ox.UI, x: number, y: number, w: number, h: number), actions?: {label: string, color?: ox.Color, on_click?: fun()}[], action_w?: number, on_click?: fun(), bg?: ox.Color, redraw?: fun()}
+function ox.swipe_row(ui, x, y, w, h, st, o) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

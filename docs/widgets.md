@@ -44,6 +44,13 @@ text editors take `readonly`, `maxlength`, `filter` (see `ox.textedit` in api.md
 | `ox.pie(ui,x,y,w,h,data,{donut})` | – | – | returns the hovered slice; legend + tooltip |
 | `ox.ring(ui,cx,cy,r,value,{label})` | – | – | gauge / progress ring; nil spins |
 | `ox.toast(text,{action})` + `ox.toasts(ui,x,y,w)` | the toast queue | action fn | expiring snackbars drawn in any panel |
+| `ox.dial(ui,cx,cy,r,value,{min,max,step,on_change})` | the value | `on_change(v)` | rotary knob (Dial); keys → `ox.dial_key` |
+| `ox.tumbler(ui,x,y,w,h,items,st,{visible,wrap})` | `st = {index}` | `on_change(i, item)` | spinning picker (Tumbler); keys → `ox.tumbler_key` |
+| `ox.delaybutton(ui,x,y,w,h,st,{label,delay})` | `st = {}` | `on_activate()` | hold to fire (DelayButton) |
+| `ox.groupbox(ui,x,y,w,h,title)` | – | – | framed group; returns the inner rect |
+| `ox.menubar(ui,x,y,w,h,st,menus,{parent})` | `st = {}` (`st.open`) | menu items' `on_click` | MenuBar; keys → `ox.menubar_key` (Alt+mnemonic, F10) |
+| `ox.swipe_row(ui,x,y,w,h,st,{draw,actions})` | `st = {}` (`st.open`) | action `on_click`, `on_click` | SwipeDelegate: swipe left to reveal actions |
+| `ox.pressable(ui,x,y,w,h,st,{on_click,on_hold})` | `st = {}` | click / hold | press and hold |
 | `ox.scroll(ui,x,y,w,h,content_h,st,draw)` | `st = {offset}` | – | wheel, bar drag, `smooth` |
 | `ox.calendar(ui,x,y,w,h,st)` | `st = {year, month, sel}` | `on_select(y, m, d)` | keys → `ox.calendar_key` |
 | `ox.menu{parent,items}` | the menu object | item `on_click` | `m:open(rect)`, submenus, type-ahead, `&File` mnemonics, `checked` / `radio` / `icon` items |

@@ -63,6 +63,12 @@ if it isn't drawn this frame, it doesn't exist.
 | `CircularGauge`, circular `ProgressBar` | `ox.ring(ui, cx, cy, r, value, { label = true })` |
 | Snackbar / transient messages | `ox.toast(text, { action })` + `ox.toasts(ui, x, y, w)` |
 | `qsTr("…")` | `ox.tr("…", ...)` with `i18n/<lang>.lua` tables |
+| `Dial` | `ox.dial(ui, cx, cy, r, value, { min, max, step, on_change })` |
+| `Tumbler` (time / date pickers) | `ox.tumbler(ui, x, y, w, h, items, st, { wrap })` |
+| `DelayButton` | `ox.delaybutton(ui, x, y, w, h, st, { delay, on_activate })` |
+| `GroupBox` / `Frame` | `ox.groupbox(ui, x, y, w, h, title)` → inner rect |
+| `MenuBar` | `ox.menubar(ui, x, y, w, h, st, menus, { parent })` + `ox.menubar_key` |
+| `SwipeDelegate` | `ox.swipe_row(ui, x, y, w, h, st, { draw, actions })` |
 | `Drawer` | `ox.drawer{ edge = "right", size, draw }` + `d:open()` |
 | `GridView` | `ox.gridview(ui, x, y, w, h, items, st, { cell_w, cell_h })` + `ox.gridview_key` |
 | `TreeView` | `ox.tree(ui, x, y, w, h, roots, st, { on_activate })` + `ox.tree_key` |

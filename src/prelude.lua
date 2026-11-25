@@ -3462,6 +3462,306 @@ function ox.toasts(ui, x, y, w, o)
   if #toast_list > 0 and o.redraw then ox.timer(50, o.redraw) end
 end
 
+-- ── more controls: dial, tumbler, delay button, group box ───────────────────
+-- ox.dial(ui, cx, cy, r, value, {min = 0, max = 1, step, start = -135, sweep = 270, on_change = fn(v), color,
+--         track, label = true | "text", disabled})                     (QML Dial)
+-- A rotary knob: drag around it (or up / down), wheel to step. ox.dial_key(value, name, o) -> new value | nil.
+local function snap(v, lo, hi, step)
+  v = math.max(lo, math.min(hi, v))
+  if step and step > 0 then v = lo + math.floor((v - lo) / step + 0.5) * step end
+  return math.max(lo, math.min(hi, v))
+end
+function ox.dial(ui, cx, cy, r, value, o)
+  o = o or {}
+  local lo, hi = o.min or 0, o.max or 1
+  if hi <= lo then hi = lo + 1 end
+  local start, sweep = o.start or -135, o.sweep or 270
+  local v = math.max(lo, math.min(hi, tonumber(value) or lo))
+  local t = (v - lo) / (hi - lo)
+  local acc = o.disabled and ox.alpha(o.color or ox.theme.accent, 0.4) or (o.color or ox.theme.accent)
+  ui:circle(cx, cy, r, o.bg or ox.theme.hover)
+  ui:arc(cx, cy, r - 3, start - 90, start - 90 + sweep, o.track or ox.theme.track, 3)
+  if t > 0 then ui:arc(cx, cy, r - 3, start - 90, start - 90 + sweep * t, acc, 3) end
+  local a = math.rad(start - 90 + sweep * t)
+  ui:polyline({ cx + math.cos(a) * r * 0.25, cy + math.sin(a) * r * 0.25, cx + math.cos(a) * (r - 9), cy + math.sin(a) * (r - 9) }, acc, 3)
+  if o.label then
+    local s = o.label == true and (o.format and o.format(v) or string.format(hi - lo <= 1 and "%.0f%%" or "%g", hi - lo <= 1 and t * 100 or v)) or tostring(o.label)
+    local tw, th = ui:measure(s, { size = 11 })
+    ui:text(cx - tw / 2, cy + r * 0.45, s, { size = 11, color = o.text_color or ox.theme.fg })
+  end
+  if o.disabled or not o.on_change then return end
+  local function set(nv) nv = snap(nv, lo, hi, o.step); if nv ~= v then v = nv; o.on_change(nv) end end
+  ui:area(cx - r, cy - r, 2 * r, 2 * r, { cursor = "pointer",
+    drag = function(mx, my)
+      local dx, dy = mx - cx, my - cy
+      if dx * dx + dy * dy < 16 then return end   -- too close to the centre to tell a direction
+      -- angle from 12 o'clock, clockwise, in degrees
+      local ang = (math.deg(math.atan(dx, -dy)) - start) % 360
+      if ang > sweep then ang = (ang - sweep < (360 - sweep) / 2) and sweep or 0 end
+      set(lo + (hi - lo) * ang / sweep)
+    end,
+    wheel = function(dir) set(v + ((dir == "up" or dir == "right") and 1 or -1) * (o.step or (hi - lo) / 20)) end })
+end
+function ox.dial_key(value, name, o)
+  o = o or {}
+  local lo, hi = o.min or 0, o.max or 1
+  local step = o.step or (hi - lo) / 20
+  if name == "Up" or name == "Right" then return snap(value + step, lo, hi, o.step) end
+  if name == "Down" or name == "Left" then return snap(value - step, lo, hi, o.step) end
+  if name == "Home" then return lo end
+  if name == "End" then return hi end
+  if name == "Prior" or name == "Page_Up" then return snap(value + step * 5, lo, hi, o.step) end
+  if name == "Next" or name == "Page_Down" then return snap(value - step * 5, lo, hi, o.step) end
+  return nil
+end
+
+-- ox.tumbler(ui, x, y, w, h, items, st, {visible = 5, wrap = false, on_change = fn(i, item), format = fn(item),
+--            color, size})   (QML Tumbler: time / date pickers)
+-- A spinning column: drag or wheel it, it settles on the nearest item; the middle row is the selection.
+-- st = {index = 1}. ox.tumbler_key(st, items, name, o) moves with Up / Down.
+function ox.tumbler(ui, x, y, w, h, items, st, o)
+  o = o or {}
+  local n = #items
+  st.index = math.max(1, math.min(math.max(1, n), st.index or 1))
+  if n == 0 then return end
+  local vis = math.max(1, o.visible or 5)
+  local rh = h / vis
+  local pos = st._pos or st.index          -- fractional while dragging / settling
+  local mid = y + h / 2
+  local fg = o.color or ox.theme.fg
+  ui:rect(x, mid - rh / 2, w, rh, ox.alpha(ox.theme.accent, 0.15))
+  ui:push_clip(x, y, w, h)
+  local half = math.ceil(vis / 2) + 1
+  for k = math.floor(pos) - half, math.ceil(pos) + half do
+    local i = k
+    if o.wrap then i = (k - 1) % n + 1 elseif k < 1 or k > n then i = nil end
+    if i then
+      local cy = mid + (k - pos) * rh
+      local d = math.abs(k - pos)
+      local label = o.format and o.format(items[i]) or tostring(items[i])
+      local tw, th = ui:measure(label, { size = o.size, bold = d < 0.5 })
+      ui:text(x + (w - tw) / 2, cy - th / 2, label, { size = o.size, bold = d < 0.5, color = ox.alpha(fg, math.max(0.15, 1 - d * 0.35)) })
+    end
+  end
+  ui:pop_clip()
+  local function settle()
+    local target = math.floor((st._pos or st.index) + 0.5)
+    if o.wrap then target = (target - 1) % n + 1 else target = math.max(1, math.min(n, target)) end
+    local from = st._pos or st.index
+    -- glide the short way round on a wrapping tumbler
+    if o.wrap and math.abs(target - from) > n / 2 then from = from + (target > from and n or -n) end
+    if st._anim then st._anim() end
+    st._anim = ox.animate(120, function(t) st._pos = from + (target - from) * t; if o.redraw then o.redraw() end end,
+      { done = function() st._pos, st._anim = nil, nil end })
+    if target ~= st.index then st.index = target; if o.on_change then o.on_change(target, items[target]) end end
+  end
+  ui:area(x, y, w, h, {
+    drag = function(_, my)
+      if st._anim then st._anim(); st._anim = nil end
+      local d = st._d
+      if not d then d = { y = my, pos = pos }; st._d = d end
+      local p = d.pos - (my - d.y) / rh
+      if not o.wrap then p = math.max(0.6, math.min(n + 0.4, p)) end
+      st._pos = p
+    end,
+    release = function() st._d = nil; settle() end,
+    wheel = function(dir)
+      local d = (dir == "down") and 1 or -1
+      st._pos = (st._pos or st.index) + d
+      settle()
+    end,
+  })
+end
+function ox.tumbler_key(st, items, name, o)
+  o = o or {}
+  local n = #items
+  if n == 0 then return false end
+  local d = (name == "Down" and 1) or (name == "Up" and -1) or nil
+  if not d then return false end
+  local i = (st.index or 1) + d
+  if o.wrap then i = (i - 1) % n + 1 else i = math.max(1, math.min(n, i)) end
+  if i ~= st.index then st.index = i; st._pos = nil; if o.on_change then o.on_change(i, items[i]) end end
+  return true
+end
+
+-- ox.delaybutton(ui, x, y, w, h, st, {label, delay = 1000, on_activate = fn(), color, accent})   (QML DelayButton)
+-- Has to be held for `delay` ms before it fires (dangerous actions: power off); the fill shows the progress and
+-- drains when released early. st = {}.
+function ox.delaybutton(ui, x, y, w, h, st, o)
+  o = o or {}
+  local delay = o.delay or 1000
+  local now = ox.now()
+  local p = 0
+  if st.t0 then p = math.min(1, (now - st.t0) * 1000 / delay)
+  elseif st.drain then p = math.max(0, st.drain.p - (now - st.drain.t) * 1000 / 300); if p == 0 then st.drain = nil end end
+  local r = o.radius or ox.theme.radius or 4
+  ui:rrect(x, y, w, h, r, o.color or ox.theme.hover)
+  if p > 0 then
+    ui:push_clip(x, y, w * p, h)
+    ui:rrect(x, y, w, h, r, o.accent or ox.theme.accent)
+    ui:pop_clip()
+  end
+  local label = tostring(o.label or "")
+  local tw, th = ui:measure(label)
+  ui:text(x + (w - tw) / 2, y + (h - th) / 2, label, { color = p >= 1 and (o.done_color or ox.theme.bg) or ox.theme.fg })
+  if st.t0 or st.drain then ox.timer(16, function() if o.redraw then o.redraw() end end) end
+  if st.t0 and p >= 1 and not st.fired then
+    st.fired = true
+    if o.on_activate then o.on_activate() end
+  end
+  if o.disabled then return end
+  ui:area(x, y, w, h, {
+    drag = function() if not st.t0 then st.t0, st.fired, st.drain = ox.now(), false, nil end end,
+    release = function()
+      if st.t0 and not st.fired then st.drain = { p = math.min(1, (ox.now() - st.t0) * 1000 / delay), t = ox.now() } end
+      st.t0 = nil
+    end,
+  })
+end
+
+-- ox.groupbox(ui, x, y, w, h, title, {color, border}) -> inner x, y, w, h   (QML GroupBox / Frame)
+function ox.groupbox(ui, x, y, w, h, title, o)
+  o = o or {}
+  local fg = o.color or ox.theme.fg
+  local top = title and 9 or 0
+  ui:rrect(x, y + top, w, h - top, 6, o.border or ox.alpha(fg, 0.25), 1)
+  if title then
+    local tw = ui:measure(tostring(title), { size = 11, bold = true })
+    ui:rect(x + 8, y + top - 1, tw + 8, 2, o.bg or ox.theme.bg)
+    ui:text(x + 12, y, tostring(title), { size = 11, bold = true, color = ox.alpha(fg, 0.8) })
+  end
+  return x + 10, y + top + 10, w - 20, h - top - 18
+end
+
+-- ── menu bar, swipe delegate ────────────────────────────────────────────────
+-- ox.menubar(ui, x, y, w, h, st, menus, {parent = panel, color, bg}) where menus = {{title = "&File", items = {...}}, ...}
+-- QML MenuBar: titles in a row, each opening an ox.menu under it; while one is open, hovering another title
+-- switches to it. ox.menubar_key(st, name, mods) -> handled: Alt+mnemonic opens that menu, F10 the first.
+-- st = {} keeps the menus (st.open = index of the open one).
+function ox.menubar(ui, x, y, w, h, st, menus, o)
+  o = o or {}
+  st.menus = st.menus or {}
+  st.rects = {}
+  st._menus = menus
+  st._o = o
+  local fg = o.color or ox.theme.fg
+  if o.bg then ui:rect(x, y, w, h, o.bg) end
+  local cx = x + 4
+  for i, m in ipairs(menus) do
+    local shown, _, pre, mch = ox.parse_mnemonic(m.title)
+    local tw = ui:measure(shown)
+    local rw = tw + 20
+    st.rects[i] = { x = cx, y = y, w = rw, h = h }
+    local open = st.open == i
+    local hov = ui:hover(cx, y, rw, h)
+    if open or hov then ui:rrect(cx, y + 2, rw, h - 4, 4, open and ox.theme.pressed or ox.theme.hover) end
+    ox.textc(ui, cx + 10, y, h, shown, { color = fg })
+    if mch then ui:rect(cx + 10 + ui:measure(pre), y + h - 6, math.max(1, ui:measure(mch)), 1, fg) end
+    -- hovering another title while a menu is open moves to it
+    if hov and st.open and st.open ~= i then ox.menubar_open(st, i) end
+    ui:area(cx, y, rw, h, { click = function()
+      if st.open == i then ox.menubar_close(st) else ox.menubar_open(st, i) end
+    end })
+    cx = cx + rw + 2
+  end
+end
+function ox.menubar_close(st)
+  local i = st.open
+  st.open = nil
+  if i and st.menus[i] and st.menus[i].visible then st.menus[i]:close() end
+end
+function ox.menubar_open(st, i)
+  local menus, o = st._menus or {}, st._o or {}
+  if not menus[i] or not st.rects or not st.rects[i] then return false end
+  if st.open and st.open ~= i and st.menus[st.open] and st.menus[st.open].visible then
+    local prev = st.open
+    st.open = nil
+    st.menus[prev]:close()
+  end
+  local m = st.menus[i]
+  if not m then
+    m = ox.menu{ parent = o.parent, items = menus[i].items, width = menus[i].width,
+                 on_close = function() if st.open == i then st.open = nil end end }
+    st.menus[i] = m
+  else
+    m.o.items = menus[i].items
+  end
+  st.open = i
+  local r = st.rects[i]
+  m:open({ x = r.x, y = r.y, w = r.w, h = r.h })
+  return true
+end
+function ox.menubar_key(st, name, mods)
+  mods = mods or {}
+  if name == "F10" and not mods.alt then
+    if st.open then ox.menubar_close(st) else ox.menubar_open(st, 1) end
+    return true
+  end
+  if mods.alt and not mods.ctrl and #name == 1 then
+    local c = name:lower()
+    for i, m in ipairs(st._menus or {}) do
+      local _, mn = ox.parse_mnemonic(m.title)
+      if mn == c then ox.menubar_open(st, i); return true end
+    end
+  end
+  return false
+end
+
+-- ox.swipe_row(ui, x, y, w, h, st, {draw = fn(ui, x, y, w, h), actions = {{label = "Delete", color, on_click}},
+--              action_w = 72, on_click = fn()})   (QML SwipeDelegate)
+-- A row that slides left under the pointer to reveal action buttons behind it (notifications, list items).
+-- Release past half the actions' width keeps it open; a click on the open row (or on an action) closes it.
+-- st = {} per row (st.open, st.off).
+function ox.swipe_row(ui, x, y, w, h, st, o)
+  o = o or {}
+  local acts = o.actions or {}
+  local aw = o.action_w or 72
+  local reveal = #acts * aw
+  local off = st._drag_off or st.off or 0
+  -- actions behind the row
+  for i, a in ipairs(acts) do
+    local ax = x + w - reveal + (i - 1) * aw
+    ui:rect(ax, y, aw, h, a.color or "#f7768e")
+    local lw, lh = ui:measure(tostring(a.label or ""))
+    ui:text(ax + (aw - lw) / 2, y + (h - lh) / 2, tostring(a.label or ""), { color = "#1a1b26", bold = true })
+    if off <= -reveal / 2 then
+      ui:area(ax, y, aw, h, { click = function()
+        st.off, st.open = 0, false
+        if a.on_click then a.on_click() end
+      end })
+    end
+  end
+  -- the row itself, shifted by the swipe
+  ui:push_clip(x, y, w, h)
+  ui:rect(x + off, y, w, h, o.bg or ox.theme.bg)
+  if o.draw then o.draw(ui, x + off, y, w, h) end
+  ui:pop_clip()
+  local function settle(open)
+    local from, to = st._drag_off or st.off or 0, open and -reveal or 0
+    st._drag_off = nil
+    st.open = open
+    if st._anim then st._anim() end
+    st._anim = ox.animate(150, function(t) st.off = from + (to - from) * t; if o.redraw then o.redraw() end end,
+      { done = function() st._anim = nil end })
+  end
+  ui:area(x + off, y, w - (off < 0 and math.max(0, -off) or 0), h, {
+    drag = function(mx)
+      local d = st._d
+      if not d then d = { x = mx, off = st.off or 0, moved = false }; st._d = d end
+      if math.abs(mx - d.x) > 4 then d.moved = true end
+      if d.moved then st._drag_off = math.max(-reveal - 24, math.min(0, d.off + (mx - d.x))) end
+    end,
+    release = function()
+      local d = st._d
+      st._d = nil
+      if not d then return end
+      if d.moved then settle((st._drag_off or 0) < -reveal / 2)
+      elseif st.open then settle(false)
+      elseif o.on_click then o.on_click() end
+    end,
+  })
+end
+
 -- ── press and hold ──────────────────────────────────────────────────────────
 -- ox.pressable(ui, x, y, w, h, st, {on_click = fn(x, y), on_hold = fn(x, y), hold_ms = 500, slop = 8,
 --              cursor = "pointer"}) -> pressed, held

@@ -110,7 +110,7 @@ error in a small panel (also shown when the config fails at startup).
 | `mask: Region {}`                 | `passthrough = true`; partial masks: `input = "areas"` |
 | `Process` / `StdioCollector`      | `ox.run`, `ox.spawn{line=}`, `ox.exec`, `ox.sh`       |
 | `SplitParser`                     | `ox.spawn(cmd, {line = fn})`                          |
-| QtQuick Controls (`TextArea`, `ComboBox`, `CheckBox`, `SpinBox`, `TabBar`, `TableView`, `Dialog`, …) | `ox.textarea`, `ox.dropdown`, `ox.checkbox`, `ox.spinbox`, `ox.tabbar`, `ox.table`, `ox.dialog`, `ox.imageview`, … — [docs/widgets.md](docs/widgets.md) |
+| QtQuick Controls (`TextArea`, `ComboBox`, `CheckBox`, `SpinBox`, `TabBar`, `TableView`, `Dialog`, …) | `ox.textarea`, `ox.dropdown`, `ox.checkbox`, `ox.spinbox`, `ox.tabbar`, `ox.table`, `ox.dialog`, `ox.imageview`, `ox.dial`, `ox.tumbler`, `ox.menubar`, `ox.drawer`, … — [docs/widgets.md](docs/widgets.md) |
 | `Timer`, `SystemClock`            | `ox.timer`, `ox.every`, `ox.time`                     |
 | `IpcHandler` + `qs ipc call`      | `ox.ipc(target, {fn...})` + `oxshell msg`             |
 | `FileView` / `JsonAdapter`        | `ox.read/write/watch`, `ox.store/save`, `ox.json`     |

@@ -187,6 +187,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Animated images (GIF / WebP / APNG) + frame-callback stall wake-up fix
 - [x] `ox.cliphist` clipboard history, `ox.notifcenter` notification centre
 - [x] Keyboard layouts in `ox.niri` / `ox.hyprland`
+- [x] `ox.pie`, `ox.ring`, `ox.toast` / `ox.toasts`, `ox.ago`, `ox.tr`
 
 ## Next session — start here
 The backlog is empty except the deferred item above. Everything below needs a real machine or the owner:

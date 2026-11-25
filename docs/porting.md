@@ -58,6 +58,10 @@ if it isn't drawn this frame, it doesn't exist.
 | `ColorDialog` | `ox.colorpicker(ui, x, y, w, h, st, { alpha, on_change })` (inline) |
 | `StackView` (push / pop) | `ox.stackview{ initial }` + `S:push(name, data)` / `S:pop()` / `S:draw(ui, …, pages)` |
 | `SwipeView` + `PageIndicator` | `ox.swipeview(ui, x, y, w, h, st, pages)` |
+| QtCharts `PieSeries` | `ox.pie(ui, x, y, w, h, data, { donut })` |
+| `CircularGauge`, circular `ProgressBar` | `ox.ring(ui, cx, cy, r, value, { label = true })` |
+| Snackbar / transient messages | `ox.toast(text, { action })` + `ox.toasts(ui, x, y, w)` |
+| `qsTr("…")` | `ox.tr("…", ...)` with `i18n/<lang>.lua` tables |
 | `GridView` | `ox.gridview(ui, x, y, w, h, items, st, { cell_w, cell_h })` + `ox.gridview_key` |
 | `TreeView` | `ox.tree(ui, x, y, w, h, roots, st, { on_activate })` + `ox.tree_key` |
 | `TableView` | `ox.table` (+ `ox.table_sorted`) |

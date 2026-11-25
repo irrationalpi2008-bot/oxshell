@@ -1180,3 +1180,5 @@ Main loop fix found while testing it: the 1 s fallback for a frame callback that
 
 Keyboard layouts in the compositor modules: `ox.niri` follows KeyboardLayoutsChanged / KeyboardLayoutSwitched (`layouts`, `layout_idx`, `layout()`, `switch_layout`), `ox.hyprland` the `activelayout` event (`layout`, `layout_keyboard`, `switch_layout` via switchxkblayout). Live: niri reports "English (US)"; the fake Hyprland (now also emitting activelayout) gives "German (Neo 2)" and receives `switchxkblayout all next`.
 
+Small widgets: `ox.pie` (pie / donut with gaps, legend, hover pull-out + tooltip, safe on zero / negative / NaN data), `ox.ring` (gauge / progress ring, indeterminate spin), `ox.toast` + `ox.toasts` (snackbar queue, fade, action, self-expiring), `ox.ago`, `ox.tr` (qsTr-style tables per language, loaded in an empty sandbox env). Unit-tested; pie / donut / ring / toasts checked live. Tests: 108.
+

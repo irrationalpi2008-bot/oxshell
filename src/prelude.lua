@@ -3212,6 +3212,230 @@ function ox.parse_markup(s, o)
   return lines
 end
 
+-- ── pie / donut, ring gauge ─────────────────────────────────────────────────
+-- ox.pie(ui, x, y, w, h, data, {donut = 0 (inner radius ratio, e.g. 0.6), gap = 1.5 (deg), start = -90,
+--        legend = true, hover = true, format = fn(v, share), center = "text" | fn(hovered_slice) -> text})
+--   -> hovered index | nil       (QtCharts PieSeries)
+-- data: numbers or {value, label, color}. Slices go clockwise from `start`; the hovered one moves out a
+-- little and a tooltip shows "label: value (share %)".
+function ox.pie(ui, x, y, w, h, data, o)
+  o = o or {}
+  local items, total = {}, 0
+  for i, d in ipairs(data or {}) do
+    local v = type(d) == "table" and (d.value or d[1]) or d
+    v = fin(v) and math.max(0, v) or 0
+    items[i] = { v = v, label = type(d) == "table" and (d.label or d[2]) or nil,
+                 color = type(d) == "table" and d.color or chart_palette[(i - 1) % #chart_palette + 1] }
+    total = total + v
+  end
+  local fg = o.color or ox.theme.fg
+  local legend = o.legend ~= false and #items > 0
+  local lw = 0
+  if legend then
+    for _, it in ipairs(items) do if it.label then lw = math.max(lw, ui:measure(tostring(it.label), { size = 11 })) end end
+    lw = lw > 0 and lw + 26 or 0
+  end
+  local pw = w - lw
+  local r = math.max(0, math.min(pw, h) / 2 - 6)
+  local cx, cy = x + pw / 2, y + h / 2
+  if total <= 0 or r <= 0 then
+    if r > 0 then ui:arc(cx, cy, r * (1 - (o.donut or 0) / 2), 0, 360, ox.alpha(fg, 0.12), math.max(1, r * ((o.donut or 0) > 0 and (1 - o.donut) or 1))) end
+    return nil
+  end
+  local inner = math.max(0, math.min(0.95, o.donut or 0))
+  local gap = #items > 1 and (o.gap or 1.5) or 0
+  local start = o.start or -90
+  -- hit test: angle and distance of the pointer
+  local hit
+  local mx, my = ui:pointer()
+  if o.hover ~= false and mx then
+    local dx, dy = mx - cx, my - cy
+    local dist = math.sqrt(dx * dx + dy * dy)
+    if dist <= r + 4 and dist >= r * inner then
+      local ang = (math.deg(math.atan(dy, dx)) - start) % 360
+      local acc = 0
+      for i, it in ipairs(items) do
+        local sweep = it.v / total * 360
+        if ang >= acc and ang < acc + sweep then hit = i; break end
+        acc = acc + sweep
+      end
+    end
+  end
+  local acc = start
+  for i, it in ipairs(items) do
+    local sweep = it.v / total * 360
+    if sweep > 0 then
+      local a0, a1 = acc + gap / 2, acc + sweep - gap / 2
+      if a1 <= a0 then a0, a1 = acc, acc + sweep end
+      local ox_, oy_ = 0, 0
+      if hit == i then
+        local mid = math.rad((a0 + a1) / 2)
+        ox_, oy_ = math.cos(mid) * 4, math.sin(mid) * 4
+      end
+      if inner > 0 then
+        local rm, wd = r * (1 + inner) / 2, r * (1 - inner)
+        ui:arc(cx + ox_, cy + oy_, rm, a0, a1, it.color, wd, { cap = "butt" })
+      else
+        ui:arc(cx + ox_, cy + oy_, r, a0, a1, it.color)
+      end
+    end
+    acc = acc + sweep
+  end
+  local fmt = o.format or function(v, share) return string.format("%s (%.0f%%)", fmt_num(v), share * 100) end
+  if inner > 0 and o.center then
+    local t = type(o.center) == "function" and o.center(hit and items[hit] or nil) or tostring(o.center)
+    if t and t ~= "" then
+      local tw, th = ui:measure(t, { bold = true })
+      ui:text(cx - tw / 2, cy - th / 2, t, { bold = true, color = fg })
+    end
+  end
+  if legend and lw > 0 then
+    local ly = cy - #items * 16 / 2
+    for i, it in ipairs(items) do
+      if it.label then
+        ui:rrect(x + pw + 6, ly + 3, 10, 10, 2, it.color)
+        ui:text(x + pw + 20, ly, tostring(it.label), { size = 11, color = hit == i and fg or ox.alpha(fg, 0.7) })
+        ly = ly + 16
+      end
+    end
+  end
+  if hit then
+    local it = items[hit]
+    local t = (it.label and (tostring(it.label) .. ": ") or "") .. fmt(it.v, it.v / total)
+    local tw = ui:measure(t, { size = 11 })
+    local bx = math.max(x, math.min(x + w - tw - 16, mx + 12))
+    local by = math.max(y, math.min(y + h - 22, my - 28))
+    ui:rrect(bx, by, tw + 16, 22, 4, ox.alpha(ox.theme.bg, 0.92))
+    ui:rrect(bx, by, tw + 16, 22, 4, ox.alpha(fg, 0.2), 1)
+    ui:text(bx + 8, by + 4, t, { size = 11, color = fg })
+  end
+  return hit
+end
+
+-- ox.ring(ui, cx, cy, r, value 0..1 | nil, {width = r / 5, color = accent, track, start = -225, sweep = 270,
+--         label = "text" | true (percentage), size})   (QtQuick.Extras CircularGauge / a progress ring)
+-- nil value: an indeterminate spinning arc (schedules its own redraws).
+function ox.ring(ui, cx, cy, r, value, o)
+  o = o or {}
+  local wd = o.width or math.max(2, r / 5)
+  local start, sweep = o.start or -225, o.sweep or 270
+  local rr = r - wd / 2
+  if rr <= 0 then return end
+  ui:arc(cx, cy, rr, start, start + sweep, o.track or ox.theme.track, wd)
+  if value == nil then
+    local t = (ox.now() * 360) % 360
+    ui:arc(cx, cy, rr, start + t, start + t + 70, o.color or ox.theme.accent, wd)
+    ox.timer(33, function() if o.redraw then o.redraw() end end)   -- the next spin step
+    return
+  end
+  local v = math.max(0, math.min(1, fin(value) and value or 0))
+  if v > 0 then ui:arc(cx, cy, rr, start, start + sweep * v, o.color or ox.theme.accent, wd) end
+  local label = o.label == true and string.format("%.0f%%", v * 100) or o.label
+  if label then
+    local tw, th = ui:measure(tostring(label), { size = o.size, bold = true })
+    ui:text(cx - tw / 2, cy - th / 2, tostring(label), { size = o.size, bold = true, color = o.text_color or ox.theme.fg })
+  end
+end
+
+-- ── toasts ──────────────────────────────────────────────────────────────────
+-- ox.toast(text, {timeout = 3000, action = {label, fn}, color, icon}) -> id    (Material Snackbar)
+-- ox.toasts(ui, x, y, w, {gap = 6, align = "bottom" | "top", redraw}) draws the live toasts in any panel,
+-- newest nearest the anchor, fading out at the end. ox.toast_dismiss(id). Each toast schedules the redraw
+-- for its fade and removal itself.
+local toast_list, toast_seq = {}, 0
+ox._toasts = toast_list
+function ox.toast(text, o)
+  o = o or {}
+  toast_seq = toast_seq + 1
+  local t = { id = toast_seq, text = tostring(text or ""), t0 = ox.now(), ms = o.timeout or 3000, action = o.action,
+              color = o.color, icon = o.icon }
+  table.insert(toast_list, 1, t)
+  while #toast_list > 5 do table.remove(toast_list) end
+  local function tick()
+    if not t.gone and (ox.now() - t.t0) * 1000 < t.ms then
+      ox.timer(math.max(16, math.min(250, t.ms - (ox.now() - t.t0) * 1000 - 200)), tick)
+    else
+      for i, x in ipairs(toast_list) do if x == t then table.remove(toast_list, i) end end
+    end
+  end
+  ox.timer(16, tick)
+  return t.id
+end
+function ox.toast_dismiss(id)
+  for i, t in ipairs(toast_list) do if t.id == id then t.gone = true; table.remove(toast_list, i); return true end end
+  return false
+end
+function ox.toasts(ui, x, y, w, o)
+  o = o or {}
+  local gap, top = o.gap or 6, o.align == "top"
+  local cy = y
+  local now = ox.now()
+  for _, t in ipairs(toast_list) do
+    local left = t.ms - (now - t.t0) * 1000
+    local a = math.max(0, math.min(1, left / 200, (now - t.t0) * 1000 / 150))
+    local aw = t.action and (ui:measure(t.action[1] or t.action.label or "") + 20) or 0
+    local _, th = ui:measure(t.text, { wrap = w - 24 - aw })
+    local h = math.max(36, th + 16)
+    local by = top and cy or cy - h
+    ui:rrect(x, by, w, h, 8, ox.alpha(t.color or "#323232", 0.95 * a))
+    ui:text(x + 12, by + (h - th) / 2, t.text, { wrap = w - 24 - aw, color = ox.alpha("#ffffff", a) })
+    if t.action then
+      local label = t.action[1] or t.action.label or ""
+      local fn = t.action[2] or t.action.fn
+      ui:text(x + w - aw + 4, by + (h - 14) / 2, label, { bold = true, color = ox.alpha(ox.theme.accent, a) })
+      ui:area(x + w - aw, by, aw, h, { click = function() if fn then fn() end; ox.toast_dismiss(t.id) end })
+    end
+    cy = top and (cy + h + gap) or (cy - h - gap)
+  end
+  if #toast_list > 0 and o.redraw then ox.timer(50, o.redraw) end
+end
+
+-- ── time and translation helpers ────────────────────────────────────────────
+-- ox.ago(t, now = os.time()) -> "just now" | "5 min ago" | "3 h ago" | "yesterday" | "4 days ago" | "Mar 3"
+function ox.ago(t, now)
+  now = now or os.time()
+  local d = now - (t or now)
+  if d < 45 then return "just now" end
+  if d < 3600 then return math.max(1, math.floor(d / 60 + 0.5)) .. " min ago" end
+  local today = os.date("*t", now)
+  local midnight = os.time({ year = today.year, month = today.month, day = today.day, hour = 0 })
+  if t >= midnight then return math.floor(d / 3600 + 0.5) .. " h ago" end
+  if t >= midnight - 86400 then return "yesterday" end
+  if d < 7 * 86400 then return math.ceil((midnight - t) / 86400) .. " days ago" end
+  return os.date("%b %d", t)
+end
+
+-- ox.tr("Battery %d%%", 40) -> translated + formatted (QML qsTr). Translations live in
+-- <config dir>/i18n/<lang>.lua returning {["Battery %d%%"] = "Akku %d %%", ...}; the language comes from
+-- $LC_ALL / $LC_MESSAGES / $LANG ("de_DE.UTF-8" tries de_DE then de), or ox.set_language("fr").
+-- Missing strings fall back to the source text.
+local tr_lang, tr_table
+function ox.set_language(lang) tr_lang, tr_table = lang, nil end
+function ox.tr(s, ...)
+  if tr_table == nil then
+    tr_table = false
+    local env = tr_lang or ox.env("LC_ALL") or ox.env("LC_MESSAGES") or ox.env("LANG") or ""
+    local full = env:match("^([%a_]+)") or ""
+    for _, l in ipairs({ full, full:match("^(%a+)_") }) do
+      if l and l ~= "" and l ~= "C" and l ~= "POSIX" then
+        local src = ox.read((ox.config_dir or ".") .. "/i18n/" .. l .. ".lua")
+        if src then
+          local f = load(src, "=i18n/" .. l, "t", {})
+          local ok, t = pcall(f or function() end)
+          if ok and type(t) == "table" then tr_table = t; break end
+        end
+      end
+    end
+  end
+  local out = tr_table and tr_table[s] or s
+  if select("#", ...) > 0 then
+    local ok, r = pcall(string.format, out, ...)
+    if ok then return r end
+    return string.format(s, ...)
+  end
+  return out
+end
+
 -- ── wrapped rich text ───────────────────────────────────────────────────────
 -- ox.richtext(ui, x, y, w, spans, {color, size, font, line_gap = 2, align = "left" | "center" | "right",
 --             link_color, code_bg, mono = "monospace", on_link = fn(url)}) -> height, width_used

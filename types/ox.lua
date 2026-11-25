@@ -585,6 +585,25 @@ function ox.swipeview_key(st, name, n) end
 function ox.drag(data, cb) end
 ---@return string[]
 function ox.uri_list_paths(text) end
+---@param data (number|{value: number, label?: string, color?: ox.Color})[]
+---@param o? {donut?: number, gap?: number, start?: number, legend?: boolean, hover?: boolean, format?: fun(v: number, share: number): string, center?: string|fun(slice: table|nil): string, color?: ox.Color}
+---@return integer|nil hovered
+function ox.pie(ui, x, y, w, h, data, o) end
+---@param value number|nil 0..1, nil = indeterminate
+---@param o? {width?: number, color?: ox.Color, track?: ox.Color, start?: number, sweep?: number, label?: string|boolean, size?: number, text_color?: ox.Color, redraw?: fun()}
+function ox.ring(ui, cx, cy, r, value, o) end
+---@param o? {timeout?: integer, action?: {[1]: string, [2]: fun()}, color?: ox.Color}
+---@return integer id
+function ox.toast(text, o) end
+---@param o? {gap?: number, align?: "bottom"|"top", redraw?: fun()}
+function ox.toasts(ui, x, y, w, o) end
+---@return boolean
+function ox.toast_dismiss(id) end
+---@return string
+function ox.ago(t, now) end
+---@return string
+function ox.tr(s, ...) end
+function ox.set_language(lang) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

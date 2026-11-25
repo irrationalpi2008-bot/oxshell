@@ -5359,6 +5359,85 @@ Sub
     }
 
     #[test]
+    fn pie_ring_toast_ago_tr() {
+        let l = lua();
+        l.load(
+            r##"
+            local arcs, texts, areas, ptr = {}, {}, {}, {}
+            local ui = { w = 300, h = 300 }
+            function ui:arc(cx, cy, r, a0, a1, c, w, o) arcs[#arcs + 1] = { cx = cx, cy = cy, r = r, a0 = a0, a1 = a1, c = c, w = w } end
+            function ui:rrect() end  function ui:rect() end
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            function ui:measure(s) return #(s or "") * 6, 12 end
+            function ui:pointer() return ptr.x, ptr.y end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local function reset() arcs, texts, areas = {}, {}, {} end
+            -- pie: three slices, clockwise from 12 o'clock, gaps between them
+            local hit = ox.pie(ui, 0, 0, 200, 200, { { value = 50, label = "a" }, { value = 25, label = "b" }, 25 }, { legend = false })
+            assert(#arcs == 3 and hit == nil)
+            assert(math.abs(arcs[1].a0 - (-90 + 0.75)) < 1e-9 and math.abs(arcs[1].a1 - (90 - 0.75)) < 1e-9, arcs[1].a0 .. " " .. arcs[1].a1)
+            assert(arcs[1].w == nil, "a pie (not donut) fills wedges")
+            -- hover the right half (3 o'clock): slice 1, pulled out, tooltip with share
+            reset(); ptr.x, ptr.y = 180, 100
+            hit = ox.pie(ui, 0, 0, 200, 200, { { value = 50, label = "a" }, { value = 25, label = "b" }, 25 }, { legend = false })
+            assert(hit == 1 and arcs[1].cx > 100, "slice pulled toward the pointer")
+            local found = false; for _, t in ipairs(texts) do if t == "a: 50 (50%)" then found = true end end; assert(found, table.concat(texts, "|"))
+            -- donut: stroked arcs; the hole is not a hit; centre text
+            reset(); ptr.x, ptr.y = 100, 100
+            hit = ox.pie(ui, 0, 0, 200, 200, { 1, 1 }, { donut = 0.6, legend = false, center = "42" })
+            assert(hit == nil and arcs[1].w and arcs[1].w > 0 and texts[1] == "42")
+            -- all zero / empty / negative / NaN: a placeholder ring, no error
+            reset(); ptr.x = nil
+            assert(ox.pie(ui, 0, 0, 200, 200, { 0, -3, 0 / 0 }, {}) == nil and #arcs == 1)
+            ox.pie(ui, 0, 0, 0, 0, {}, {}); ox.pie(ui, 0, 0, 10, 10, nil, { donut = 2 })
+            -- legend
+            reset(); ox.pie(ui, 0, 0, 300, 200, { { value = 1, label = "cpu" } }, {}); assert(texts[1] == "cpu")
+
+            -- ring: track + value arc + label
+            reset(); ox.ring(ui, 50, 50, 20, 0.5, { label = true })
+            assert(#arcs == 2 and arcs[2].a1 - arcs[2].a0 == 135 and texts[1] == "50%")
+            reset(); ox.ring(ui, 50, 50, 20, 0, {}); assert(#arcs == 1, "empty: track only")
+            reset(); ox.ring(ui, 50, 50, 20, nil, {}); assert(#arcs == 2 and next(ox._t) ~= nil, "indeterminate spins")
+            reset(); ox.ring(ui, 50, 50, 1, 0.5, { width = 10 }); assert(#arcs == 0)
+
+            -- toasts
+            local now = 100
+            function ox.now() return now end
+            local id = ox.toast("Saved", { timeout = 1000 })
+            local acted = false
+            ox.toast("Deleted", { action = { "Undo", function() acted = true end } })
+            assert(#ox._toasts == 2 and ox._toasts[1].text == "Deleted")
+            reset(); ox.toasts(ui, 0, 300, 200, {})
+            assert(texts[1] == "Deleted" and texts[2] == "Undo" and texts[3] == "Saved")
+            areas[1].t = areas[1]; areas[1].click(); assert(acted and #ox._toasts == 1, "action runs and dismisses")
+            now = now + 2; flush(); flush()
+            assert(#ox._toasts == 0, "expired")
+            assert(not ox.toast_dismiss(12345))
+
+            -- ago
+            local base = os.time({ year = 2026, month = 3, day = 10, hour = 15 })
+            assert(ox.ago(base - 10, base) == "just now" and ox.ago(base - 300, base) == "5 min ago")
+            assert(ox.ago(base - 3 * 3600, base) == "3 h ago" and ox.ago(base - 20 * 3600, base) == "yesterday")
+            assert(ox.ago(base - 4 * 86400, base) == "4 days ago" and ox.ago(base - 40 * 86400, base) == os.date("%b %d", base - 40 * 86400))
+
+            -- tr
+            local files = { ["/cfg/i18n/de.lua"] = 'return { ["Battery %d%%"] = "Akku %d %%", Hello = "Hallo" }' }
+            ox.config_dir = "/cfg"
+            function ox.read(p) return files[p] end
+            function ox.env(k) return k == "LANG" and "de_DE.UTF-8" or nil end
+            assert(ox.tr("Hello") == "Hallo" and ox.tr("Battery %d%%", 40) == "Akku 40 %" and ox.tr("Other") == "Other")
+            ox.set_language("fr"); assert(ox.tr("Hello") == "Hello", "no fr file: source text")
+            files["/cfg/i18n/fr.lua"] = 'return { Hello = "Bonjour %s" }'
+            ox.set_language("fr"); assert(ox.tr("Hello") == "Bonjour %s")
+            files["/cfg/i18n/xx.lua"] = 'os.exit(1)'
+            ox.set_language("xx"); assert(ox.tr("Hello") == "Hello", "translation files run sandboxed")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

@@ -791,3 +791,9 @@ concurrent instances don't clobber each other. Note: around 12:55 the nested
 niri became very slow (bare wayland-info 6.3 s, grim 9 s) — its host window
 was probably occluded (GL swaps block); tests still pass, just slowly, and
 startup timings from then on are not meaningful.
+
+## API / types consistency check
+
+`contrib/check-api.sh` lists every `ox.*` function at runtime (in the
+sandbox) and fails if `types/ox.lua` lacks one. Found `ox.redraw` missing;
+now annotated; check passes.

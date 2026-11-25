@@ -269,6 +269,8 @@ ox.config_dir = nil
 ---@type integer
 ox.pid = nil
 function ox.quit() end
+--- Request a redraw of all non-lazy, non-reactive panels (any Lua callback does that anyway).
+function ox.redraw() end
 function ox.reload() end
 ---@return {frames: integer, bytes_damaged: integer, draws: integer, rss_kb: integer|nil}
 function ox.stats() end

@@ -57,6 +57,9 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [ ] 20-minute soak run of termshell under stress: RSS / anon trend
 - [x] Warn once when a config calls blocking `os.execute` / `io.popen` (they freeze the shell)
 - [x] docs/SUMMARY.md: short what's-new for the owner (the changelog is long)
+- [x] `contrib/check-api.sh`: runtime `ox.*` vs `types/ox.lua` (found and fixed `ox.redraw`)
+- [ ] `ox.download(url, path, fn)` for binary downloads (ox.fetch is text-only)
+- [ ] regress.sh: add the windows example's bar + an open popup
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

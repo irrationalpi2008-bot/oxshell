@@ -17,7 +17,13 @@ oxshell (hello bar)      ~14 MB   ~9 MB    ~1.8 MB      2 threads
 termshell in a nested niri window (945×1026), contrib/bench.sh, 60 s idle:
                          RSS      PSS      anonymous   CPU     bar commits   damaged bytes
 before damage tracking   20.8 MB  13.5 MB  2.9 MB      0.48%   ~4.3/s        ~420 KB/s
-now                      20.7 MB  13.4 MB  3.0 MB      0.38%   ~1.2/s        ~8 KB/s
+damage tracking          20.7 MB  13.4 MB  3.0 MB      0.38%   ~1.2/s        ~8 KB/s
++ events, exact glyphs   22.3 MB  15.0 MB  3.6 MB      0.20%   ~1.0/s        ~2.5 KB/s
+(the last row also runs the audio + network event watchers; no periodic
+process spawns any more)
+
+other examples (nested, after startup): hello 14.6 MB, widgets 15.3 MB,
+taskbar 14.1 MB, greeter 17.8 MB, lockscreen 14.8 MB after an unlock
 ```
 
 Most of what remains is shared memory the compositor is displaying (the

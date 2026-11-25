@@ -283,6 +283,9 @@ ox.ease = { linear = function(t) end, out_cubic = function(t) end, in_out_cubic 
 function ox.screenshot(output, o, cb) end
 ---@param key string
 function ox.forget_image(key) end
+---@param output string|nil @param o? {fps?: number, scale?: number, blur?: integer, key?: string}
+---@return {key: string, frames: integer, error?: string, stop: fun()}
+function ox.mirror(output, o) end
 ox.clipboard = {}
 ---@param cb fun(text: string|nil, mime_or_err: string) @param o? {primary?: boolean, mime?: string}
 function ox.clipboard.get(cb, o) end

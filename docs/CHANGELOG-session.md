@@ -560,3 +560,9 @@ nested: single click → 1, double click → 1 then 2, hwheel left/right, wheel.
 
 Panels/windows/popups take `key_up = fn(name, mods)` for key releases.
 Tested nested with wtype: a, shift+b → down/up pairs with modifiers.
+
+## ox.mirror
+
+Throttled live output view on top of `ox.screenshot` (never two captures in
+flight). Tested nested: fps 4 → ~20 captures in 7.5 s (capture-bound), live
+content (dragged slider) visible, RSS steady ~14 MB, freed by `stop()`.

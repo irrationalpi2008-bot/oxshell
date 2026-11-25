@@ -64,7 +64,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `Greetd` | `ox.greetd`, `require("ox.greeter")` |
 | `PolkitAgent` | `ox.services.polkit()` + `examples/polkit` |
 | `IdleMonitor` / `IdleInhibitor` | `ox.idle(ms, { idle, resume })`, `panel:inhibit_idle(true)` |
-| `ScreencopyView` (stills) | `ox.screenshot(output, { scale, blur })` → `ui:image(key)` |
+| `ScreencopyView` | `ox.screenshot(output, { scale, blur })` → `ui:image(key)`; live: `ox.mirror(output, { fps })` |
 | `DesktopEntries` | `require("ox.apps").list()` / `.launch` |
 | `Quickshell.execDetached` | `ox.exec(argv)` |
 | `Qt.openUrlExternally` | `ox.exec({ "xdg-open", url })` |
@@ -139,5 +139,5 @@ ox.every(30000, function() end)  -- minute clock
 ## What's still missing
 
 GPU-only effects (shaders, arbitrary transforms; background blur needs a
-compositor with ext-background-effect), live screencopy views (only stills), and native PipeWire bindings (`ox.audio` uses
+compositor with ext-background-effect), per-window thumbnails, and native PipeWire bindings (`ox.audio` uses
 `pactl`). See the README's "Not (yet) included".

@@ -305,6 +305,11 @@ ox.screenshot(output_name | nil, { scale = 0.25, blur = 0, key = "screen:<name>"
 ox.forget_image(key)                       -- free it again
 ```
 
+```lua
+local m = ox.mirror(output | nil, { fps = 2, scale = 0.2, blur = 0 })   -- live view
+ui:image(x, y, w, h, m.key, { cover = true })      ...      m.stop()
+```
+
 Captures an output with wlr-screencopy, downscales it (box filter), applies
 the output's transform and an optional blur (3 × box ≈ gaussian, radius in
 pixels after scaling), and keeps it in memory under `key`. Typical use: a

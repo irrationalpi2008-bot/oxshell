@@ -118,7 +118,7 @@ Editing any `.lua` file in the config directory hot-reloads the shell.
 | `ToplevelManager`                 | `ox.toplevels()`, `ox.toplevel(id, action)`           |
 | `IdleMonitor` / `IdleInhibitor`   | `ox.idle(ms, {idle, resume})`, `panel:inhibit_idle()` |
 | clipboard (`Quickshell.Io` + wl-clipboard) | `ox.clipboard.get/set/watch` (wlr-data-control) |
-| `ScreencopyView` (stills)         | `ox.screenshot(output, {scale, blur})` → `ui:image(key)` |
+| `ScreencopyView`                  | `ox.screenshot(output, {scale, blur})`, live: `ox.mirror(output, {fps})` |
 | `Pipewire`                        | `require("ox.audio")` (via pactl)                     |
 | `IconImage`, `Image`              | `ui:image` (icon themes, PNG/JPEG/WebP/SVG, cover)    |
 | `DesktopEntries`                  | `require("ox.apps")` (`list`, `launch`)               |
@@ -166,7 +166,7 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 
 ## Not (yet) included
 
-Native PipeWire bindings (`ox.audio` drives `pactl`), live screencopy views, arbitrary transforms, blur on compositors without
+Native PipeWire bindings (`ox.audio` drives `pactl`), window (toplevel) thumbnails, arbitrary transforms, blur on compositors without
 ext-background-effect (niri has it: `blur = true`),
 GPU rendering, Wi-Fi enterprise / VPN setup (use nmcli or nm-connection-editor).
 

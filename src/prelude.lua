@@ -857,3 +857,30 @@ function ox.shadow(ui, x, y, w, h, r, o)
     end
   end
 end
+
+-- ── live output view ────────────────────────────────────────────────────────
+-- local m = ox.mirror(output|nil, {fps = 2, scale = 0.2, blur = 0, key = "mirror:<out>"})
+-- ui:image(x, y, w, h, m.key, {cover = true})  ...  m.stop()
+-- Re-captures the output fps times a second (never two captures at once);
+-- each capture triggers a redraw. A 1080p capture is an 8 MB shm copy for a
+-- moment: keep fps low.
+function ox.mirror(output, o)
+  o = o or {}
+  local m = { key = o.key or ("mirror:" .. (output or "")), frames = 0 }
+  local busy, id = false, nil
+  local function grab()
+    if busy then return end
+    busy = true
+    ox.screenshot(output, { scale = o.scale or 0.2, blur = o.blur or 0, key = m.key }, function(k, err)
+      busy = false
+      if k then m.frames = m.frames + 1 else m.error = err end
+    end)
+  end
+  grab()
+  id = ox.every(math.max(50, math.floor(1000 / (o.fps or 2))), grab)
+  function m.stop()
+    if id then ox.cancel(id); id = nil end
+    ox.forget_image(m.key)
+  end
+  return m
+end

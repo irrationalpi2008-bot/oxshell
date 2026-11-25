@@ -138,6 +138,8 @@ pub struct Host {
     pub images: Rc<RefCell<crate::image::Images>>,
     callbacks: HashMap<u64, (RegistryKey, bool)>,
     sockets: HashMap<u64, std::os::unix::net::UnixStream>,
+    /// ox.serve listeners: socket path, stop flag, accept-callback id
+    servers: HashMap<u64, (PathBuf, std::sync::Arc<std::sync::atomic::AtomicBool>, u64)>,
     /// mirror of App's render counters, for ox.stats()
     pub stats: crate::app::Stats,
     /// latest foreign-toplevel list (JSON array), and whether Lua asked for it
@@ -175,6 +177,7 @@ impl Host {
             images,
             callbacks: HashMap::new(),
             sockets: HashMap::new(),
+            servers: HashMap::new(),
             stats: Default::default(),
             outputs_info: serde_json::Value::Array(vec![]),
             toplevels: serde_json::Value::Array(vec![]),
@@ -1025,12 +1028,99 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         "kill",
         lua.create_function(|lua, id: u64| {
             let mut h = host(lua);
-            if let Some(s) = h.sockets.remove(&id) {
+            if let Some((path, stop, cb)) = h.servers.remove(&id) {
+                // stop an ox.serve listener: flag it, wake its accept() with a connection, remove the socket
+                stop.store(true, std::sync::atomic::Ordering::SeqCst);
+                let _ = std::os::unix::net::UnixStream::connect(&path);
+                let _ = std::fs::remove_file(&path);
+                h.callbacks.remove(&cb);
+            } else if let Some(s) = h.sockets.remove(&id) {
                 let _ = s.shutdown(std::net::Shutdown::Both);
             } else if let Some(p) = h.procs.get(&id) {
                 kill_group(p.pid);
             }
             Ok(())
+        })?,
+    )?;
+
+    // ox.serve(path, {connect = fn(conn), line = fn(conn, line), close = fn(conn)}) -> server id
+    // A Unix socket server (Quickshell SocketServer): every client is a connection id that works with
+    // ox.send(conn, data) and ox.kill(conn); ox.kill(server) stops listening and removes the socket file.
+    // A stale socket file is replaced; one a live server answers on is an error.
+    ox.set(
+        "serve",
+        lua.create_function(|lua, (path, t): (String, Option<Table>)| {
+            use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+            use std::sync::{Arc, Mutex};
+            // connection ids live far above Host::id() so they never collide
+            static NEXT_CONN: AtomicU64 = AtomicU64::new(1 << 48);
+            let path = expand(&path);
+            if path.exists() {
+                if std::os::unix::net::UnixStream::connect(&path).is_ok() {
+                    return Err(mlua::Error::external(format!("{} is in use", path.display())));
+                }
+                let _ = std::fs::remove_file(&path);
+            }
+            let listener = std::os::unix::net::UnixListener::bind(&path).map_err(mlua::Error::external)?;
+            let get = |k: &str| t.as_ref().map(|t| t.get::<Option<Function>>(k)).transpose().map(|v| v.flatten());
+            let (on_connect, on_line, on_close) = (get("connect")?, get("line")?, get("close")?);
+            let pending: Arc<Mutex<HashMap<u64, std::os::unix::net::UnixStream>>> = Arc::default();
+            let pending2 = pending.clone();
+            // runs on the Lua thread for each accepted client
+            let accept = lua.create_function(move |lua, conn: u64| {
+                let Some(stream) = pending2.lock().ok().and_then(|mut p| p.remove(&conn)) else { return Ok(()) };
+                let reader = stream.try_clone().map_err(mlua::Error::external)?;
+                let line = match &on_line {
+                    Some(f) => {
+                        let f = f.clone();
+                        Some(lua.create_registry_value(lua.create_function(move |_, l: mlua::LuaString| f.call::<()>((conn, l)))?)?)
+                    }
+                    None => None,
+                };
+                let close = match &on_close {
+                    Some(f) => {
+                        let f = f.clone();
+                        Some(lua.create_registry_value(lua.create_function(move |_, _: mlua::MultiValue| f.call::<()>(conn))?)?)
+                    }
+                    None => None,
+                };
+                let tx = {
+                    let mut h = host(lua);
+                    h.procs.insert(conn, Proc { pid: 0, on_line: line, on_exit: close, stdin: None });
+                    h.sockets.insert(conn, stream);
+                    h.tx.clone()
+                };
+                thread(move || {
+                    for_each_line(reader, |l| tx.send(Msg::Line(conn, l)).is_ok());
+                    let _ = tx.send(Msg::Exit(conn, 0, None));
+                });
+                if let Some(f) = &on_connect {
+                    f.call::<()>(conn)?;
+                }
+                Ok(())
+            })?;
+            let cb = register_callback(lua, Some(accept), true)?;
+            let stop = Arc::new(AtomicBool::new(false));
+            let mut h = host(lua);
+            let id = h.id();
+            h.servers.insert(id, (path, stop.clone(), cb));
+            let tx = h.tx.clone();
+            thread(move || {
+                for s in listener.incoming() {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let Ok(s) = s else { continue };
+                    let conn = NEXT_CONN.fetch_add(1, Ordering::Relaxed);
+                    if let Ok(mut p) = pending.lock() {
+                        p.insert(conn, s);
+                    }
+                    if tx.send(Msg::Callback(cb, serde_json::json!([conn]))).is_err() {
+                        break;
+                    }
+                }
+            });
+            Ok(id)
         })?,
     )?;
 

@@ -580,6 +580,10 @@ function ox.notify_close(id) end
 function ox.sound(name_or_path, o) end
 ---@return string|nil path
 function ox.sound_file(name, theme) end
+--- Unix socket server; returns its id (ox.kill(id) stops it). Each client is a connection id for ox.send / ox.kill.
+---@param o? {connect?: fun(conn: integer), line?: fun(conn: integer, line: string), close?: fun(conn: integer)}
+---@return integer
+function ox.serve(path, o) end
 ---@return {total: number, free: number, avail: number}|nil
 function ox.statvfs(path) end
 ---@return number[] ticks, number lo, number hi

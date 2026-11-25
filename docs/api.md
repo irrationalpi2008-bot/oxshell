@@ -519,6 +519,10 @@ ox.fetch(url, { method, headers = {}, body, timeout = 15 }, function(res, err) e
 ox.download(url, path, function(ok, err) end, { timeout = 60, headers = {} })   -- binary-safe, atomic
 
 local s = ox.socket(path, { line = fn(l), exit = fn() })   -- persistent unix socket
+local srv = ox.serve(path, { connect = fn(conn), line = fn(conn, l), close = fn(conn) })
+                                                -- unix socket server (Quickshell SocketServer): reply with
+                                                -- ox.send(conn, s), drop a client with ox.kill(conn),
+                                                -- stop with ox.kill(srv) (removes the socket file)
 -- { i3 = true } reads i3/sway IPC frames instead: line("<type>\t<payload>"); send frames with ox.send (see ox.sway)
 ox.send(s, data) -> ok
 ox.request(path, data, function(reply, err) end)          -- connect, send, read to EOF

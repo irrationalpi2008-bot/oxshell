@@ -1146,3 +1146,5 @@ Text options `align` (left / center / right / justify inside the wrap width, via
 8. Charts: ±infinity produced NaN geometry; non-finite values are now gaps everywhere in the chart code.
 Tests: 101 (new: review_round3_fixes, arc_leaves_options_alone, empty_tables_are_empty_arrays).
 
+`ox.serve(path, {connect, line, close})` (Quickshell SocketServer): a listener thread parks accepted streams and wakes a persistent Lua callback, which registers each client as a connection id in the existing socket / line machinery (so `ox.send` and `ox.kill` work on it); connection ids start at 2^48 so they never collide with other ids. A stale socket file is replaced, a live one is an error; `ox.kill(server)` stops listening and removes the file. Checked live with Python clients: two concurrent clients, unicode lines, a server-side `ox.kill(conn)`, close events, socket gone after stop.
+

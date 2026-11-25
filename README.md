@@ -134,6 +134,7 @@ error in a small panel (also shown when the config fails at startup).
 | power menu (systemctl / loginctl) | `require("ox.session")` (logind: suspend, reboot, lock requests…) |
 | brightness (brightnessctl)        | `require("ox.backlight")` (sysfs + logind)            |
 | system monitor (btop / `/proc` scripts) | `require("ox.sysinfo")` (CPU, memory, load, net rates, disks, temperatures + history) |
+| `SocketServer`                    | `ox.serve(path, {connect, line, close})`              |
 | `Hyprland`/`I3` IPC               | `ox.socket`, `ox.send`, `ox.request` (+ Lua module)   |
 | `Quickshell.Io` D-Bus bits        | `ox.dbus.call/get/get_all/watch` (session & system)   |
 | `NumberAnimation`, `Behavior`     | `ox.animate(ms, fn(t), {ease})`, `ox.mix`, `ox.lerp`  |

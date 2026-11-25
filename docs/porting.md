@@ -79,6 +79,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `Connections { target: …; function onX() }` | `ox.on("event", fn)` |
 | `Timer`, `SystemClock` | `ox.timer`, `ox.every`, `ox.time` |
 | `Process` + `StdioCollector` / `SplitParser` | `ox.run(argv, fn(out, code))`, `ox.spawn(argv, { line, exit, stdin })` |
+| `SocketServer` | `ox.serve(path, { connect, line = fn(conn, l), close })` + `ox.send(conn, s)` |
 | `Socket` | `ox.socket(path, { line })`, `ox.send` |
 | `FileView` + `JsonAdapter` | `ox.read/write/watch`, `ox.store(path, defaults)` + `ox.save` |
 | `IpcHandler` + `qs ipc call` | `ox.ipc(target, { fn… })` + `oxshell msg target fn args` |

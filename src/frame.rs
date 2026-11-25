@@ -288,6 +288,23 @@ impl UserData for Frame {
             }
             Ok(())
         });
+        // ui:polyline({x1, y1, x2, y2, ...}, color, width = 1): stroked open path
+        // (round caps), e.g. a checkmark
+        m.add_method_mut("polyline", |_, this, (pts, c, w): (Vec<f32>, Value, Option<f32>)| {
+            let s = this.scale;
+            if pts.len() < 4 {
+                return Ok(());
+            }
+            let mut pb = tiny_skia::PathBuilder::new();
+            pb.move_to(pts[0] * s, pts[1] * s);
+            for p in pts[2..].chunks_exact(2) {
+                pb.line_to(p[0] * s, p[1] * s);
+            }
+            if let Some(path) = pb.finish() {
+                this.ops.push(Op::Shape { path, c: color_of(c), stroke: w.unwrap_or(1.0).max(0.1) * s, grad: None });
+            }
+            Ok(())
+        });
         m.add_method("measure", |_, this, (s, opts): (String, Option<Table>)| {
             let mut key = this.key(&s, &opts);
             if let Some(maxw) = opts.as_ref().and_then(|o| o.get::<Option<f32>>("maxw").ok().flatten()) {
@@ -603,7 +620,7 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
                 let t = Transform::from_translate(-fx, -fy);
                 // shapes ignored Clip before damage tracking existed; keep that
                 if *stroke > 0.0 {
-                    let st = tiny_skia::Stroke { width: *stroke, ..Default::default() };
+                    let st = tiny_skia::Stroke { width: *stroke, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
                     pix.stroke_path(path, &p, &st, t, None);
                 } else {
                     pix.fill_path(path, &p, tiny_skia::FillRule::Winding, t, None);

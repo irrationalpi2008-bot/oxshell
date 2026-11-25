@@ -462,32 +462,47 @@ end
 local function clamp01(v) return math.max(0, math.min(1, v)) end
 
 -- ox.slider(ui, x, y, w, h, value, {min=0, max=1, step=(max-min)/20, track, accent,
---           knob, on_change = fn(v)})  drag with the left button, wheel steps
+--           knob, vertical = false (min at the bottom), on_change = fn(v)})  drag with the left button, wheel steps
 function ox.slider(ui, x, y, w, h, value, o)
   o = o or {}
   local lo, hi = o.min or 0, o.max or 1
   local step = o.step or (hi - lo) / 20
   local t = clamp01((value - lo) / (hi - lo))
-  local th_ = math.max(2, math.floor(h / 4))
-  local ty = y + math.floor((h - th_) / 2)
-  local kr = math.floor(h / 2) - 1
-  local tx, tw = x + kr, math.max(1, w - 2 * kr)
-  ui:rrect(tx, ty, tw, th_, th_ / 2, th(o, "track"))
-  if t > 0 then ui:rrect(tx, ty, tw * t, th_, th_ / 2, th(o, "accent")) end
-  ui:circle(tx + tw * t, y + h / 2, kr, th(o, "knob"))
+  local vert = o.vertical
+  -- thickness / knob radius across the short axis, track along the long one
+  local short = vert and w or h
+  local th_ = math.max(2, math.floor(short / 4))
+  local kr = math.floor(short / 2) - 1
+  local tx, ty, tw, tl
+  if vert then
+    tx, ty = x + math.floor((w - th_) / 2), y + kr
+    tl = math.max(1, h - 2 * kr)
+    ui:rrect(tx, ty, th_, tl, th_ / 2, th(o, "track"))
+    if t > 0 then ui:rrect(tx, ty + tl * (1 - t), th_, tl * t, th_ / 2, th(o, "accent")) end
+    ui:circle(x + w / 2, ty + tl * (1 - t), kr, th(o, "knob"))
+  else
+    tx, ty = x + kr, y + math.floor((h - th_) / 2)
+    tl = math.max(1, w - 2 * kr)
+    ui:rrect(tx, ty, tl, th_, th_ / 2, th(o, "track"))
+    if t > 0 then ui:rrect(tx, ty, tl * t, th_, th_ / 2, th(o, "accent")) end
+    ui:circle(tx + tl * t, y + h / 2, kr, th(o, "knob"))
+  end
   if o.on_change then
     local function set(v)
       v = math.max(lo, math.min(hi, v))
       if v ~= value then value = v; o.on_change(v) end
     end
     ui:area(x, y, w, h, {
-      drag = function(mx) set(lo + clamp01((mx - tx) / tw) * (hi - lo)) end,
+      drag = function(mx, my)
+        if vert then set(lo + (1 - clamp01((my - ty) / tl)) * (hi - lo))
+        else set(lo + clamp01((mx - tx) / tl) * (hi - lo)) end
+      end,
       wheel = function(d) set(value + (d == "up" and step or -step)) end,
     })
     if o.focus then
       local id = o.id or "slider"
       o.focus:item(id, nil, function(dir) set(value + dir * step) end)
-      o.focus:ring(ui, id, x, y, w, h, h / 2)
+      o.focus:ring(ui, id, x, y, w, h, short / 2)
     end
   end
 end
@@ -503,6 +518,114 @@ function ox.toggle(ui, x, y, w, h, on, o)
     local id = o.id or "toggle"
     o.focus:item(id, function() o.on_change(not on) end)
     o.focus:ring(ui, id, x, y, w, h, h / 2)
+  end
+end
+
+-- ox.checkbox(ui, x, y, w, h, checked, {label, size = 16, color, accent, on_change = fn(new),
+--             focus, id})   -- the whole w x h box is clickable (label included)
+-- ox.radio(ui, x, y, w, h, selected, {label, on_select = fn(), ...}) -- round, selects only
+local function check_like(ui, x, y, w, h, on, o, round, act)
+  local sz = math.min(o.size or 16, h)
+  local by = y + math.floor((h - sz) / 2)
+  local hov = ui:hover(x, y, w, h)
+  local accent = th(o, "accent")
+  if round then
+    ui:circle(x + sz / 2, by + sz / 2, sz / 2, hov and th(o, "hover") or th(o, "track"))
+    if on then ui:circle(x + sz / 2, by + sz / 2, sz / 4 + 1, accent)
+    else ui:circle(x + sz / 2, by + sz / 2, sz / 2 - 1.5, th(o, "bg")) end
+  else
+    local r = math.min(th(o, "radius"), sz / 4)
+    ui:rrect(x, by, sz, sz, r, on and accent or th(o, "track"))
+    if not on then ui:rrect(x + 1.5, by + 1.5, sz - 3, sz - 3, math.max(0, r - 1), hov and th(o, "hover") or th(o, "bg")) end
+    if on then
+      local p = sz / 16
+      ui:polyline({ x + 3.5 * p, by + 8.5 * p, x + 6.5 * p, by + 11.5 * p, x + 12.5 * p, by + 4.5 * p }, th(o, "bg"), 2)
+    end
+  end
+  if o.label then
+    local _, lh = ui:measure(o.label, { size = o.size_text })
+    ui:text(x + sz + 8, y + math.floor((h - lh) / 2), o.label,
+      { color = o.color or ox.theme.fg, size = o.size_text, maxw = w - sz - 8 })
+  end
+  if act then
+    ui:area(x, y, w, h, { click = function() act() end })
+    if o.focus then
+      local id = o.id or o.label or (round and "radio" or "checkbox")
+      o.focus:item(id, act)
+      o.focus:ring(ui, id, x - 2, by, round and sz + 2 or sz + 2, sz, round and sz / 2 or 3)
+    end
+  end
+end
+function ox.checkbox(ui, x, y, w, h, checked, o)
+  o = o or {}
+  check_like(ui, x, y, w, h, checked, o, false, o.on_change and function() o.on_change(not checked) end)
+end
+function ox.radio(ui, x, y, w, h, selected, o)
+  o = o or {}
+  check_like(ui, x, y, w, h, selected, o, true, o.on_select and function() if not selected then o.on_select() end end)
+end
+
+-- ox.dropdown(ui, x, y, w, h, st, {parent = panel, items = {"a", "b"} or {{label, value}, ...},
+--             on_change = fn(value, i), placeholder, focus, id, <ox.menu colours>})
+-- st = {value = ...} persists the selection (compared with == against item values,
+-- a plain string item is its own value). Opens an ox.menu under the button with
+-- a checkmark on the current item; Return/space toggle it, Up/Down change it
+-- while the dropdown is focused but closed.
+function ox.dropdown(ui, x, y, w, h, st, o)
+  local function norm(it)
+    if type(it) == "table" then return it.label or tostring(it.value), (it.value ~= nil) and it.value or it.label end
+    return tostring(it), it
+  end
+  local items = o.items
+  if type(items) == "function" then items = items() end
+  local cur_i
+  for i, it in ipairs(items) do
+    local _, v = norm(it)
+    if v == st.value then cur_i = i end
+  end
+  local function choose(i)
+    local _, v = norm(items[i])
+    if v ~= st.value then
+      st.value = v
+      if o.on_change then o.on_change(v, i) end
+    end
+  end
+  if not st._menu then
+    st._menu = ox.menu{
+      parent = o.parent, width = w, row_h = o.row_h, bg = o.bg, fg = o.fg, hover = o.hover, accent = o.accent,
+      anchor = "bottom left", gravity = "bottom right", offset = { 0, 2 },
+      on_close = function() st._open = false end,
+      items = function()
+        local out = {}
+        for i, it in ipairs(st._items) do
+          local lab, v = norm(it)
+          out[i] = { label = lab, checked = (v == st.value), on_click = function() st._choose(i) end }
+        end
+        return out
+      end,
+    }
+  end
+  st._items, st._choose = items, choose
+  local hov = ui:hover(x, y, w, h)
+  local open = st._menu.visible
+  local r = th(o, "radius")
+  ui:rrect(x, y, w, h, r, (open or hov) and th(o, "hover") or th(o, "track"))
+  local label = cur_i and (norm(items[cur_i])) or o.placeholder or ""
+  local color = cur_i and (o.color or ox.theme.fg) or "#808080"
+  ox.textc(ui, x + 8, y, h, label, { color = color, maxw = w - 28 })
+  ox.textc(ui, x + w - 18, y, h, open and "▴" or "▾", { color = o.color or ox.theme.fg })
+  ui:area(x, y, w, h, {
+    click = function() st._menu:toggle({ x = x, y = y, w = w, h = h }) end,
+    wheel = function(d) if cur_i then choose(math.max(1, math.min(#items, cur_i + (d == "up" and -1 or 1)))) end end,
+  })
+  if o.focus then
+    local id = o.id or "dropdown"
+    o.focus:item(id, function() st._menu:toggle({ x = x, y = y, w = w, h = h }) end,
+      function(dir)
+        if st._menu.visible or #items == 0 then return end
+        choose(math.max(1, math.min(#items, (cur_i or (dir > 0 and 0 or #items + 1)) + dir)))
+      end)
+    o.focus:ring(ui, id, x, y, w, h, r)
   end
 end
 

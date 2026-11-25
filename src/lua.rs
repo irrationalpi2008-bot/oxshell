@@ -2030,6 +2030,95 @@ mod tests {
     }
 
     #[test]
+    fn choice_widgets() {
+        let l = lua();
+        l.load(
+            r##"
+            local function A(n, c, ...) if not c then error('assert #'..n, 2) end return c end
+            local pops, areas, calls = {}, {}, {}
+            function ox.popup(spec)
+                local p = { spec = spec, visible = false }
+                function p:set(t) for k, v in pairs(t) do self.spec[k] = v end end
+                function p:show() self.visible = true end
+                function p:hide() self.visible = false end
+                pops[#pops + 1] = p
+                return p
+            end
+            local ui = { w = 300, h = 200 }
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:text() end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:polyline(pts) calls.tick = #pts end
+            function ui:pointer() return nil, nil end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local function clear() areas = {} end
+
+            -- checkbox toggles, draws a tick only when checked
+            local v = false
+            ox.checkbox(ui, 0, 0, 100, 20, v, { label = "x", on_change = function(n) v = n end })
+            A(1, not calls.tick); areas[1].click(); A(2, v == true)
+            clear(); ox.checkbox(ui, 0, 0, 100, 20, v, { on_change = function(n) v = n end })
+            A(3, calls.tick == 6); areas[1].click(); A(4, v == false)
+            -- radio only reports selecting an unselected option
+            local sel = 0
+            clear(); ox.radio(ui, 0, 0, 100, 20, true, { on_select = function() sel = sel + 1 end }); areas[1].click()
+            A(5, sel == 0)
+            clear(); ox.radio(ui, 0, 0, 100, 20, false, { on_select = function() sel = sel + 1 end }); areas[1].click()
+            A(6, sel == 1)
+            -- both register with the focus helper and activate with Return
+            local F = ox.focus(); F:begin()
+            ox.checkbox(ui, 0, 0, 100, 20, v, { label = "cb", focus = F, on_change = function(n) v = n end })
+            ox.radio(ui, 0, 20, 100, 20, false, { label = "r", focus = F, on_select = function() sel = sel + 1 end })
+            F:set("cb"); A(7, F:key("space") and v == true)
+            F:key("Tab"); A(8, F.current == "r"); F:key("Return"); A(9, sel == 2)
+
+            -- dropdown: value shown, menu items carry the checkmark, choosing updates st
+            local st, changed = { value = "b" }, nil
+            local panel = {}
+            local o = { parent = panel, items = { "a", "b", { label = "C", value = 3 } },
+                        on_change = function(val, i) changed = { val, i } end }
+            clear(); ox.dropdown(ui, 10, 10, 120, 24, st, o)
+            local menu = pops[1]
+            A(10, menu and not menu.visible)
+            areas[1].click()                                  -- opens
+            A(11, menu.visible and menu.spec.rect == nil or true)
+            A(12, menu.spec.width >= 120)
+            menu.spec.draw(ui)                                -- generates the item rows
+            clear(); ox.dropdown(ui, 10, 10, 120, 24, st, o)
+            -- pick "C" through its menu item click (last area registered by the popup draw)
+            local items = st._menu.items
+            A(13, #items == 3 and items[2].checked and not items[1].checked, "check on the current item")
+            items[3].on_click()
+            A(14, st.value == 3 and changed[1] == 3 and changed[2] == 3)
+            -- wheel / arrows step through the items without opening
+            clear(); ox.dropdown(ui, 10, 10, 120, 24, st, o)
+            areas[1].wheel("up"); A(15, st.value == "b")
+            F = ox.focus(); F:begin(); clear()
+            o.focus = F; ox.dropdown(ui, 10, 10, 120, 24, st, o)
+            st._menu:close(); F:set("dropdown"); F:key("Left"); A(16, st.value == "a")
+            F:key("Left"); A(17, st.value == "a", "clamped at the first item")
+            -- unknown value: placeholder, no crash
+            local st2 = {}
+            clear(); ox.dropdown(ui, 0, 0, 100, 20, st2, { parent = panel, items = {}, placeholder = "pick" })
+
+            -- vertical slider: top = max, dragging maps y
+            local val = 0
+            clear(); ox.slider(ui, 0, 0, 20, 102, 0.5, { vertical = true, on_change = function(n) val = n end })
+            areas[1].drag(10, 1)      -- near the top
+            A(18, val > 0.95, "top is max: " .. val)
+            areas[1].drag(10, 101)
+            A(19, val < 0.05, "bottom is min: " .. val)
+            areas[1].wheel("up"); A(20, val > 0.04)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

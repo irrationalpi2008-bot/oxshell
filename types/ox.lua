@@ -51,6 +51,8 @@ function UI:rrect(x, y, w, h, r, c, stroke) end
 function UI:gradient(x, y, w, h, g, radius) end
 ---@param c ox.Paint @param stroke? number
 function UI:circle(cx, cy, r, c, stroke) end
+---@param pts number[] x1, y1, x2, y2, ...
+function UI:polyline(pts, c, width) end
 ---@param s string @param o? ox.TextOpts @return number width
 function UI:text(x, y, s, o) end
 ---@param s string @param o? ox.TextOpts @return number w, number h

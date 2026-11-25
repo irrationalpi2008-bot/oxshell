@@ -141,11 +141,25 @@ Drawing covers rects, rounded rects, circles, linear gradients, drop
 shadows, compositor-side background blur (`blur = true`), images (icons, PNG/JPEG/WebP/SVG, cover/contain, rounded corners),
 text with bold/italic, mixed-style spans and Pango-style markup.
 
-Plus, beyond Quickshell's core: flex layout (`ox.row` / `ox.col`), widgets
-(`ox.button`, `ox.slider`, `ox.toggle`, `ox.progress`, `ox.scroll`), a text
-field with selection, clipboard and input-method support (`ox.textfield` /
-`ox.textedit` / `ox.textedit_ime`), and
-drag handlers with pointer grabs.
+Plus, beyond Quickshell's core:
+- flex layout (`ox.row` / `ox.col`) and widgets (`ox.button`, `ox.slider`,
+  `ox.toggle`, `ox.progress`, `ox.scroll`) with keyboard focus (`ox.focus`:
+  Tab / Shift+Tab, Return, arrows)
+- a text field with selection, clipboard and input-method support
+  (`ox.textfield` / `ox.textedit` / `ox.textedit_ime`)
+- panel `opacity` (fades), compositor `blur`, drag handlers with pointer
+  grabs, click counts, horizontal wheel, `key_up`, touch (first finger)
+- reactive panels (`ox.state`) that redraw only when their data changes
+- `ox.fetch` (HTTP via curl), `ox.watch` (inotify), `ox.pick_color`,
+  `ox.mirror` (live output view), `ox.outputs_info`
+- `require("ox.session")` power menu actions, `ox.backlight`, `ox.audio`,
+  Bluetooth / Wi-Fi actions
+- safety: broken configs never take the running shell down (hot reload
+  checks syntax first, errors show on screen), `os.exit` can't leave a
+  locked session behind, state files are written atomically
+- tooling: `oxshell check`, `oxshell list`, `msg shell stats`,
+  lua-language-server types, a nested test sandbox with a virtual pointer
+  and fake input method, screenshot regression tests
 
 Coming from Quickshell: [docs/porting.md](docs/porting.md) maps QML
 concepts to oxshell. Full API: [docs/api.md](docs/api.md); editor completion via

@@ -52,7 +52,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.write` / `ox.save`: atomic (temp file + rename) so a crash never leaves a half-written state file
 - [x] `oxshell msg shell stats`: render counters + RSS from the command line
 - [x] examples/minimal: power menu popup (lock / suspend / reboot / poweroff via ox.session, with confirm)
-- [ ] README feature list: focus, opacity, blur, pick_color, fetch, session, mirror
+- [x] README feature list: focus, opacity, blur, pick_color, fetch, session, mirror
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

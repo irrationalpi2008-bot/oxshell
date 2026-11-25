@@ -659,24 +659,25 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
                 // Scale at the origin first, then blit at an integer offset:
                 // bilinear sampling with a scale is not exactly translation-
                 // invariant, and partial redraws use a different pixmap origin.
-                let scaled;
-                let src: &Pixmap = if (sx - 1.0).abs() < 1e-6 && (sy - 1.0).abs() < 1e-6 {
-                    img
-                } else {
-                    let (w2, h2) = ((img.width() as f32 * sx).ceil().max(1.0) as u32, (img.height() as f32 * sy).ceil().max(1.0) as u32);
-                    let Some(mut p2) = Pixmap::new(w2, h2) else { continue };
-                    p2.draw_pixmap(
+                let (ix, iy) = ((x * s + dx).round() - fx, (y * s + dy).round() - fy);
+                let is_scaled = (sx - 1.0).abs() >= 1e-6 || (sy - 1.0).abs() >= 1e-6;
+                // Scale at the image's own origin (cached across frames), then
+                // blit at an integer offset: bilinear sampling with a scale is
+                // not exactly translation-invariant, and partial redraws use
+                // other pixmap origins. Images too big to cache are drawn
+                // through a transform (bounded memory, possibly ±1 at seams).
+                let cached = if is_scaled { scaled_copy(img, sx, sy) } else { Some(img.clone()) };
+                let Some(src) = cached else {
+                    pix.draw_pixmap(
                         0,
                         0,
                         img.as_ref().as_ref(),
-                        &tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() },
-                        Transform::from_scale(sx, sy),
-                        None,
+                        &tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, opacity: *opacity, ..Default::default() },
+                        Transform::from_scale(sx, sy).post_translate(ix, iy),
+                        mask.as_ref(),
                     );
-                    scaled = p2;
-                    &scaled
+                    continue;
                 };
-                let (ix, iy) = ((x * s + dx).round() - fx, (y * s + dy).round() - fy);
                 if *radius > 0.0 {
                     // rounded corners: fill the image's rounded rect with the image as a pattern
                     let (iw, ih) = (src.width() as f32, src.height() as f32);
@@ -684,7 +685,7 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
                         let mut p = Paint::default();
                         p.anti_alias = true;
                         p.shader = tiny_skia::Pattern::new(
-                            src.as_ref(),
+                            src.as_ref().as_ref(),
                             tiny_skia::SpreadMode::Pad,
                             tiny_skia::FilterQuality::Nearest,
                             *opacity,
@@ -696,7 +697,7 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
                     pix.draw_pixmap(
                         ix as i32,
                         iy as i32,
-                        src.as_ref(),
+                        src.as_ref().as_ref(),
                         &tiny_skia::PixmapPaint { opacity: *opacity, ..Default::default() },
                         Transform::identity(),
                         mask.as_ref(),
@@ -705,6 +706,57 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
             }
         }
     }
+}
+
+thread_local! {
+    /// scaled copies of images: (source, sx bits, sy bits, copy), most recent first
+    static SCALED: RefCell<Vec<(std::rc::Weak<Pixmap>, u32, u32, Rc<Pixmap>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// `img` scaled by (sx, sy), cached while the source lives (≤ 16 entries,
+/// ≤ 16 MB in total). None for copies over 16 MB.
+fn scaled_copy(img: &Rc<Pixmap>, sx: f32, sy: f32) -> Option<Rc<Pixmap>> {
+    const BUDGET: usize = 16 << 20;
+    let (w2, h2) = ((img.width() as f32 * sx).ceil().max(1.0) as u32, (img.height() as f32 * sy).ceil().max(1.0) as u32);
+    if w2 as usize * h2 as usize * 4 > BUDGET {
+        return None;
+    }
+    SCALED.with(|c| {
+        let mut c = c.borrow_mut();
+        let hit = c.iter().position(|(src, bx, by, _)| {
+            *bx == sx.to_bits() && *by == sy.to_bits() && src.upgrade().is_some_and(|s| Rc::ptr_eq(&s, img))
+        });
+        if let Some(i) = hit {
+            let e = c.remove(i);
+            let out = e.3.clone();
+            c.insert(0, e);
+            return Some(out);
+        }
+        let mut p2 = Pixmap::new(w2, h2)?;
+        p2.draw_pixmap(
+            0,
+            0,
+            img.as_ref().as_ref(),
+            &tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() },
+            Transform::from_scale(sx, sy),
+            None,
+        );
+        let out = Rc::new(p2);
+        c.insert(0, (Rc::downgrade(img), sx.to_bits(), sy.to_bits(), out.clone()));
+        // drop copies of images that are gone, then keep within the budget
+        c.retain(|(src, ..)| src.strong_count() > 0);
+        let mut total = 0;
+        let mut keep = 0;
+        for (i, e) in c.iter().enumerate() {
+            total += e.3.data().len();
+            if i >= 16 || (total > BUDGET && i > 0) {
+                break;
+            }
+            keep = i + 1;
+        }
+        c.truncate(keep);
+        Some(out)
+    })
 }
 
 /// Rasterise recorded ops into `pix` (sized to physical pixels), RGBA.

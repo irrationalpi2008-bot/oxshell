@@ -460,3 +460,34 @@ bar in QML and Lua, habits that translate badly. The Lua snippet was run
 nested (generic ext-workspace path). It showed that `ox.button`'s theme hover
 colour hid a custom `bg` (e.g. the active workspace) under the pointer; a
 custom `bg` now gets lightened hover/pressed variants.
+
+## Fixes from an independent review of the marathon diff
+
+A read-only review subagent went through `c198d7c..` (src/). Fixed:
+1. **Crash from D-Bus input:** a notification with a negative `image-data`
+   stride wrapped the bounds check and indexed out of range → panic → abort
+   (with `panic = "abort"`, even while locked). Strides are now validated
+   with checked arithmetic; unit test with negative/short strides and short
+   data.
+2. **Screencopy hang:** with no ARGB/XRGB8888 shm offer the copy was never
+   requested, so the capture (and its callback) waited forever. Now fails
+   right away with an error callback.
+3. Cursor-shape device kept after the pointer capability went away (stale
+   device for the new pointer) → destroyed and recreated.
+4. Re-capturing a screenshot under the same key kept showing the old image
+   through the single cover cache → the cover copy is dropped with its source.
+5. **Memory:** pre-scaling images allocated a full scaled copy on every
+   repaint (a 960×540 screenshot drawn scaled ≈ 33 MB per damage rect).
+   Scaled copies are now cached across frames (keyed by image + scale, LRU,
+   ≤ 16 entries / 16 MB, dropped with their source); larger ones are drawn
+   through a transform. (Scaling only the visible part was tried first and
+   failed the pixel-exact fuzz test by ±1, so caching it is.) Fuzz: 4 seeds
+   × 1000 pairs pass.
+6. `ox.send` to a non-blocking stdin could write part of the data and report
+   plain failure (a retry duplicated the written part) → now one write,
+   returns `ok, bytes_written`.
+Also: the clipboard device and its offers are destroyed on `finished`, and
+clipboard writers give up after 5 s instead of blocking forever on a reader
+that never reads.
+Rechecked nested: lockscreen screenshot + blur, render gallery (rounded
+image), widgets copy/paste.

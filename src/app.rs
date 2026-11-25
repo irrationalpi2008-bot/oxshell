@@ -1312,11 +1312,13 @@ impl App {
     pub fn capture_copy(&mut self, id: u64) {
         let shm = &self.shm;
         let Some(c) = self.captures.iter_mut().find(|c| c.id == id) else { return };
-        let Some((fmt, w, h, stride)) = c.fmt else { return };
         if c.buffer.is_some() {
             return;
         }
-        let Ok(mut pool) = RawPool::new((stride * h) as usize, shm) else { return };
+        // no ARGB/XRGB8888 shm offer (or no memory): fail instead of waiting
+        // forever for a ready/failed that never comes
+        let Some((fmt, w, h, stride)) = c.fmt else { return self.capture_done(id, false) };
+        let Ok(mut pool) = RawPool::new((stride * h) as usize, shm) else { return self.capture_done(id, false) };
         let buf = pool.create_buffer(0, w as i32, h as i32, stride as i32, fmt, NoEvents, &self.qh);
         c.frame.copy(&buf);
         c.pool = Some(pool);
@@ -1653,6 +1655,11 @@ impl SeatHandler for App {
             }
         }
         if cap == Capability::Pointer {
+            // the cursor-shape device belongs to the old pointer
+            if let Some(d) = self.cursor_dev.take() {
+                d.destroy();
+            }
+            self.cursor = (None, 0);
             if let Some(p) = self.pointer.take() {
                 p.release();
             }

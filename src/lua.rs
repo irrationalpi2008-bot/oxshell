@@ -876,12 +876,19 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             use std::io::Write;
             let mut h = host(lua);
             if let Some(s) = h.sockets.get_mut(&id) {
-                return Ok(s.write_all(&data.as_bytes()).is_ok());
+                let b = data.as_bytes();
+                return Ok(if s.write_all(&b).is_ok() { (true, b.len()) } else { (false, 0) });
             }
-            // a process spawned with {stdin = true}; false if its pipe is full
+            // a process spawned with {stdin = true}: one non-blocking write.
+            // Returns ok (everything written), bytes written — resend the rest
+            // when the pipe was full instead of repeating what got through.
+            let bytes = data.as_bytes();
             Ok(match h.procs.get_mut(&id).and_then(|p| p.stdin.as_mut()) {
-                Some(i) => i.write_all(&data.as_bytes()).is_ok(),
-                None => false,
+                Some(i) => match i.write(&bytes) {
+                    Ok(n) => (n == bytes.len(), n),
+                    Err(_) => (false, 0),
+                },
+                None => (false, 0),
             })
         })?,
     )?;

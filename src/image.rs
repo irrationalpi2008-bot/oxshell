@@ -149,10 +149,20 @@ impl Images {
     pub fn insert_pixmap(&mut self, key: &str, pm: Pixmap) {
         self.raw.insert(key.to_string(), Rc::new(pm));
         self.cache.retain(|k, _| k.0 != key);
+        self.drop_cover_of(key);
     }
 
     pub fn remove_raw(&mut self, key: &str) {
         self.raw.remove(key);
+        self.cache.retain(|k, _| k.0 != key);
+        self.drop_cover_of(key);
+    }
+
+    /// The cached cover copy is derived from `key`: forget it with the source.
+    fn drop_cover_of(&mut self, key: &str) {
+        if self.cover.as_ref().is_some_and(|(k, _)| k.0 == key) {
+            self.cover = None;
+        }
     }
 
     pub fn insert_argb(&mut self, key: &str, w: u32, h: u32, argb: &[u8]) {
@@ -167,6 +177,7 @@ impl Images {
             }
             self.raw.insert(key.to_string(), Rc::new(pm));
             self.cache.retain(|k, _| k.0 != key);
+            self.drop_cover_of(key);
         }
     }
 

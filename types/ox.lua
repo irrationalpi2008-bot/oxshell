@@ -206,7 +206,7 @@ function ox.kill(id) end
 function ox.sh(argv) end
 ---@param path string @param o? {line?: fun(l: string), exit?: fun()} @return integer id
 function ox.socket(path, o) end
----@param id integer @param data string @return boolean ok
+---@param id integer @param data string @return boolean ok, integer written
 function ox.send(id, data) end
 ---@param id integer
 function ox.close_stdin(id) end

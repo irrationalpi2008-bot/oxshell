@@ -107,6 +107,34 @@ impl Clip {
     }
 }
 
+/// Write `data` to a pipe, giving up after `limit`.
+fn write_timeout(fd: OwnedFd, data: &[u8], limit: Duration) {
+    use std::os::fd::AsRawFd;
+    let raw = fd.as_raw_fd();
+    unsafe {
+        let fl = libc::fcntl(raw, libc::F_GETFL);
+        libc::fcntl(raw, libc::F_SETFL, fl | libc::O_NONBLOCK);
+    }
+    let mut f = std::fs::File::from(fd);
+    let start = Instant::now();
+    let mut off = 0;
+    while off < data.len() {
+        let left = limit.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            return;
+        }
+        let mut p = libc::pollfd { fd: raw, events: libc::POLLOUT, revents: 0 };
+        if unsafe { libc::poll(&mut p, 1, left.as_millis() as i32) } <= 0 {
+            continue;
+        }
+        match f.write(&data[off..]) {
+            Ok(n) => off += n,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted) => {}
+            Err(_) => return,
+        }
+    }
+}
+
 /// Read a pipe to EOF with a 3 s overall timeout and a size cap.
 fn read_all(r: OwnedFd) -> Result<Vec<u8>, String> {
     let mut f = std::fs::File::from(r);
@@ -164,9 +192,12 @@ impl Dispatch2<ZwlrDataControlDeviceV1, App> for DevData {
                 app.clipboard_changed(true);
             }
             E::Finished => {
-                c.dev = None;
-                c.selection = None;
-                c.primary = None;
+                if let Some(d) = c.dev.take() {
+                    d.destroy();
+                }
+                for o in [c.selection.take(), c.primary.take()].into_iter().flatten() {
+                    o.destroy();
+                }
                 c.offers.clear();
             }
             _ => {}
@@ -198,8 +229,8 @@ impl Dispatch2<ZwlrDataControlSourceV1, App> for SrcData {
                 if let Some((_, data)) = app.clip.sources.get(&self.0) {
                     let data = data.clone();
                     let _ = std::thread::Builder::new().stack_size(128 * 1024).spawn(move || {
-                        let mut f = std::fs::File::from(fd);
-                        let _ = f.write_all(&data);
+                        // a reader that never reads must not pin this thread forever
+                        write_timeout(fd, &data, Duration::from_secs(5));
                     });
                 }
             }

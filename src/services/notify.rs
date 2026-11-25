@@ -33,8 +33,14 @@ fn image_hint(h: &HashMap<String, OwnedValue>, max: u32) -> Option<(u32, u32, Ve
     if w <= 0 || ht <= 0 || w > 4096 || ht > 4096 || !(3..=4).contains(&channels) || (alpha && channels < 4) {
         return None;
     }
+    // stride comes from another process: it must cover a row and the data must
+    // cover every row (negative / tiny strides would wrap and index out of bounds)
+    if stride <= 0 || (stride as i64) < w as i64 * channels as i64 {
+        return None;
+    }
     let (w, ht, stride, ch) = (w as usize, ht as usize, stride as usize, channels as usize);
-    if data.len() < (ht - 1) * stride + w * ch {
+    let need = (ht - 1).checked_mul(stride).and_then(|n| n.checked_add(w * ch))?;
+    if data.len() < need {
         return None;
     }
     let step = w.max(ht).div_ceil(max as usize).max(1);
@@ -153,5 +159,36 @@ pub fn closed(id: u32, reason: u32) {
 pub fn action(id: u32, key: &str) {
     if let Some(c) = bus() {
         let _ = c.emit_signal(None::<()>, PATH, IFACE, "ActionInvoked", &(id, key));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hint(stride: i32, data: Vec<u8>) -> HashMap<String, OwnedValue> {
+        let st = zbus::zvariant::StructureBuilder::new()
+            .add_field(2i32)
+            .add_field(2i32)
+            .add_field(stride)
+            .add_field(true)
+            .add_field(8i32)
+            .add_field(4i32)
+            .add_field(data)
+            .build()
+            .unwrap();
+        let mut h = HashMap::new();
+        h.insert("image-data".to_string(), OwnedValue::try_from(zbus::zvariant::Value::from(st)).unwrap());
+        h
+    }
+
+    #[test]
+    fn image_hint_validates_untrusted_sizes() {
+        assert!(image_hint(&hint(-1, vec![0; 8]), 128).is_none(), "negative stride");
+        assert!(image_hint(&hint(4, vec![0; 16]), 128).is_none(), "stride shorter than a row");
+        assert!(image_hint(&hint(8, vec![0; 15]), 128).is_none(), "data too short");
+        let (w, h, argb) = image_hint(&hint(8, vec![200; 16]), 128).unwrap();
+        assert_eq!((w, h, argb.len()), (2, 2, 16));
+        assert_eq!(&argb[0..4], &[200, 200, 200, 200]);
     }
 }

@@ -255,7 +255,8 @@ ox.debounce(ms, fn) -> wrapped fn
 ox.exec(argv)                          -- detached; argv = "shell string" or {"prog", "arg"...}
 ox.run(argv, function(stdout, code) end)          -- collect output
 local id = ox.spawn(argv, { line = fn(l), exit = fn(code), stdin = false })  -- stream lines
-ox.send(id, data) -> ok                -- with stdin = true: write to the process (non-blocking; false if full)
+ox.send(id, data) -> ok, n             -- with stdin = true: one non-blocking write; when ok is false,
+                                       -- only the first n bytes went out: resend data:sub(n + 1) later
 ox.close_stdin(id)                     -- EOF
 ox.kill(id)
 ox.sh(argv) -> stdout                  -- BLOCKING; only for tiny one-off reads

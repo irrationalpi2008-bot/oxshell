@@ -118,9 +118,9 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Fourth review pass fixed (animate ids, table resize, list sections, single-line newlines, tighter tests)
 - [x] docs/api.md Widgets section points at widgets.md and lists everything it covers (TOC anchors unchanged); covers the new sections (controls, table, calendar, shortcuts, themes)
 - [x] `readonly`, `maxlength` and `filter` (QML validator) for `ox.textedit` / `ox.textedit_ime`; (was: `readonly` and `maxlength` (QML TextField.readOnly / maxLength)
-- [ ] Termshell launcher on `ox.list` (only if the visual result stays identical: regress screenshot)
+- [x] Termshell launcher on `ox.list` — n/a: termshell has no scrolling list (its menus are fixed-size)
 - [x] input filter — done as `filter` above
-- [ ] README "what's different from Quickshell" table refreshed with the new widget list
+- [x] README table: QtQuick Controls row, drag-and-drop caveat with the new widget list
 
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.

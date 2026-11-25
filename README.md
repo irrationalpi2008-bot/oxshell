@@ -110,6 +110,7 @@ error in a small panel (also shown when the config fails at startup).
 | `mask: Region {}`                 | `passthrough = true`                                  |
 | `Process` / `StdioCollector`      | `ox.run`, `ox.spawn{line=}`, `ox.exec`, `ox.sh`       |
 | `SplitParser`                     | `ox.spawn(cmd, {line = fn})`                          |
+| QtQuick Controls (`TextArea`, `ComboBox`, `CheckBox`, `SpinBox`, `TabBar`, `TableView`, `Dialog`, …) | `ox.textarea`, `ox.dropdown`, `ox.checkbox`, `ox.spinbox`, `ox.tabbar`, `ox.table`, `ox.dialog`, … — [docs/widgets.md](docs/widgets.md) |
 | `Timer`, `SystemClock`            | `ox.timer`, `ox.every`, `ox.time`                     |
 | `IpcHandler` + `qs ipc call`      | `ox.ipc(target, {fn...})` + `oxshell msg`             |
 | `FileView` / `JsonAdapter`        | `ox.read/write/watch`, `ox.store/save`, `ox.json`     |
@@ -190,7 +191,7 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 
 ## Not (yet) included
 
-Native PipeWire bindings (`ox.audio` drives `pactl`), window (toplevel) thumbnails, arbitrary transforms, blur on compositors without
+Native PipeWire bindings (`ox.audio` drives `pactl`), window (toplevel) thumbnails, Wayland drag-and-drop *drops* onto panels (in-app drag handlers and `ox.list{on_reorder}` exist), arbitrary transforms, blur on compositors without
 ext-background-effect (niri has it: `blur = true`),
 GPU rendering, Wi-Fi enterprise / VPN setup (use nmcli or nm-connection-editor).
 

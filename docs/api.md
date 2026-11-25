@@ -24,6 +24,7 @@ local p = ox.panel{
   draw = function(ui) ... end,        -- required
   key = function(name, text, mods) end, -- keyboard input (needs keyboard ~= "none")
   ime = function(ev) end,             -- input-method events (see Text input)
+  key_up = function(name, mods) end,  -- key releases (e.g. hold-to-show overlays)
   anchor = "top left right",          -- any of top bottom left right, or "all"; "" = centred
   width = 0, height = 30,             -- 0 along an anchored pair = stretch
   layer = "top",                      -- background | bottom | top | overlay

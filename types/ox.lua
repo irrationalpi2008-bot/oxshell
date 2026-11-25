@@ -86,6 +86,7 @@ function UI:ime_cursor(x, y, w, h) end
 ---@field draw fun(ui: ox.UI)
 ---@field key? fun(name: string, text: string|nil, mods: ox.Mods)
 ---@field ime? fun(ev: ox.ImeEvent)
+---@field key_up? fun(name: string, mods: ox.Mods)
 ---@field close? fun()              windows / popups: closed by the compositor
 ---@field anchor? string            "top left right", "all", "" (centred), …
 ---@field width? integer

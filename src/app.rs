@@ -1767,7 +1767,23 @@ impl KeyboardHandler for App {
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
         self.key(ev);
     }
-    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
+    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
+        let Some(s) = self.kb_focus.clone() else { return };
+        let Some(i) = self.panel_of(&s) else { return };
+        let f: Option<Function> =
+            self.panels[i].spec.on_key_up.borrow().as_ref().and_then(|k| self.lua.registry_value(k).ok());
+        let Some(f) = f else { return };
+        self.panels[i].dirty = true;
+        let name = ev.keysym.name().map(|n| n.trim_start_matches("XK_").to_string()).unwrap_or_default();
+        let mods = self.lua.create_table().ok();
+        if let Some(m) = &mods {
+            let _ = m.set("ctrl", self.mods.ctrl);
+            let _ = m.set("alt", self.mods.alt);
+            let _ = m.set("shift", self.mods.shift);
+            let _ = m.set("super", self.mods.logo);
+        }
+        self.call(&f, (name, mods));
+    }
     fn update_modifiers(
         &mut self,
         _: &Connection,

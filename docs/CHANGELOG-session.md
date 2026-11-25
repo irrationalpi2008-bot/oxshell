@@ -555,3 +555,8 @@ the last good frame.
 accumulator); `click` handlers get a 4th argument `count` (2 = double click:
 same button, < 400 ms, < 5 px). oxtest gained `dclick` and `hwheel`. Tested
 nested: single click → 1, double click → 1 then 2, hwheel left/right, wheel.
+
+## key_up
+
+Panels/windows/popups take `key_up = fn(name, mods)` for key releases.
+Tested nested with wtype: a, shift+b → down/up pairs with modifiers.

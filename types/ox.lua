@@ -617,6 +617,14 @@ function ox.set_language(lang) end
 ---@param o {edge?: "left"|"right"|"top"|"bottom", size?: number, draw?: fun(ui: ox.UI, x: number, y: number, w: number, h: number, d: ox.Drawer), modal?: boolean, dim?: number, duration?: integer, screen?: string, namespace?: string, keyboard?: string, layer?: string, bg?: ox.Color, key?: fun(name: string, text?: string, mods?: ox.Mods), on_open?: fun(), on_close?: fun()}
 ---@return ox.Drawer
 function ox.drawer(o) end
+---@return number|nil score, integer[] positions
+function ox.fuzzy_score(query, text) end
+---@param o? {key?: string|fun(item: any): string, limit?: integer}
+---@return {item: any, score: number, positions: integer[], text: string, index: integer}[]
+function ox.fuzzy(query, items, o) end
+---@param o? {color?: ox.Color, match_color?: ox.Color, bold?: boolean}
+---@return ox.RichSpan[]
+function ox.fuzzy_spans(text, positions, o) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

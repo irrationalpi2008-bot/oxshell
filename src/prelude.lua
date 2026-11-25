@@ -3462,6 +3462,123 @@ function ox.toasts(ui, x, y, w, o)
   if #toast_list > 0 and o.redraw then ox.timer(50, o.redraw) end
 end
 
+-- ── fuzzy matching ──────────────────────────────────────────────────────────
+-- ox.fuzzy_score(query, text) -> score | nil, positions   (nil: not every query character appears in order)
+-- ox.fuzzy(query, items, {key = fn(item) -> text | "field", limit}) -> {{item, score, positions, text}, ...}
+--   best first (fzf-like: consecutive runs, word starts and camelCase humps score higher, earlier is better,
+--   case-insensitive unless the query has capitals). An empty query keeps every item in its order.
+-- ox.fuzzy_spans(text, positions, {color, match_color, bold = true}) -> spans for ox.richtext / ox.spans.
+local function utf8_chars(s)
+  local t = {}
+  for _, c in utf8.codes(s) do t[#t + 1] = utf8.char(c) end
+  return t
+end
+function ox.fuzzy_score(query, text)
+  query, text = tostring(query or ""), tostring(text or "")
+  if query == "" then return 0, {} end
+  local smart = query:find("%u") ~= nil      -- smart case: capitals in the query make it exact-case
+  local q = utf8_chars(smart and query or query:lower())
+  local tc = utf8_chars(text)
+  local tl = {}
+  for i, c in ipairs(tc) do tl[i] = smart and c or c:lower() end
+  local n, m = #tl, #q
+  if m > n then return nil end
+  -- quick reject: subsequence?
+  local j = 1
+  for i = 1, n do if tl[i] == q[j] then j = j + 1; if j > m then break end end end
+  if j <= m then return nil end
+  local function bonus(i)
+    if i == 1 then return 8 end
+    local prev, c = tc[i - 1], tc[i]
+    if prev:match("[%s%-_/%.:]") then return 7 end                     -- word start
+    if prev:match("%l") and c:match("%u") then return 6 end           -- camelCase hump
+    return 0
+  end
+  -- dynamic programming over (query pos, text pos): best score ending with q[k] at t[i]
+  local NEG = -1e9
+  local best, from, run = {}, {}, {}
+  for k = 1, m do best[k], from[k], run[k] = {}, {}, {} end
+  for k = 1, m do
+    local bk, fk, rk = best[k], from[k], run[k]
+    local prevbest = best[k - 1]
+    local acc, acci = NEG, nil   -- best of best[k-1][<i] minus a gap penalty
+    for i = 1, n do
+      if k > 1 and i > 1 then
+        local cand = prevbest[i - 1] or NEG
+        if cand > NEG then
+          if acc <= NEG or cand >= acc then acc, acci = cand, i - 1 end
+        end
+        if acc > NEG then acc = acc - 1 end   -- gap: one point per skipped character
+      end
+      if tl[i] == q[k] then
+        local s, f, r
+        if k == 1 then
+          s, f, r = 16 + bonus(i) * 2 - math.min(i - 1, 10) * 0.5, nil, 1
+        else
+          -- consecutive with the previous match, or after a gap
+          local cons = (prevbest[i - 1] or NEG)
+          local sc_cons = cons > NEG and cons + 16 + math.max(bonus(i), 4) + (run[k - 1][i - 1] or 0) * 2 or NEG
+          local sc_gap = acc > NEG and acc + 16 + bonus(i) * 2 - 3 or NEG
+          if sc_cons >= sc_gap and sc_cons > NEG then s, f, r = sc_cons, i - 1, (run[k - 1][i - 1] or 0) + 1
+          elseif sc_gap > NEG then s, f, r = sc_gap, acci, 1 end
+        end
+        if s then bk[i], fk[i], rk[i] = s, f, r end
+      end
+    end
+  end
+  local score, last = NEG, nil
+  for i = 1, n do if (best[m][i] or NEG) > score then score, last = best[m][i], i end end
+  if not last then return nil end
+  local pos = {}
+  local i = last
+  for k = m, 1, -1 do
+    pos[k] = i
+    i = from[k][i]
+  end
+  -- shorter texts win ties
+  return score - n * 0.05, pos
+end
+function ox.fuzzy(query, items, o)
+  o = o or {}
+  local key = o.key
+  local get = type(key) == "function" and key or function(it)
+    if type(it) == "table" then return tostring(it[key or "name"] or it.label or it.text or "") end
+    return tostring(it)
+  end
+  local out = {}
+  for idx, it in ipairs(items or {}) do
+    local text = get(it)
+    local sc, pos = ox.fuzzy_score(query, text)
+    if sc then out[#out + 1] = { item = it, score = sc, positions = pos, text = text, index = idx } end
+  end
+  if query and query ~= "" then
+    table.sort(out, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.index < b.index end)
+  end
+  if o.limit then for k = #out, o.limit + 1, -1 do out[k] = nil end end
+  return out
+end
+function ox.fuzzy_spans(text, positions, o)
+  o = o or {}
+  local hit = {}
+  for _, p in ipairs(positions or {}) do hit[p] = true end
+  local spans, buf, cur = {}, "", nil
+  local function flush()
+    if buf ~= "" then
+      spans[#spans + 1] = cur and { buf, color = o.match_color or ox.theme.accent, bold = o.bold ~= false } or { buf, color = o.color }
+    end
+    buf = ""
+  end
+  local i = 0
+  for _, c in utf8.codes(tostring(text or "")) do
+    i = i + 1
+    local h = hit[i] or false
+    if h ~= cur then flush(); cur = h end
+    buf = buf .. utf8.char(c)
+  end
+  flush()
+  return spans
+end
+
 -- ── time and translation helpers ────────────────────────────────────────────
 -- ox.ago(t, now = os.time()) -> "just now" | "5 min ago" | "3 h ago" | "yesterday" | "4 days ago" | "Mar 3"
 function ox.ago(t, now)

@@ -1191,3 +1191,5 @@ Test tooling: `oxtest pointer drag` did a roundtrip per motion step, which a com
 
 Input masks: panels with `input = "areas"` set their wl_surface input region each frame to the union of their input areas plus `ui:input(x, y, w, h)` rects (applied only when it changes, with a bare commit when nothing else is committed), so a full-screen overlay can have clickable widgets and let every other click through — Quickshell's `mask: Region { item: … }`. `input = "none"` is `passthrough`. Checked live: a click on the overlay's button reached it, a click beside it reached the window below.
 
+`ox.fuzzy` / `ox.fuzzy_score` / `ox.fuzzy_spans`: fzf-style subsequence scoring by dynamic programming (word-start, camelCase and run bonuses, gap penalty, earlier and shorter wins, smart case, UTF-8 positions) for launchers, with highlight spans. Ranking tested on a list of app names; ~30 ms per query over 2000 long entries in plain Lua 5.4.
+

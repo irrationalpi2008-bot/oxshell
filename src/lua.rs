@@ -5509,6 +5509,39 @@ Sub
     }
 
     #[test]
+    fn fuzzy_matching() {
+        let l = lua();
+        l.load(
+            r##"
+            local apps = { "Firefox", "File Manager", "Files", "Thunderbird", "foot", "GIMP", "Font Viewer", "Spotify",
+                           "System Monitor", "firefox-developer-edition", "LibreOffice Writer" }
+            local function names(q, o) local t = {}; for _, r in ipairs(ox.fuzzy(q, apps, o)) do t[#t + 1] = r.text end; return t end
+            assert(names("ff")[1] == "Firefox", "word-start runs: " .. table.concat(names("ff"), ","))
+            assert(names("fm")[1] == "File Manager", table.concat(names("fm"), ","))
+            assert(names("foot")[1] == "foot", "exact beats prefix-of-longer")
+            assert(names("sm")[1] == "System Monitor", table.concat(names("sm"), ","))
+            assert(names("lw")[1] == "LibreOffice Writer")
+            assert(#names("zzz") == 0 and #names("") == #apps and names("")[1] == "Firefox", "empty query keeps order")
+            assert(names("fire")[1] == "Firefox" and names("fire")[2] == "firefox-developer-edition", "shorter wins ties")
+            -- smart case: a capital in the query must match exactly
+            assert(#names("GIMP") == 1 and #names("Gimp") == 0 and #names("gimp") == 1)
+            -- positions point at the matched characters (UTF-8 aware)
+            local sc, pos = ox.fuzzy_score("fm", "File Manager"); assert(pos[1] == 1 and pos[2] == 6)
+            local _, p2 = ox.fuzzy_score("ü", "Grün"); assert(p2[1] == 3)
+            local sp = ox.fuzzy_spans("File Manager", pos, { color = "#fff", match_color = "#f00" })
+            assert(#sp == 4 and sp[1][1] == "F" and sp[1].color == "#f00" and sp[2][1] == "ile " and sp[3][1] == "M")
+            -- tables with a key; limit
+            local items = { { name = "alpha" }, { name = "beta" }, { name = "alphabet" } }
+            local r = ox.fuzzy("alp", items, { limit = 1 }); assert(#r == 1 and r[1].item.name == "alpha")
+            r = ox.fuzzy("b", items, { key = function(it) return it.name end }); assert(r[1].item.name == "beta")
+            assert(ox.fuzzy_score("abc", "ab") == nil and ox.fuzzy_score("", "x") == 0)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

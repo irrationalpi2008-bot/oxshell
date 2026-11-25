@@ -393,6 +393,12 @@ children are asked for once when first opened; `st.sel` is the selected node's k
 `"1/2"`), `st.open[key]` the expansion. `ox.tree_key(st, name)`: Up/Down, Right opens / enters, Left closes / goes
 to the parent, space toggles, Return activates. `ox.tree_rows(roots, st)` gives the visible rows for custom views.
 
+**Fuzzy matching.** `ox.fuzzy(query, items, { key = "name" | fn(item), limit })` ranks items fzf-style (word
+starts, camelCase humps and consecutive runs score higher; smart case) and returns `{ item, score, positions, text }`
+best first — an empty query keeps every item in order. `ox.fuzzy_spans(text, positions, { color, match_color })`
+gives spans for `ox.richtext` / `ox.spans` with the matched letters highlighted; `ox.fuzzy_score(query, text)`
+scores one string. About 3 ms per keystroke for 200 launcher entries.
+
 **Drawers.** `local d = ox.drawer{ edge = "right" | "left" | "top" | "bottom", size = 360, draw = fn(ui, x, y, w,
 h, d), modal = true, dim = 0.35, duration = 220, key, on_open, on_close }` is QML `Drawer` on layer-shell: a side
 panel that slides in from a screen edge (`d:open()`, `d:close()`, `d:toggle()`, `d.is_open`, `d.t`). Modal drawers

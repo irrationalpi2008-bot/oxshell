@@ -705,6 +705,9 @@ impl App {
         }
         self.stats.frames += 1;
         self.stats.bytes_damaged += damage.bytes(ipw, iph);
+        if let Some(mut h) = self.lua.app_data_mut::<Host>() {
+            h.stats = self.stats;
+        }
         surf.frame(&self.qh, FrameCallbackData(surf.clone()));
         let _ = buffer.attach_to(surf);
         p.layer.commit();

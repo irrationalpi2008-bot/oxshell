@@ -167,3 +167,9 @@ Final numbers (termshell, nested 945×1026 @1, 60 s idle):
 | commits / 10 s | ~43 | ~12 |
 | bytes damaged / 10 s | ~4.2 MB | ~75 KB |
 | tests | 8 | 15 |
+
+## Extra 1 — ox.stats()
+
+`ox.stats()` returns `{frames, bytes_damaged, draws, rss_kb}` (totals since
+start; RSS from /proc/self/statm). App mirrors its counters into the Lua host
+on each commit.

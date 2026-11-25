@@ -86,6 +86,8 @@ pub struct Host {
     pub images: Rc<RefCell<crate::image::Images>>,
     callbacks: HashMap<u64, (RegistryKey, bool)>,
     sockets: HashMap<u64, std::os::unix::net::UnixStream>,
+    /// mirror of App's render counters, for ox.stats()
+    pub stats: crate::app::Stats,
 }
 
 impl Host {
@@ -110,6 +112,7 @@ impl Host {
             images,
             callbacks: HashMap::new(),
             sockets: HashMap::new(),
+            stats: Default::default(),
         }
     }
     fn id(&mut self) -> u64 {
@@ -697,6 +700,23 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         })?,
     )?;
     ox.set("outputs", lua.create_function(|lua, ()| Ok(host(lua).outputs.clone()))?)?;
+    // ox.stats() -> {frames, bytes_damaged, draws, rss_kb}: totals since start
+    ox.set(
+        "stats",
+        lua.create_function(|lua, ()| {
+            let s = host(lua).stats;
+            let t = lua.create_table()?;
+            t.set("frames", s.frames)?;
+            t.set("bytes_damaged", s.bytes_damaged)?;
+            t.set("draws", s.draws)?;
+            let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as u64;
+            let rss = std::fs::read_to_string("/proc/self/statm")
+                .ok()
+                .and_then(|m| m.split_whitespace().nth(1).and_then(|v| v.parse::<u64>().ok()));
+            t.set("rss_kb", rss.map(|p| p * page / 1024))?;
+            Ok(t)
+        })?,
+    )?;
     ox.set(
         "quit",
         lua.create_function(|lua, ()| {

@@ -185,6 +185,11 @@ ox.animate(ms, fn(t), { ease = ox.ease.out_cubic, done = fn }) -> cancel()
 ox.popup_margin{ x, w, screen_w, bar_h, bottom, gap } -> { anchor, margin }
 ```
 
+`ox.stats() -> { frames, bytes_damaged, draws, rss_kb }`: render counters
+since start (commits, bytes repainted and sent as damage, `draw()` calls;
+updated on each commit) and current RSS. `OXSHELL_STATS=1` prints the same
+counters to stderr every 10 s.
+
 ## Events
 
 ```lua

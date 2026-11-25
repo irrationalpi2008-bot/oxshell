@@ -5733,6 +5733,31 @@ Sub
     }
 
     #[test]
+    fn anchors() {
+        let l = lua();
+        l.load(
+            r##"
+            local P = { x = 10, y = 20, w = 200, h = 100 }
+            local function eq(e, f, g, h, ...) local a, b, c, d = ...; return a == e and b == f and c == g and d == h end
+            assert(eq(15, 25, 190, 90, ox.place(P, { fill = true, margin = 5 })), "fill + margin")
+            assert(eq(85, 60, 50, 20, ox.place(P, { center = true, w = 50, h = 20 })), "centerIn")
+            assert(eq(180, 20, 30, 30, ox.place(P, { right = 0, top = 0, w = 30, h = 30 })), "top-right corner")
+            assert(eq(20, 96, 180, 24, ox.place(P, { left = 10, right = 10, bottom = 0, h = 24 })), "bottom bar stretched")
+            assert(eq(100, 25, 40, 10, ox.place(P, { hcenter = 10, top = 5, w = 40, h = 10 })), "hcenter offset")
+            assert(eq(11, 22, 196, 94, ox.place(10, 20, 200, 100, { fill = true, margins = { 1, 2, 3, 4 } })), "numbers + margins")
+            local x, y, w, h = ox.place(P, { left = 150, right = 150 }); assert(w == 0, "never negative")
+            local r = ox.inset(P, 10); assert(r.x == 20 and r.w == 180 and r.h == 80)
+            local r2 = ox.inset(P, 1, 2); assert(r2.y == 22 and r2.h == 96 and r2.w == 198)
+            local a, b = ox.split(P, "h", 0.25); assert(a.w == 50 and b.x == 60 and b.w == 150)
+            local c, d = ox.split(P, "v", 30); assert(c.h == 30 and d.y == 50 and d.h == 70)
+            local e = ox.split(P, "v", 500); assert(e.h == 100, "clamped")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

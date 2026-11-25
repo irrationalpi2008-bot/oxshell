@@ -653,6 +653,12 @@ function ox.menubar_close(st) end
 function ox.menubar_key(st, name, mods) end
 ---@param o? {draw?: fun(ui: ox.UI, x: number, y: number, w: number, h: number), actions?: {label: string, color?: ox.Color, on_click?: fun()}[], action_w?: number, on_click?: fun(), bg?: ox.Color, redraw?: fun()}
 function ox.swipe_row(ui, x, y, w, h, st, o) end
+--- QML-style anchors. @return number x, number y, number w, number h
+function ox.place(parent_or_x, o_or_y, w, h, o) end
+---@return {x: number, y: number, w: number, h: number}
+function ox.inset(rect, l, t, r, b) end
+---@param dir "h"|"v" @return {x: number, y: number, w: number, h: number} a, {x: number, y: number, w: number, h: number} b
+function ox.split(rect, dir, at) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

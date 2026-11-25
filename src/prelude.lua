@@ -60,6 +60,53 @@ function ox.store(path, defaults)
 end
 function ox.save(data) return ox.write(store_paths[data], ox.json.encode(data)) end
 
+-- ── anchors ─────────────────────────────────────────────────────────────────
+-- ox.place(parent, {left, right, top, bottom, hcenter, vcenter, center, fill, w, h, margin, margins = {l, t, r, b}})
+--   -> x, y, w, h    (QML anchors). parent is {x, y, w, h} (or x, y, w, h numbers via ox.place(x, y, w, h, o)).
+-- left / right / top / bottom are distances from that parent edge; giving both of a pair stretches; hcenter /
+-- vcenter (true or an offset) centre on that axis; center = true does both; fill = true is all four at `margin`.
+-- ox.inset({x, y, w, h}, l, t?, r?, b?) -> rect;  ox.split(rect, "h" | "v", at) -> a, b (at: px or 0..1 fraction)
+function ox.place(px, py, pw, ph, o)
+  if type(px) == "table" then o, px, py, pw, ph = py, px.x or px[1], px.y or px[2], px.w or px[3], px.h or px[4] end
+  o = o or {}
+  local m = o.margin or 0
+  local ml, mt, mr, mb = m, m, m, m
+  if o.margins then ml, mt, mr, mb = o.margins[1] or m, o.margins[2] or m, o.margins[3] or m, o.margins[4] or m end
+  local L, R, T, B = o.left, o.right, o.top, o.bottom
+  if o.fill then L, R, T, B = L or 0, R or 0, T or 0, B or 0 end
+  local w, h = o.w, o.h
+  local x, y
+  -- horizontal
+  if L and R then x, w = px + L + ml, pw - L - R - ml - mr
+  elseif L then x = px + L + ml; w = w or 0
+  elseif R then w = w or 0; x = px + pw - R - mr - w
+  else
+    w = w or 0
+    local hc = o.hcenter or o.center
+    x = px + (pw - w) / 2 + (type(hc) == "number" and hc or 0)
+  end
+  -- vertical
+  if T and B then y, h = py + T + mt, ph - T - B - mt - mb
+  elseif T then y = py + T + mt; h = h or 0
+  elseif B then h = h or 0; y = py + ph - B - mb - h
+  else
+    h = h or 0
+    local vc = o.vcenter or o.center
+    y = py + (ph - h) / 2 + (type(vc) == "number" and vc or 0)
+  end
+  return x, y, math.max(0, w), math.max(0, h)
+end
+function ox.inset(r, l, t, rr, b)
+  t, rr, b = t or l, rr or l, b or t or l
+  return { x = r.x + l, y = r.y + t, w = math.max(0, r.w - l - rr), h = math.max(0, r.h - t - b) }
+end
+function ox.split(r, dir, at)
+  local total = dir == "v" and r.h or r.w
+  local a = (at > 0 and at < 1) and math.floor(total * at + 0.5) or math.max(0, math.min(total, at))
+  if dir == "v" then return { x = r.x, y = r.y, w = r.w, h = a }, { x = r.x, y = r.y + a, w = r.w, h = r.h - a } end
+  return { x = r.x, y = r.y, w = a, h = r.h }, { x = r.x + a, y = r.y, w = r.w - a, h = r.h }
+end
+
 -- ── layout ──────────────────────────────────────────────────────────────────
 -- Items for ox.hbox:
 --   "text"

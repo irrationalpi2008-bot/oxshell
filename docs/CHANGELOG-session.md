@@ -1199,3 +1199,5 @@ Controls round 4 — the QtQuick Controls types that were still missing: `ox.dia
 
 `require("ox.wallpaper")`: one lazy background-layer panel per screen, transitions fade / wipe / grow (a growing rounded clip) / slide / none, cover or contain, remembered in a state file. The cover-image cache now keeps the two most recent copies (a crossfade draws two wallpapers per frame; one slot meant decoding one of them every frame). `ox.theme_from_image` makes a full dark or light theme from an image's palette. Checked live with two 1920×1080 wallpapers: the grow transition mid-way and the end state; RSS 25.7 MB with a full-screen wallpaper showing. Tests: 113.
 
+`ox.place` (QML anchors: edges, stretching pairs, centring with offsets, margins), `ox.inset`, `ox.split`. Tests: 114.
+

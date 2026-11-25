@@ -78,6 +78,9 @@ local function on_frame(l)
     elseif name == "mode" and type(data) == "table" then
       S.mode = data.change or "default"
     end
+    if name == "workspace" and type(data) == "table" and data.change == "focus" and type(data.current) == "table" then
+      S.active_ws = data.current.name
+    end
     ox.emit("sway", name, data)
     if name == "workspace" or name == "output" or name == "window" then requery() end
   else

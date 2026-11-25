@@ -373,8 +373,8 @@ function ox.col(ui, items, o) return flex(ui, items, o, true) end
 function ox.grid(ui, items, o)
   o = o or {}
   local list = {}
-  for _, it in ipairs(items) do list[#list + 1] = it or {} end   -- holes keep their cell
-  local cols = o.cols or 2
+  for i = 1, (items.n or #items) do list[i] = items[i] or {} end   -- false / nil keep an empty cell (give `n` for trailing nils)
+  local cols = math.max(1, math.floor(o.cols or 2))
   local hs, vs = o.hspacing or o.spacing or 0, o.vspacing or o.spacing or 0
   local pad = o.padding or 0
   local widths = {}
@@ -437,7 +437,7 @@ function ox.flow(ui, items, o)
       rh = math.max(rh, h)
     end
   end
-  return math.min(maxw, o.w or x), y + rh
+  return math.min(maxw, o.w or math.max(0, x - sp)), y + rh
 end
 
 -- ── widgets ─────────────────────────────────────────────────────────────────
@@ -486,8 +486,8 @@ function ox.focus()
     end
     local adj = self.adjusts[id]
     if adj then
-      if name == "Left" or name == "Down" then adj(-1); return true end
-      if name == "Right" or name == "Up" then adj(1); return true end
+      if name == "Left" or name == "Down" then adj(-1, name); return true end
+      if name == "Right" or name == "Up" then adj(1, name); return true end
     end
     return false
   end
@@ -696,8 +696,9 @@ function ox.dropdown(ui, x, y, w, h, st, o)
   if o.focus then
     local id = o.id or "dropdown"
     o.focus:item(id, function() st._menu:toggle({ x = x, y = y, w = w, h = h }) end,
-      function(dir)
+      function(dir, key)
         if st._menu.visible or #items == 0 then return end
+        if key == "Up" or key == "Down" then dir = -dir end   -- Up = the item above
         choose(math.max(1, math.min(#items, (cur_i or (dir > 0 and 0 or #items + 1)) + dir)))
       end)
     o.focus:ring(ui, id, x, y, w, h, r)
@@ -1054,7 +1055,7 @@ function ox.spinbox(ui, x, y, w, h, value, o)
 end
 
 -- ox.tabbar(ui, x, y, w, h, tabs, active, {on_select = fn(i, tab), pad = 14, accent, color,
---           focus, id})   tabs: strings or {label, icon}; the active one is underlined
+--           focus, id})   tabs: strings or {label}; the active one is underlined
 -- returns the x ranges {{x0, x1}, ...} so a caller can place content under them
 function ox.tabbar(ui, x, y, w, h, tabs, active, o)
   o = o or {}
@@ -1078,7 +1079,7 @@ function ox.tabbar(ui, x, y, w, h, tabs, active, o)
   end
   if o.focus then
     local id = o.id or "tabs"
-    o.focus:item(id, nil, function(dir) pick(math.max(1, math.min(#tabs, active + dir))) end)
+    o.focus:item(id, nil, function(dir) pick(math.max(1, math.min(math.max(1, #ranges), (active or 0) + dir))) end)
     o.focus:ring(ui, id, x, y, w, h - 1, 2)
   end
   return ranges
@@ -1090,9 +1091,12 @@ end
 -- buttons. Draw it LAST (areas drawn later win). Forward keys with
 -- ox.dialog_key(spec, name): Return activates the primary (else first) button,
 -- Escape calls on_cancel, Tab / Left / Right move between buttons.
+local function dialog_default(d)
+  for i, b in ipairs(d.buttons or {}) do if b.primary then return i end end
+  return 1
+end
 function ox.dialog(ui, d)
-  d.sel = d.sel or 1
-  for i, b in ipairs(d.buttons or {}) do if b.primary and not d._sel_set then d.sel, d._sel_set = i, true end end
+  d.sel = d.sel or dialog_default(d)
   local w = math.min(d.width or 320, ui.w - 20)
   local lines = {}
   for line in ((d.text or "") .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
@@ -1118,17 +1122,21 @@ function ox.dialog(ui, d)
     local on = d.sel == i
     ox.button(ui, bx, y + h - 14 - 28, bw, 28, { label = b.label,
       bg = b.primary and ox.theme.accent or nil, color = b.primary and ox.theme.bg or nil,
-      on_click = function() if b.on_click then b.on_click(b) end end })
+      on_click = function() d.sel = nil; if b.on_click then b.on_click(b) end end })
     if on then ui:rrect(bx - 2, y + h - 14 - 30, bw + 4, 32, ox.theme.radius + 2, ox.theme.accent, 1.5) end
     bx = bx - 8
   end
 end
 function ox.dialog_key(d, name, mods)
   local n = #(d.buttons or {})
-  d.sel = d.sel or 1
-  if name == "Escape" then if d.on_cancel then d.on_cancel() end; return true
+  d.sel = d.sel or dialog_default(d)
+  if name == "Escape" then
+    d.sel = nil   -- the next opening starts on the primary button again
+    if d.on_cancel then d.on_cancel() end
+    return true
   elseif name == "Return" or name == "KP_Enter" or name == "space" then
     local b = d.buttons and d.buttons[d.sel]
+    d.sel = nil
     if b and b.on_click then b.on_click(b) end
     return true
   elseif name == "Right" or (name == "Tab" and not (mods and mods.shift)) then
@@ -1153,6 +1161,7 @@ end
 -- indices; the caret may sit at a..e on a line; `next` is where the following
 -- line starts. Pure (tested without a UI).
 function ox.textarea_layout(measure, text, width)
+  width = math.max(width or 0, 0)
   local lines = {}
   local pos = 0
   local logical = {}
@@ -1171,17 +1180,22 @@ function ox.textarea_layout(measure, text, width)
         local mid = (lo + hi + 1) // 2
         if measure(te.sub(l, s, s + mid)) <= width then lo = mid else hi = mid - 1 end
       end
-      local cut = lo
-      -- prefer breaking after the last space inside the fitting part
-      local seg = te.sub(l, s, s + lo)
-      local sp = seg:match("^.*() ")
-      if sp then
-        local k = utf8.len(seg, 1, sp) or sp
-        if k > 0 then cut = k end
+      local cut, forced = lo, false
+      if te.sub(l, s + lo, s + lo + 1) == " " then
+        cut = lo + 1                       -- the fitting part ends right before a space: break there
+      else
+        -- prefer breaking after the last space inside the fitting part
+        local seg = te.sub(l, s, s + lo)
+        local sp = seg:match("^.*() ")
+        local k = sp and (utf8.len(seg, 1, sp) or sp) or 0
+        if k > 0 then cut = k else forced = true end
       end
-      lines[#lines + 1] = { a = pos + s, e = pos + s + cut - 1, next = pos + s + cut, hard = false }
+      -- a space break hides the space (caret stops before it); a forced
+      -- mid-word break keeps every character visible on this line
+      lines[#lines + 1] = { a = pos + s, e = forced and (pos + s + cut) or (pos + s + cut - 1), next = pos + s + cut, hard = false }
       if cut < 1 then cut = 1 end
       s = s + cut
+      if s >= len then break end   -- nothing left (only when even one char overflows)
     end
     pos = pos + len + 1
   end

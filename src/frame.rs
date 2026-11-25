@@ -478,7 +478,7 @@ pub fn op_bounds(ops: &[Op], s: f32, text: &mut Text, pw: i32, ph: i32) -> Vec<O
                 ],
                 Op::Shape { path, stroke, .. } => {
                     let b = path.bounds();
-                    let e = stroke / 2.0 + 1.0;
+                    let e = stroke * 2.0 + 1.0; // miter tips reach up to 2x the width (limit 4);
                     [
                         (b.left() - e).floor() as i32,
                         (b.top() - e).floor() as i32,

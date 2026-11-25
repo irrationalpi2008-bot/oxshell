@@ -2350,6 +2350,54 @@ mod tests {
     }
 
     #[test]
+    fn review_fixes() {
+        let l = lua();
+        l.load(
+            r##"
+            local function m(s) return utf8.len(s) * 10 end
+            local function drawn(text, w)
+                local out = {}
+                for _, L in ipairs(ox.textarea_layout(m, text, w)) do out[#out + 1] = ox.te.sub(text, L.a, L.e) end
+                return out
+            end
+            -- every character stays visible on its line
+            local t = drawn("abcdefghijkl", 50)
+            assert(table.concat(t) == "abcdefghijkl" and #t == 3, table.concat(t, "|"))
+            -- "hello" fits exactly before the space: break there, no empty line
+            t = drawn("hello world", 50)
+            assert(#t == 2 and t[1] == "hello" and t[2] == "world", table.concat(t, "|"))
+            -- a box narrower than one character, and a negative width, terminate
+            assert(#ox.textarea_layout(m, "abc", 5) == 3 and #ox.textarea_layout(m, "abc", -3) == 3)
+            -- grid: cols = 0 is treated as 1; nil holes keep their cell
+            local ui = { measure = function() return 10, 10 end }
+            local got = {}
+            local function cell(n) return { h = 5, draw = function(_, x) got[n] = x end } end
+            ox.grid(ui, { cell("a") }, { w = 100, cols = 0 })
+            assert(got.a == 0)
+            got = {}
+            ox.grid(ui, { cell("a"), nil, cell("c"), n = 3 }, { w = 90, cols = 3 })
+            assert(got.a == 0 and got.c == 60, "hole kept its cell")
+            -- dialog: selection resets after Escape / activation
+            local d = { buttons = { { label = "No" }, { label = "Yes", primary = true } }, on_cancel = function() end }
+            ox.dialog_key(d, "Tab"); ox.dialog_key(d, "Escape")
+            assert(d.sel == nil)
+            ox.dialog_key(d, "Tab")                 -- first key of a new opening: starts at primary, Tab wraps to No
+            assert(d.sel == 1)
+            -- tabbar without an active tab doesn't error
+            local F = ox.focus(); F:begin()
+            local u2 = { measure = function(_, s) return #s * 7, 14 end, rect = function() end, hover = function() return false end,
+                         area = function() end, text = function() end }
+            u2.measure = function(self, s) return #s * 7, 14 end
+            local picked
+            ox.tabbar(u2, 0, 0, 200, 20, { "a", "b" }, nil, { focus = F, on_select = function(i) picked = i end })
+            F:set("tabs"); assert(F:key("Right") and picked == 1)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

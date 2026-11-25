@@ -907,3 +907,20 @@ title event); not against a real sway. Tests: 40.
 `ox.grid` (QML GridLayout: equal or fixed-width columns, rows as tall as
 their tallest cell) and `ox.flow` (QML Flow: wrap when the next item would
 overflow). Both reuse the row/col item format; unit-tested. Tests: 41.
+
+## Review of controls round 2 (independent subagent) — fixed
+
+- `ox.textarea_layout`: forced mid-word breaks hid the last character of each
+  line; a fit ending right before a space cut a character and added an empty
+  line; negative / tiny widths now terminate.
+- `ox.grid`: `cols = 0` looped forever; nil holes dropped later items (use
+  `false`/nil with `items.n`).
+- `ox.dialog`: the selection resets after Escape / activation, so reopening
+  starts on the primary button again.
+- `ox.dropdown`: Up/Down step the way the list reads (focus adjust callbacks
+  now also receive the key name).
+- `ox.tabbar`: no error without an active tab, can't select a tab that is not
+  drawn. `ox.flow` width excludes the trailing spacing.
+- `ui:polyline`: stroke damage bounds cover miter tips (no stale pixels at
+  sharp corners). `ox.sway`: `active_ws` is updated before the event fires.
+- Regression test `review_fixes`. Tests: 42.

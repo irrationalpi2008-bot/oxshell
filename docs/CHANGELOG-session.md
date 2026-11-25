@@ -232,3 +232,23 @@ keys, not an oxshell issue as far as I can tell.
      rects that touch a shape are painted in a scratch pixmap with the
      buffer's origin that fully contains those shapes. Other rects still use
      a rect-sized pixmap (+4 px margin).
+
+## Windows and popups
+
+- `ox.window{}`: xdg_toplevel windows (title, app_id, min size, `close`
+  callback; default close = hide). Size follows the compositor's configure.
+- `ox.popup{parent = panel, rect, anchor, gravity, offset, grab}`: real
+  xdg_popups attached to a layer surface (or window/popup) with an
+  xdg_positioner (flip + slide constraints). With `grab`, the popup grabs the
+  seat using the latest button/key serial and is dismissed by an outside
+  click (`close` callback, `visible` → false). Popups whose parent isn't
+  mapped yet are retried every flush; popups are destroyed before their
+  parent (`remove_panels`).
+- examples/windows: bar → popup menu, bar → settings window. Tested with the
+  virtual pointer: popup opens below the button and outside the bar, item
+  click picks + hides, outside click dismisses; window opens tiled by niri,
+  slider drag + typing inside it work, close button and niri's close-window
+  both hide it. Lock screen still fine.
+- Found while testing: in a nested niri, wtype key releases sometimes arrive
+  late (alacritty repeats the same way), so contrib/nested.sh now sets
+  `repeat-delay 3000`.

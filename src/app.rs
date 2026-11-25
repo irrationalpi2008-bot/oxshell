@@ -2,7 +2,8 @@
 
 use crate::frame::{self, Area, Frame};
 use crate::image::Images;
-use crate::lua::{self, Cmd, Host, Msg, Spec};
+use crate::lua::{self, Cmd, Host, Kind, Msg, Spec};
+use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_positioner;
 use crate::text::Text;
 use mlua::{Function, IntoLuaMulti, Lua, Table, Value};
 use smithay_client_toolkit::{
@@ -21,6 +22,11 @@ use smithay_client_toolkit::{
             Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
         },
         WaylandSurface,
+        xdg::{
+            XdgPositioner, XdgShell, XdgSurface,
+            popup::{Popup, PopupConfigure, PopupHandler},
+            window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
+        },
     },
     shm::{slot::SlotPool, Shm, ShmHandler},
     session_lock::{SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface, SessionLockSurfaceConfigure},
@@ -43,6 +49,8 @@ use std::time::Instant;
 enum Surf {
     Layer(LayerSurface),
     Lock(SessionLockSurface),
+    Window(Window),
+    Popup(Popup),
 }
 
 impl Surf {
@@ -50,12 +58,16 @@ impl Surf {
         match self {
             Surf::Layer(l) => l.wl_surface(),
             Surf::Lock(l) => l.wl_surface(),
+            Surf::Window(w) => w.wl_surface(),
+            Surf::Popup(p) => p.wl_surface(),
         }
     }
     fn commit(&self) {
         match self {
             Surf::Layer(l) => l.commit(),
             Surf::Lock(l) => l.wl_surface().commit(),
+            Surf::Window(w) => w.commit(),
+            Surf::Popup(p) => p.wl_surface().commit(),
         }
     }
     fn layer(&self) -> Option<&LayerSurface> {
@@ -178,6 +190,12 @@ pub struct App {
     resync: bool,
     viewporter: Option<WpViewporter>,
     frac_mgr: Option<WpFractionalScaleManagerV1>,
+    xdg: Option<XdgShell>,
+    seat: Option<wl_seat::WlSeat>,
+    /// serial of the latest button press / key press (popup grabs need one)
+    last_serial: Option<u32>,
+    /// surface that received the latest pointer button press
+    last_input: Option<wl_surface::WlSurface>,
     /// OXSHELL_STATS counters: surface commits, damaged bytes, draw() calls
     pub stats: Stats,
 }
@@ -229,6 +247,10 @@ impl App {
             resync: false,
             viewporter: globals.bind(qh, 1..=1, NoEvents).ok(),
             frac_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
+            xdg: XdgShell::bind(globals, qh).ok(),
+            seat: None,
+            last_serial: None,
+            last_input: None,
             stats: Stats::default(),
         })
     }
@@ -311,12 +333,17 @@ impl App {
         ls.commit();
         let output_name = output.as_ref().map(|o| self.output_name(o)).unwrap_or_default();
         let frac = self.frac_for(ls.wl_surface());
-        self.panels.push(Panel {
+        self.panels.push(Self::blank_panel(spec, Surf::Layer(ls), output_name, o.width, o.height, scale, frac));
+    }
+
+    fn blank_panel(spec: &Rc<Spec>, layer: Surf, output_name: String, w: u32, h: u32, scale: i32,
+                   frac: Option<(wp_fractional_scale_v1::WpFractionalScaleV1, WpViewport)>) -> Panel {
+        Panel {
             spec: spec.clone(),
-            layer: Surf::Layer(ls),
+            layer,
             output_name,
-            w: o.width,
-            h: o.height,
+            w,
+            h,
             scale,
             configured: false,
             dirty: true,
@@ -332,7 +359,92 @@ impl App {
             prev_geom: (0, 0, 0.0),
             bufs: vec![],
             busy_since: None,
-        });
+        }
+    }
+
+    /// A regular window (xdg_toplevel).
+    fn create_window(&mut self, spec: &Rc<Spec>) {
+        let Some(xdg) = self.xdg.as_ref() else {
+            eprintln!("oxshell: compositor has no xdg_wm_base; ox.window unavailable");
+            return;
+        };
+        let o = spec.opts.borrow().clone();
+        let surface = self.compositor.create_surface(&self.qh);
+        let win = xdg.create_window(surface, WindowDecorations::RequestServer, &self.qh);
+        win.set_title(o.title.clone());
+        win.set_app_id(o.app_id.clone());
+        win.set_min_size(o.min_size);
+        win.commit();
+        let frac = self.frac_for(win.wl_surface());
+        self.panels.push(Self::blank_panel(spec, Surf::Window(win), String::new(), o.width.max(1), o.height.max(1), 1, frac));
+    }
+
+    /// A popup attached to a visible instance of its parent panel; false if
+    /// the parent isn't there yet (retried on later flushes).
+    fn create_popup(&mut self, spec: &Rc<Spec>) -> bool {
+        let Some(xdg) = self.xdg.as_ref() else { return false };
+        let o = spec.opts.borrow().clone();
+        let Some(pid) = o.parent else { return false };
+        // prefer the parent instance that was clicked last (bars on several outputs)
+        let parent = self
+            .panels
+            .iter()
+            .position(|p| p.spec.id == pid && p.configured && Some(p.layer.wl()) == self.last_input.as_ref())
+            .or_else(|| self.panels.iter().position(|p| p.spec.id == pid && p.configured));
+        let Some(pi) = parent else { return false };
+        let Ok(pos) = XdgPositioner::new(xdg) else { return false };
+        pos.set_size(o.width.max(1) as i32, o.height.max(1) as i32);
+        pos.set_anchor_rect(o.rect[0], o.rect[1], o.rect[2], o.rect[3]);
+        pos.set_anchor(edge_anchor(&o.anchor));
+        pos.set_gravity(edge_gravity(&o.gravity));
+        pos.set_offset(o.offset.0, o.offset.1);
+        pos.set_constraint_adjustment(
+            xdg_positioner::ConstraintAdjustment::FlipX
+                | xdg_positioner::ConstraintAdjustment::FlipY
+                | xdg_positioner::ConstraintAdjustment::SlideX
+                | xdg_positioner::ConstraintAdjustment::SlideY,
+        );
+        let surface = self.compositor.create_surface(&self.qh);
+        let parent_xdg = match &self.panels[pi].layer {
+            Surf::Window(w) => Some(w.xdg_surface().clone()),
+            Surf::Popup(p) => Some(p.xdg_surface().clone()),
+            _ => None,
+        };
+        let Ok(popup) = Popup::from_surface(parent_xdg.as_ref(), &pos, &self.qh, surface, xdg) else { return false };
+        if let Surf::Layer(l) = &self.panels[pi].layer {
+            l.get_popup(popup.xdg_popup());
+        }
+        if o.grab {
+            if let (Some(seat), Some(serial)) = (self.seat.as_ref(), self.last_serial) {
+                popup.xdg_popup().grab(seat, serial);
+            }
+        }
+        let (scale, output_name) = (self.panels[pi].scale, self.panels[pi].output_name.clone());
+        popup.wl_surface().set_buffer_scale(scale);
+        popup.wl_surface().commit();
+        let frac = self.frac_for(popup.wl_surface());
+        self.panels.push(Self::blank_panel(spec, Surf::Popup(popup), output_name, o.width.max(1), o.height.max(1), scale, frac));
+        true
+    }
+
+    /// Remove panels matching `pred`, destroying popups of removed panels first
+    /// (a popup must not outlive its parent surface).
+    fn remove_panels(&mut self, pred: impl Fn(&Panel) -> bool) {
+        let gone: Vec<u64> = self.panels.iter().filter(|p| pred(p)).map(|p| p.spec.id).collect();
+        if gone.is_empty() {
+            return;
+        }
+        loop {
+            let before = self.panels.len();
+            let parents: Vec<u64> = self.panels.iter().filter(|p| pred(p)).map(|p| p.spec.id).collect();
+            self.panels.retain(|p| {
+                !(matches!(p.layer, Surf::Popup(_)) && p.spec.opts.borrow().parent.is_some_and(|id| parents.contains(&id) || gone.contains(&id)))
+            });
+            if self.panels.len() == before {
+                break;
+            }
+        }
+        self.panels.retain(|p| !pred(p));
     }
 
     fn do_lock(&mut self, spec: Rc<Spec>) {
@@ -370,28 +482,7 @@ impl App {
         let frac = self.frac_for(&surface);
         let ls = lock.create_lock_surface(surface, &output, &self.qh);
         let output_name = self.output_name(&output);
-        self.panels.push(Panel {
-            spec,
-            layer: Surf::Lock(ls),
-            output_name,
-            w: 0,
-            h: 0,
-            scale,
-            configured: false,
-            dirty: true,
-            frame_pending: None,
-            areas: vec![],
-            mouse: None,
-            down: false,
-            pool: None,
-            frac,
-            fscale: 0.0,
-            prev_ops: vec![],
-            prev_bounds: vec![],
-            prev_geom: (0, 0, 0.0),
-            bufs: vec![],
-            busy_since: None,
-        });
+        self.panels.push(Self::blank_panel(&spec, Surf::Lock(ls), output_name, 0, 0, scale, frac));
     }
 
     /// Exiting while locked would leave the compositor locked with no client.
@@ -472,13 +563,22 @@ impl App {
 
     fn sync_spec(&mut self, id: u64) {
         let before = self.panels.len();
-        self.panels.retain(|p| p.spec.id != id);
+        self.remove_panels(|p| p.spec.id == id);
         if self.panels.len() != before {
             trim();
         }
         let Some(spec) = self.specs.get(&id).cloned() else { return };
         if !spec.visible.get() {
             return;
+        }
+        let kind = spec.opts.borrow().kind;
+        match kind {
+            Kind::Window => return self.create_window(&spec),
+            Kind::Popup => {
+                self.create_popup(&spec);
+                return;
+            }
+            Kind::Layer => {}
         }
         let screen = spec.opts.borrow().screen.clone();
         match screen.as_deref() {
@@ -524,6 +624,17 @@ impl App {
                 }
             }
         }
+        // visible popups waiting for their parent to appear
+        let waiting: Vec<Rc<Spec>> = self
+            .specs
+            .values()
+            .filter(|s| s.visible.get() && s.opts.borrow().kind == Kind::Popup)
+            .filter(|s| !self.panels.iter().any(|p| p.spec.id == s.id))
+            .cloned()
+            .collect();
+        for s in waiting {
+            self.create_popup(&s);
+        }
         if std::mem::take(&mut self.resync) {
             // visible screen-less panels whose surface the compositor closed
             // (output unplugged / turned off) get a new one
@@ -531,6 +642,7 @@ impl App {
                 .specs
                 .values()
                 .filter(|s| s.visible.get())
+                .filter(|s| s.opts.borrow().kind == Kind::Layer)
                 .filter(|s| matches!(s.opts.borrow().screen.as_deref(), None | Some("focused") | Some("")))
                 .filter(|s| !self.panels.iter().any(|p| p.spec.id == s.id))
                 .map(|s| s.id)
@@ -826,6 +938,38 @@ impl App {
     }
 }
 
+fn edge_anchor(s: &str) -> xdg_positioner::Anchor {
+    use xdg_positioner::Anchor as A;
+    let (t, b, l, r) = (s.contains("top"), s.contains("bottom"), s.contains("left"), s.contains("right"));
+    match (t, b, l, r) {
+        (true, _, true, _) => A::TopLeft,
+        (true, _, _, true) => A::TopRight,
+        (_, true, true, _) => A::BottomLeft,
+        (_, true, _, true) => A::BottomRight,
+        (true, ..) => A::Top,
+        (_, true, ..) => A::Bottom,
+        (_, _, true, _) => A::Left,
+        (_, _, _, true) => A::Right,
+        _ => A::None,
+    }
+}
+
+fn edge_gravity(s: &str) -> xdg_positioner::Gravity {
+    use xdg_positioner::Gravity as G;
+    let (t, b, l, r) = (s.contains("top"), s.contains("bottom"), s.contains("left"), s.contains("right"));
+    match (t, b, l, r) {
+        (true, _, true, _) => G::TopLeft,
+        (true, _, _, true) => G::TopRight,
+        (_, true, true, _) => G::BottomLeft,
+        (_, true, _, true) => G::BottomRight,
+        (true, ..) => G::Top,
+        (_, true, ..) => G::Bottom,
+        (_, _, true, _) => G::Left,
+        (_, _, _, true) => G::Right,
+        _ => G::None,
+    }
+}
+
 /// Layer-shell forbids a 0 size unless both opposite edges are anchored.
 fn valid_size(anchor: Anchor, w: u32, h: u32) -> (u32, u32) {
     let w = if w == 0 && !(anchor.contains(Anchor::LEFT) && anchor.contains(Anchor::RIGHT)) { 1 } else { w };
@@ -890,14 +1034,14 @@ impl OutputHandler for App {
     }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         let name = self.output_name(&o);
-        self.panels.retain(|p| p.output_name.is_empty() || p.output_name != name);
+        self.remove_panels(|p| matches!(p.layer, Surf::Layer(_) | Surf::Lock(_)) && !p.output_name.is_empty() && p.output_name == name);
         self.refresh_outputs();
     }
 }
 
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        self.panels.retain(|p| p.layer.layer() != Some(layer));
+        self.remove_panels(|p| p.layer.layer() == Some(layer));
         self.resync = true;
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
@@ -912,6 +1056,67 @@ impl LayerShellHandler for App {
             // the next draw is neither skipped nor partial
             p.prev_geom = (0, 0, 0.0);
         }
+    }
+}
+
+impl App {
+    fn closed_by_compositor(&mut self, s: &wl_surface::WlSurface) {
+        let Some(i) = self.panel_of(s) else { return };
+        let spec = self.panels[i].spec.clone();
+        spec.visible.set(false);
+        let id = spec.id;
+        self.sync_spec(id);
+        let f: Option<Function> = spec.on_close.borrow().as_ref().and_then(|k| self.lua.registry_value(k).ok());
+        if let Some(f) = f {
+            self.call(&f, ());
+        }
+    }
+}
+
+impl WindowHandler for App {
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, w: &Window) {
+        // close() decides; without one the window is hidden (p:show() reopens it)
+        let Some(i) = self.panel_of(w.wl_surface()) else { return };
+        let spec = self.panels[i].spec.clone();
+        let f: Option<Function> = spec.on_close.borrow().as_ref().and_then(|k| self.lua.registry_value(k).ok());
+        match f {
+            Some(f) => {
+                self.call(&f, ());
+            }
+            None => {
+                spec.visible.set(false);
+                self.sync_spec(spec.id);
+            }
+        }
+    }
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, w: &Window, c: WindowConfigure, _: u32) {
+        if let Some(p) = self.panels.iter_mut().find(|p| p.layer.wl() == w.wl_surface()) {
+            let o = p.spec.opts.borrow();
+            p.w = c.new_size.0.map(|v| v.get()).unwrap_or(if p.configured { p.w } else { o.width.max(1) });
+            p.h = c.new_size.1.map(|v| v.get()).unwrap_or(if p.configured { p.h } else { o.height.max(1) });
+            drop(o);
+            p.configured = true;
+            p.dirty = true;
+            p.frame_pending = None;
+            p.prev_geom = (0, 0, 0.0);
+        }
+    }
+}
+
+impl PopupHandler for App {
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, popup: &Popup, c: PopupConfigure) {
+        if let Some(p) = self.panels.iter_mut().find(|p| p.layer.wl() == popup.wl_surface()) {
+            p.w = c.width.max(1) as u32;
+            p.h = c.height.max(1) as u32;
+            p.configured = true;
+            p.dirty = true;
+            p.frame_pending = None;
+            p.prev_geom = (0, 0, 0.0);
+        }
+    }
+    fn done(&mut self, _: &Connection, _: &QueueHandle<Self>, popup: &Popup) {
+        let s = popup.wl_surface().clone();
+        self.closed_by_compositor(&s);
     }
 }
 
@@ -962,6 +1167,9 @@ impl SeatHandler for App {
     }
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
+        if self.seat.is_none() {
+            self.seat = Some(seat.clone());
+        }
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = self
                 .seat_state
@@ -1009,7 +1217,8 @@ impl KeyboardHandler for App {
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
         self.kb_focus = None;
     }
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, ev: KeyEvent) {
+        self.last_serial = Some(serial);
         self.key(ev);
     }
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
@@ -1095,7 +1304,9 @@ impl PointerHandler for App {
                         self.end_grab(Some(pos));
                     }
                 }
-                PointerEventKind::Press { button, .. } => {
+                PointerEventKind::Press { button, serial, .. } => {
+                    self.last_serial = Some(serial);
+                    self.last_input = Some(ev.surface.clone());
                     self.panels[i].mouse = Some(pos);
                     if button == 0x110 {
                         self.panels[i].down = true;

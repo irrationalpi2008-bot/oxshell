@@ -40,6 +40,40 @@ p:redraw()
 `text` the UTF-8 it produces (nil for control keys), `mods = {ctrl, alt, shift, super}`.
 Key repeat is handled for you.
 
+### Windows and popups
+
+```lua
+local win = ox.window{
+  title = "Settings", app_id = "my.settings",   -- for the compositor's window rules
+  width = 480, height = 320, min_width =, min_height =,
+  draw = function(ui) end, key = function(name, text, mods) end,
+  close = function() win:hide() end,          -- compositor asked to close (default: hide)
+  visible = true,
+}
+
+local menu = ox.popup{
+  parent = bar,                                -- a panel, window or popup
+  rect = { x = 4, y = 0, w = 80, h = 26 },     -- area of the parent to attach to (e.g. a button)
+  anchor = "bottom left",                     -- point of `rect` to attach to
+  gravity = "bottom right",                   -- direction the popup extends from there
+  offset = { 0, 4 }, width = 200, height = 150,
+  grab = true,                                 -- take input; a click elsewhere dismisses it
+  draw = function(ui) end, key = ..., close = function() end,   -- close: dismissed
+  visible = false,
+}
+menu:show() / menu:hide() / menu:toggle()
+```
+
+Windows are ordinary `xdg_toplevel`s: the compositor tiles, decorates and
+sizes them (`ui.w`/`ui.h` follow its configure). Popups are `xdg_popup`s:
+they can extend outside the parent surface, the compositor flips/slides them
+to stay on screen, and with `grab` they receive keyboard input and are
+dismissed on an outside click (then `close` runs and `visible` becomes
+false). A popup is attached to the instance of its parent that was clicked
+last (bars on several outputs). Changing a popup's options with `p:set{}`
+recreates it. Both use the same `draw` / `ui` / damage machinery as panels.
+See `examples/windows`.
+
 ### Reactive panels and `ox.state`
 
 ```lua

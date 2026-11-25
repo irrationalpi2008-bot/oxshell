@@ -93,6 +93,8 @@ Editing any `.lua` file in the config directory hot-reloads the shell.
 | Quickshell                        | oxshell                                               |
 |-----------------------------------|-------------------------------------------------------|
 | `PanelWindow` / `WlrLayershell`   | `ox.panel{anchor, layer, exclusive, keyboard, margin}`|
+| `FloatingWindow`                  | `ox.window{title, app_id, width, height}` (xdg_toplevel) |
+| `PopupWindow`                     | `ox.popup{parent, rect, anchor, gravity, grab}` (xdg_popup) |
 | `Variants { model: screens }`     | `screen = "all"` (follows hotplug)                     |
 | `mask: Region {}`                 | `passthrough = true`                                  |
 | `Process` / `StdioCollector`      | `ox.run`, `ox.spawn{line=}`, `ox.exec`, `ox.sh`       |
@@ -142,8 +144,8 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 
 Polkit agent, greetd greeter, PipeWire native bindings (use `wpctl`),
 Bluetooth/NetworkManager *control* (state is available read-only through
-`ox.bluetooth` / `ox.network`; actions via `ox.dbus` or CLIs), xdg-popup (popups are layer surfaces placed with
-`ox.popup_margin`), rich text markup, IME (text-input-v3), GPU rendering.
+`ox.bluetooth` / `ox.network`; actions via `ox.dbus` or CLIs)
+rich text markup, IME (text-input-v3), GPU rendering.
 
 ## Layout
 

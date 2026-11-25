@@ -59,6 +59,26 @@ pub struct PanelOpts {
     /// like lazy for redraw triggers (no redraw on every callback), but normal
     /// double-buffered damage rendering; driven by ox.state writes / redraw()
     pub reactive: bool,
+    /// layer-shell panel, regular window (xdg_toplevel) or popup (xdg_popup)
+    pub kind: Kind,
+    /// windows: title, app id, minimum size
+    pub title: String,
+    pub app_id: String,
+    pub min_size: Option<(u32, u32)>,
+    /// popups: parent panel spec id, anchor rect in the parent (logical px),
+    /// gravity, offset, and whether to grab input (dismiss on outside click)
+    pub parent: Option<u64>,
+    pub rect: [i32; 4],
+    pub gravity: String,
+    pub offset: (i32, i32),
+    pub grab: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Layer,
+    Window,
+    Popup,
 }
 
 pub struct Spec {
@@ -67,6 +87,8 @@ pub struct Spec {
     pub on_key: RefCell<Option<RegistryKey>>,
     pub opts: RefCell<PanelOpts>,
     pub visible: Cell<bool>,
+    /// windows/popups: called when the compositor closes / dismisses them
+    pub on_close: RefCell<Option<RegistryKey>>,
 }
 
 struct Proc {
@@ -330,7 +352,40 @@ pub fn parse_opts(t: &Table, base: Option<PanelOpts>) -> mlua::Result<PanelOpts>
         passthrough: false,
         lazy: false,
         reactive: false,
+        kind: Kind::Layer,
+        title: String::new(),
+        app_id: "oxshell".into(),
+        min_size: None,
+        parent: None,
+        rect: [0, 0, 1, 1],
+        gravity: String::new(),
+        offset: (0, 0),
+        grab: true,
     });
+    if let Some(v) = t.get::<Option<String>>("title")? {
+        o.title = v;
+    }
+    if let Some(v) = t.get::<Option<String>>("app_id")? {
+        o.app_id = v;
+    }
+    if let (Some(w), Some(h)) = (t.get::<Option<u32>>("min_width")?, t.get::<Option<u32>>("min_height")?) {
+        o.min_size = Some((w, h));
+    }
+    if let Some(r) = t.get::<Option<Table>>("rect")? {
+        let g = |k: &str, i: i64, d: i32| -> mlua::Result<i32> {
+            Ok(r.get::<Option<f64>>(k)?.or(r.get::<Option<f64>>(i)?).map(|v| v.round() as i32).unwrap_or(d))
+        };
+        o.rect = [g("x", 1, 0)?, g("y", 2, 0)?, g("w", 3, 1)?.max(1), g("h", 4, 1)?.max(1)];
+    }
+    if let Some(v) = t.get::<Option<String>>("gravity")? {
+        o.gravity = v;
+    }
+    if let Some(off) = t.get::<Option<Table>>("offset")? {
+        o.offset = (off.get::<Option<i32>>(1)?.unwrap_or(0), off.get::<Option<i32>>(2)?.unwrap_or(0));
+    }
+    if let Some(v) = t.get::<Option<bool>>("grab")? {
+        o.grab = v;
+    }
     if let Some(v) = t.get::<Option<bool>>("reactive")? {
         o.reactive = v;
     }
@@ -415,7 +470,8 @@ impl UserData for PanelRef {
             let old = this.0.opts.borrow().clone();
             let o = parse_opts(&t, Some(old.clone()))?;
             // size / margin / exclusive changes can be applied in place
-            let in_place = o.anchor == old.anchor
+            let in_place = o.kind == Kind::Layer
+                && o.anchor == old.anchor
                 && o.layer == old.layer
                 && o.namespace == old.namespace
                 && o.screen == old.screen
@@ -425,6 +481,9 @@ impl UserData for PanelRef {
             *this.0.opts.borrow_mut() = o;
             if let Some(k) = t.get::<Option<Function>>("key")? {
                 *this.0.on_key.borrow_mut() = Some(lua.create_registry_value(k)?);
+            }
+            if let Some(k) = t.get::<Option<Function>>("close")? {
+                *this.0.on_close.borrow_mut() = Some(lua.create_registry_value(k)?);
             }
             if !in_place {
                 host(lua).cmds.push(Cmd::Sync(this.0.id));
@@ -497,12 +556,68 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 on_key: RefCell::new(on_key),
                 opts: RefCell::new(opts),
                 visible: Cell::new(visible),
+                on_close: RefCell::new(None),
             });
             host(lua).cmds.push(Cmd::Panel(spec.clone()));
             Ok(PanelRef(spec))
         })?,
     )?;
 
+    // ox.window{title, app_id, width, height, min_width, min_height, draw, key, close, visible}
+    // ox.popup{parent = panel, rect = {x, y, w, h}, anchor = "bottom", gravity, offset = {dx, dy},
+    //          width, height, grab = true, draw, key, close, visible = false}
+    fn make(lua: &Lua, t: Table, kind: Kind) -> mlua::Result<PanelRef> {
+        let draw: Function = t.get("draw")?;
+        let mut opts = parse_opts(&t, None)?;
+        opts.kind = kind;
+        let mut visible = t.get::<Option<bool>>("visible")?.unwrap_or(true);
+        match kind {
+            Kind::Window => {
+                if t.get::<Option<u32>>("width")?.is_none() {
+                    opts.width = 480;
+                }
+                if t.get::<Option<u32>>("height")?.is_none() {
+                    opts.height = 320;
+                }
+                if opts.namespace == "oxshell" && opts.title.is_empty() {
+                    opts.title = "oxshell".into();
+                }
+            }
+            Kind::Popup => {
+                let parent = t.get::<mlua::AnyUserData>("parent").map_err(|_| mlua::Error::runtime("popup: parent = <panel> required"))?;
+                opts.parent = Some(parent.borrow::<PanelRef>()?.0.id);
+                if t.get::<Option<String>>("anchor")?.is_none() {
+                    opts.anchor = "bottom".into();
+                }
+                if opts.gravity.is_empty() {
+                    opts.gravity = opts.anchor.clone();
+                }
+                if t.get::<Option<u32>>("height")?.is_none() {
+                    opts.height = 200;
+                }
+                if opts.width == 0 {
+                    opts.width = 200;
+                }
+                visible = t.get::<Option<bool>>("visible")?.unwrap_or(false);
+            }
+            Kind::Layer => {}
+        }
+        let on_key = t.get::<Option<Function>>("key")?.map(|f| lua.create_registry_value(f)).transpose()?;
+        let on_close = t.get::<Option<Function>>("close")?.map(|f| lua.create_registry_value(f)).transpose()?;
+        let id = host(lua).id();
+        let spec = Rc::new(Spec {
+            id,
+            draw: lua.create_registry_value(draw)?,
+            on_key: RefCell::new(on_key),
+            opts: RefCell::new(opts),
+            visible: Cell::new(visible),
+            on_close: RefCell::new(on_close),
+        });
+        host(lua).cmds.push(Cmd::Panel(spec.clone()));
+        Ok(PanelRef(spec))
+    }
+    ox.set("window", lua.create_function(|lua, t: Table| make(lua, t, Kind::Window))?)?;
+    ox.set("popup", lua.create_function(|lua, t: Table| make(lua, t, Kind::Popup))?)?;
     ox.set("timer", lua.create_function(|lua, (ms, f): (u64, Function)| timer(lua, ms, f, false, false))?)?;
     ox.set(
         "every",
@@ -789,6 +904,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 on_key: RefCell::new(on_key),
                 opts: RefCell::new(opts),
                 visible: Cell::new(true),
+                on_close: RefCell::new(None),
             });
             host(lua).cmds.push(Cmd::Lock(spec));
             Ok(())

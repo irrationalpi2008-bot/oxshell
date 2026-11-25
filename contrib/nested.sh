@@ -38,6 +38,13 @@ hotkey-overlay {
     skip-at-startup
 }
 prefer-no-csd
+input {
+    keyboard {
+        // wtype's key releases sometimes arrive late in a nested niri (any
+        // client repeats the key); a long delay keeps tests deterministic
+        repeat-delay 3000
+    }
+}
 EOF
   # a config error makes niri fall back to its default config (which spawns
   # programs): validate first

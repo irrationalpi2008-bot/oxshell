@@ -467,6 +467,8 @@ const LIBS: &[(&str, &str)] = &[
     ("ox.hyprland", include_str!("lib/hyprland.lua")),
     ("ox.upower", include_str!("lib/upower.lua")),
     ("ox.apps", include_str!("lib/apps.lua")),
+    ("ox.bluetooth", include_str!("lib/bluetooth.lua")),
+    ("ox.network", include_str!("lib/network.lua")),
 ];
 
 pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {

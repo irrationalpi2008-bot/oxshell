@@ -173,3 +173,12 @@ Final numbers (termshell, nested 945×1026 @1, 60 s idle):
 `ox.stats()` returns `{frames, bytes_damaged, draws, rss_kb}` (totals since
 start; RSS from /proc/self/statm). App mirrors its counters into the Lua host
 on each commit.
+
+## Extra 2 — Bluetooth and network modules
+
+`require("ox.bluetooth")` (BlueZ ObjectManager: adapter, devices, battery) and
+`require("ox.network")` (NetworkManager: state, connectivity, primary
+connection, Wi-Fi SSID/strength). Read-only; any signal from the service is
+debounced (250/300 ms) into a full re-read, then `ox.emit("bluetooth"|"network")`.
+Checked nested against the real system bus (read-only calls): adapter + 2
+devices, Wi-Fi SSID and strength, events fire. RSS +~1 MB with both loaded.

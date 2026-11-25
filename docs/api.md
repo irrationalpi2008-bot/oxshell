@@ -280,4 +280,18 @@ local hypr = require("ox.hyprland")    -- hypr.available, hypr.workspaces, hypr.
 local up = require("ox.upower")        -- up.percent, up.state, up.time_to_empty, up.time_to_full, up.present
                                         -- events: ox.on("upower", fn(U))
 local apps = require("ox.apps")        -- apps.list() -> entries; apps.launch(entry, {terminal = {"kitty"}})
+local bt = require("ox.bluetooth")     -- bt.available, bt.powered, bt.adapter {path, name, address, powered, discovering},
+                                        -- bt.devices {path, name, address, icon, paired, connected, trusted, battery},
+                                        -- bt.connected(), bt.refresh()      events: ox.on("bluetooth", fn(B))
+local net = require("ox.network")      -- net.available, net.state ("connected"|"connecting"|"disconnected"|...),
+                                        -- net.connectivity ("full"|"limited"|"portal"|"none"), net.wifi_enabled,
+                                        -- net.primary {id, type = "wifi"|"ethernet"|"vpn"|..., device},
+                                        -- net.wifi {ssid, strength, frequency}, net.refresh()
+                                        -- events: ox.on("network", fn(N))
 ```
+
+`ox.bluetooth` and `ox.network` are read-only (state + change events over the
+system bus, via `ox.dbus`); signals are debounced and trigger a full re-read.
+To change things, call the services yourself, e.g.
+`ox.exec({"bluetoothctl", "power", "on"})` or `ox.dbus.call` on
+`org.bluez.Device1.Connect`.

@@ -197,6 +197,11 @@ pub fn register_callback(lua: &Lua, f: Option<Function>, persistent: bool) -> ml
     Ok(id)
 }
 
+/// Drop a registered callback (later messages for `id` are ignored).
+pub fn forget_callback(lua: &Lua, id: u64) {
+    host(lua).callbacks.remove(&id);
+}
+
 /// Resolve a callback message into (function, args).
 pub fn callback_msg(lua: &Lua, id: u64, args: &serde_json::Value) -> Option<(Function, mlua::MultiValue)> {
     let f: Function = {

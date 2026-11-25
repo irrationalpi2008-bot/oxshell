@@ -434,8 +434,9 @@ ox.dbus.get({ bus = "system", dest = "org.freedesktop.UPower",
 ox.dbus.get_all({ bus, dest, path, iface }, function(props, err) end)
 ox.dbus.call({ bus, dest, path, iface, method, sig = "su", args = { "x", 1 } },
              function(results, err) end)          -- results is a list
-ox.dbus.watch({ bus, rule = "type='signal',interface='...'" },
+local w = ox.dbus.watch({ bus, rule = "type='signal',interface='...'" },
               function(msg) end)                  -- {sender, path, iface, member, args}
+ox.dbus.unwatch(w)                                -- stop it
 ```
 
 Signatures support basic types, `v` (inferred), arrays, `a{..}` dicts and

@@ -384,4 +384,6 @@ ox.dbus = {}
 function ox.dbus.get(q, cb) end
 function ox.dbus.get_all(q, cb) end
 function ox.dbus.call(q, cb) end
+---@return integer id
 function ox.dbus.watch(q, cb) end
+function ox.dbus.unwatch(id) end

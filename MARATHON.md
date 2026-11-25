@@ -24,7 +24,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Hot reload: syntax-check every .lua before re-exec; keep the running shell if the new config is broken
 - [x] Config errors visible: when shell.lua fails to load, show an error panel with the message
 - [x] `oxshell check [-c NAME | -p PATH]`: syntax-check a config without starting it
-- [ ] `ox.dbus.watch` returns an id; `ox.dbus.unwatch(id)` stops delivery
+- [x] `ox.dbus.watch` returns an id; `ox.dbus.unwatch(id)` stops delivery
 - [ ] Reuse a scratch pixmap for shape damage rects instead of allocating per frame
 
 ## Needs human

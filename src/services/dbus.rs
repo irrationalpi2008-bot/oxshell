@@ -343,6 +343,10 @@ pub fn install(lua: &Lua, ox: &Table, tx: Sender<Msg>) -> mlua::Result<()> {
                         "member": h.member().map(|x| x.to_string()),
                         "args": body_json(&m),
                     });
+                    // unwatched: dropping the iterator removes the match rule
+                    if UNWATCHED.lock().map(|u| u.contains(&id)).unwrap_or(false) {
+                        break;
+                    }
                     if tx.send(Msg::Callback(id, json!([msg]))).is_err() {
                         break;
                     }
@@ -352,9 +356,24 @@ pub fn install(lua: &Lua, ox: &Table, tx: Sender<Msg>) -> mlua::Result<()> {
         })?,
     )?;
 
+    // ox.dbus.unwatch(id): stop a watch (no more callbacks; the match rule
+    // goes away with the next message the watcher thread sees)
+    d.set(
+        "unwatch",
+        lua.create_function(|lua, id: u64| {
+            if let Ok(mut u) = UNWATCHED.lock() {
+                u.insert(id);
+            }
+            lua::forget_callback(lua, id);
+            Ok(())
+        })?,
+    )?;
+
     ox.set("dbus", d)?;
     Ok(())
 }
+
+static UNWATCHED: std::sync::Mutex<std::collections::BTreeSet<u64>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 #[cfg(test)]
 mod tests {

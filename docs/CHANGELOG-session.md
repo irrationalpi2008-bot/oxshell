@@ -592,3 +592,10 @@ layouts correct, today highlighted).
   and traceback in that panel instead of leaving an empty screen.
 - `oxshell [-c NAME | -p PATH] check`: syntax-checks the config, exit 1 on
   errors (termshell: ok; a broken file: file:line message).
+
+## ox.dbus.unwatch
+
+`ox.dbus.watch` returns an id; `ox.dbus.unwatch(id)` drops the callback and
+the watcher thread ends (removing its match rule) at the next message.
+Tested with gdbus-emitted signals on the sandbox bus: 3 delivered, unwatch,
+3 more ignored.

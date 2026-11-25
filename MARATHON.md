@@ -139,7 +139,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [ ] `ox.tabbar` closable tabs (`close = true`, `on_close(i)`, middle-click closes)
 - [ ] `ox.prompt`: a dialog with a text field and OK / Cancel (QML Dialog + TextField)
 - [ ] Check `cargo build --release` warnings (none expected) and `cargo doc` for the public Rust API comments
-- [ ] Soak the termshell port once more with the new prelude (RSS / CPU idle numbers in SUMMARY)
+- [x] Termshell re-soak with the new prelude: 24.9 MB RSS, Lua heap 0.65 -> 0.73 MB, ~0.3 % CPU idle (10 ticks in 30 s), 34 frames in 30 s
 
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.

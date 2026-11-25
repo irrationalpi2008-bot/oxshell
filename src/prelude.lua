@@ -258,7 +258,11 @@ function ox.smooth(st, key, target, ms, o)
   if not m then m = {}; st._smooth = m end
   local e = m[key]
   if not e then e = { v = target, to = target }; m[key] = e; return target end
-  if e.to ~= target then
+  if e.to ~= target and e.t0 and (ox.now() - e.t0) * 1000 < 20 and e.last_to == target then
+    -- the target flips back and forth every frame (two widgets sharing a key): stop animating, just follow
+    e.v, e.to, e.t0 = target, target, nil
+  elseif e.to ~= target then
+    e.last_to = e.to
     e.from, e.to, e.t0, e.ms = e.v, target, ox.now(), ms or 150
     if not e.timer then
       e.timer = ox.every(16, function()
@@ -497,8 +501,12 @@ local function th(o, k) local v = o[k]; if v == nil then v = ox.theme[k] end; re
 -- `disabled = true` on a widget: drawn dimmed, no input, not focusable (QML `enabled: false`)
 -- animation state of widgets that glide (opt-in `animate = true`), keyed by id or position
 local glide_state = {}
-local function glide(o, key, target, x, y)
-  return ox.smooth(glide_state, (o.id or (x .. "," .. y)) .. key, target, o.animate_ms or 140, { redraw = o.redraw })
+-- `animate = true` needs an `id` unique across all panels (add `scope = "panel-name"` to
+-- separate equal ids); without one the widget is drawn without animation, so two
+-- widgets can never fight over one animation entry.
+local function glide(o, key, target)
+  if not o.id then return target end
+  return ox.smooth(glide_state, (o.scope or "") .. "|" .. o.id .. key, target, o.animate_ms or 140, { redraw = o.redraw })
 end
 local function unfocus(o, id)   -- a disabled widget must not keep keyboard focus
   if o.focus and o.focus:is(id) then o.focus.current = nil end
@@ -778,8 +786,9 @@ function ox.toggle(ui, x, y, w, h, on, o)
   local c = function(k) return off and dim(th(o, k)) or th(o, k) end
   local r = h / 2 - 2
   if o.animate then
-    local t = glide(o, ":toggle", on and 1 or 0, x, y)   -- 0 = off, 1 = on: knob slides, colour fades
-    ui:rrect(x, y, w, h, h / 2, ox.mix(c("track"), c("accent"), t))
+    local t = glide(o, ":toggle", on and 1 or 0)   -- 0 = off, 1 = on: knob slides, colour fades
+    local ok, mixed = pcall(ox.mix, c("track"), c("accent"), t)   -- ox.mix only knows #rrggbb
+    ui:rrect(x, y, w, h, h / 2, ok and mixed or (t >= 0.5 and c("accent") or c("track")))
     ui:circle(x + 2 + r + (w - 4 - 2 * r) * t, y + h / 2, r, c("knob"))
   else
     ui:rrect(x, y, w, h, h / 2, on and c("accent") or c("track"))
@@ -1168,6 +1177,8 @@ local function textedit_impl(st, name, text, mods, o)
     end)
     return "edit"
   elseif text and text ~= "" and not ctrl and not mods.alt and not mods.super then
+    if not o.multiline then text = text:gsub("[\r\n]", "") end   -- single-line fields never hold newlines
+    if text == "" then return nil end
     te.insert(st, text)
     return "edit"
   end
@@ -1243,10 +1254,10 @@ function ox.textedit(st, name, text, mods, o)
   return r
 end
 
--- ox.textedit_ime(state, ev): apply a panel `ime` event (text-input-v3) to a
+-- ox.textedit_ime(state, ev, {multiline = false}): apply a panel `ime` event (text-input-v3) to a
 -- text field state: deletes around the cursor, commits text, keeps the
 -- preedit (shown underlined by ox.textfield). Returns true if text changed.
-function ox.textedit_ime(st, ev)
+function ox.textedit_ime(st, ev, o)
   st.text = st.text or ""
   local n = te.len(st.text)
   st.cursor = math.max(0, math.min(n, st.cursor or n))
@@ -1268,7 +1279,11 @@ function ox.textedit_ime(st, ev)
     st.text = te.sub(st.text, 0, a) .. te.sub(st.text, b, n)
     st.cursor, st.sel, changed = a, nil, true
   end
-  if ev.commit and ev.commit ~= "" then te.insert(st, ev.commit); changed = true end
+  if ev.commit and ev.commit ~= "" then
+    local c = ev.commit
+    if not (o and o.multiline) then c = c:gsub("[\r\n]", "") end
+    if c ~= "" then te.insert(st, c); changed = true end
+  end
   st.preedit = (ev.preedit ~= "" and ev.preedit) or nil
   if changed then undo_mark(st) end
   return changed
@@ -1446,8 +1461,8 @@ function ox.tabbar(ui, x, y, w, h, tabs, active, o)
   end
   if o.animate and active_range then
     -- the underline glides from the previous tab to the new one
-    local ux = glide(o, ":ux", active_range[1], x, y)
-    local uw = glide(o, ":uw", active_range[2], x, y)
+    local ux = glide(o, ":ux", active_range[1])
+    local uw = glide(o, ":uw", active_range[2])
     ui:rect(ux, y + h - 2, uw, 2, th(o, "accent"))
   end
   if o.focus then
@@ -2199,23 +2214,26 @@ end
 -- ox.list_key(st, items, name, {on_activate, page = rows}) -> handled
 --   Up / Down / Page_Up (Prior) / Page_Down (Next) / Home / End / Return.
 -- section headers ({ header = "Title" }) and { disabled = true } items can't be selected
-local function skippable(it) return type(it) == "table" and (it.header ~= nil or it.disabled == true) end
-local function settle(items, s, dir)   -- nearest selectable index from s, looking in `dir` first
+local function skippable(it, o)
+  if o and o.sections == false then return false end   -- ox.table rows are plain data
+  return type(it) == "table" and (it.header ~= nil or it.disabled == true)
+end
+local function settle(items, s, dir, o)   -- nearest selectable index from s, looking in `dir` first
   local n = #items
   if n == 0 then return 0 end
   s = math.max(1, math.min(n, s))
   for _, d in ipairs({ dir, -dir }) do
     local i = s
     while i >= 1 and i <= n do
-      if not skippable(items[i]) then return i end
+      if not skippable(items[i], o) then return i end
       i = i + d
     end
   end
   return s   -- nothing selectable
 end
-local function list_clamp(st, n, rows, rh, items)
+local function list_clamp(st, n, rows, rh, items, o)
   st.sel = math.max(n > 0 and 1 or 0, math.min(n, st.sel or 1))
-  if items and n > 0 and skippable(items[st.sel]) then st.sel = settle(items, st.sel, 1) end
+  if items and n > 0 and skippable(items[st.sel], o) then st.sel = settle(items, st.sel, 1, o) end
   st.offset = st.offset or 0
   if st._follow and st.sel > 0 then
     scroll_stop(st)
@@ -2229,15 +2247,15 @@ function ox.list(ui, x, y, w, h, items, st, o)
   o = o or {}
   local rh = o.row_h or 24
   st._rh, st._rows = rh, math.max(1, math.floor(h / rh))
-  list_clamp(st, #items, h / rh, rh, items)
+  list_clamp(st, #items, h / rh, rh, items, o)
   local label = o.label or function(it) return type(it) == "table" and (it.label or it.name or "") or tostring(it) end
   local draw_row = o.draw_row or function(ui, it, rx, ry, rw, rhh, selected, hovered)
-    if type(it) == "table" and it.header ~= nil then   -- section header: dim, bold, not interactive
+    if o.sections ~= false and type(it) == "table" and it.header ~= nil then   -- section header: dim, bold, not interactive
       local title = it.header == true and label(it) or tostring(it.header)
       ox.textc(ui, rx + 8, ry, rhh, title, { color = o.header_color or "#808080", bold = true, maxw = rw - 16 })
       return
     end
-    local off = type(it) == "table" and it.disabled == true
+    local off = o.sections ~= false and type(it) == "table" and it.disabled == true
     if (selected or hovered) and not off then ui:rect(rx, ry, rw, rhh, selected and (o.sel_color or ox.theme.pressed) or ox.theme.hover) end
     ox.textc(ui, rx + 8, ry, rhh, label(it), { color = off and "#606060" or (o.color or ox.theme.fg), maxw = rw - 16 })
   end
@@ -2248,12 +2266,12 @@ function ox.list(ui, x, y, w, h, items, st, o)
       local ry = cy + (i - 1) * rh
       draw_row(ui, items[i], cx, ry, w - 6, rh, i == st.sel, ui:hover(cx, ry, w - 6, rh))
       local handlers = { click = function(_, _, _, count)
-        if skippable(items[i]) then return end   -- headers / disabled rows ignore clicks
+        if skippable(items[i], o) then return end   -- headers / disabled rows ignore clicks
         st.sel = i
         if o.on_reorder then st._pending = { i = i, count = count or 1 }; return end   -- decided on release
         if o.on_activate and (not o.double_click or count >= 2) then o.on_activate(items[i], i) end
       end }
-      if o.on_reorder then
+      if o.on_reorder and not skippable(items[i], o) then
         -- drag a row over others: on_reorder(from, to) once per row crossed
         handlers.drag = function(_, my)
           local from = st._drag or i
@@ -2296,15 +2314,15 @@ function ox.list_key(st, items, name, o)
   elseif name == "Home" then s = 1
   elseif name == "End" then s = n; dir = -1
   elseif (name == "Return" or name == "KP_Enter") and n > 0 then
-    if o.on_activate and not skippable(items[s]) then o.on_activate(items[s], s) end
+    if o.on_activate and not skippable(items[s], o) then o.on_activate(items[s], s) end
     return true
   else
     return false
   end
   st.sel = math.max(n > 0 and 1 or 0, math.min(n, s))
-  if n > 0 and skippable(items[st.sel]) then
-    local t = settle(items, st.sel, dir)
-    if not skippable(items[t]) then st.sel = t else st.sel = s_old or st.sel end
+  if n > 0 and skippable(items[st.sel], o) then
+    local t = settle(items, st.sel, dir, o)
+    if not skippable(items[t], o) then st.sel = t else st.sel = s_old or st.sel end
   end
   st._follow = true   -- next draw scrolls the selection into view
   return true
@@ -2345,8 +2363,9 @@ function ox.table(ui, x, y, w, h, rows, st, o)
     if c.align == "center" then return math.max(cx, cx + math.floor((size[i] - tw) / 2)) end
     return cx
   end
-  -- header
+  -- header (clipped to the table, so an over-wide column can't draw outside it)
   ui:rect(x, y, w, header_h, ox.theme.hover)
+  ui:push_clip(x, y, w, header_h)
   for i, c in ipairs(cols) do
     local title = c.title or ""
     if o.sort and o.sort.col == i then title = title .. (o.sort.desc and " ▼" or " ▲") end
@@ -2355,16 +2374,28 @@ function ox.table(ui, x, y, w, h, rows, st, o)
     if o.on_sort then
       ui:area(x + pos[i] - 4, y, size[i] + 8, header_h, { click = function() o.on_sort(i) end })
     end
-    if o.resizable and i < #cols then
-      -- grab the gap right of the column: dragging sets its width (registered after the sort area, so it wins)
-      local edge = x + pos[i] + size[i]
-      local left = x + pos[i]
+  end
+  if o.resizable then
+    -- handles go in after every sort area (later areas win clicks), each grabbing the gap right of its column
+    local minw = o.min_col_w or 30
+    for i = 1, #cols - 1 do
+      local left, edge = x + pos[i], x + pos[i] + size[i]
       ui:area(edge - 3, y, 10, header_h, { cursor = "ew-resize", click = function() end,
-        drag = function(mx) colw[i] = math.max(o.min_col_w or 30, math.floor(mx - left)); st._colw_dirty = true end })
+        drag = function(mx)
+          local g = st._rz
+          if not g or g.i ~= i then g = { i = i, dx = mx - edge, x0 = mx }; st._rz = g end   -- grab offset: a press alone moves nothing
+          if not g.moved and math.abs(mx - g.x0) < 2 then return end
+          g.moved = true
+          -- never wider than what leaves the other columns their minimum
+          local room = bar_w - 16 - (left - x - 8) - (#cols - i) * (minw + 8)
+          colw[i] = math.max(minw, math.min(math.floor(mx - g.dx - left), room))
+        end,
+        release = function() st._rz = nil end })
     end
   end
+  ui:pop_clip()
   ox.list(ui, x, y + header_h, w, h - header_h, rows, st, {
-    row_h = rh, on_activate = o.on_activate, double_click = o.double_click, smooth = o.smooth, redraw = o.redraw,
+    row_h = rh, on_activate = o.on_activate, double_click = o.double_click, smooth = o.smooth, redraw = o.redraw, sections = false,
     step = o.step,
     draw_row = function(ui, row, rx, ry, rw, rhh, selected, hovered)
       if selected or hovered then ui:rect(rx, ry, rw, rhh, selected and ox.theme.pressed or ox.theme.hover) end

@@ -307,7 +307,8 @@ from a handler lets the key through; `ox.shortcut_label("ctrl+q")` -> "Ctrl+Q"
 for menu items.
 
 `ox.toggle` and `ox.tabbar` take `animate = true` (knob / underline glide over `animate_ms`,
-default 140, through `ox.smooth`; give an `id`, and `redraw = fn` in reactive panels).
+default 140, through `ox.smooth`). It needs an `id` that is unique across panels (`scope = "panel"`
+separates equal ids); without an `id` the widget is drawn without animation. `redraw = fn` for reactive panels.
 
 Every control accepts `disabled = true` (QML `enabled: false`): drawn dimmed,
 no input areas, skipped by `ox.focus`.

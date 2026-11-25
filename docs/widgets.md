@@ -3,8 +3,12 @@
 Every widget is a plain Lua function called from `draw`: `ox.name(ui, x, y, w, h, …)`.
 Widgets own no state — you keep the value and pass it in each frame; the
 callback (`on_change`, `on_select`, …) tells you what the user did. Common options:
-`focus = F, id = "name"` (register with an [`ox.focus`](api.md) helper), `disabled = true`,
-`tooltip = "text", parent = panel` (buttons, checkbox, radio). Colours default to `ox.theme`
+`focus = F, id = "name"` (register with an [`ox.focus`](api.md) helper), `disabled = true`
+(button, toggle, slider, rangeslider, checkbox, radio, dropdown, spinbox, textfield),
+`tooltip = "text", parent = panel` (buttons, checkbox, radio). Opt-ins: `animate = true` on
+`ox.toggle` / `ox.tabbar` (needs an `id` unique across panels; `scope = "…"` separates equal ids),
+`resizable = true` on `ox.table`, `smooth = true` on `ox.scroll` / `ox.list` / `ox.table`,
+and `{ header = "…" }` / `{ disabled = true }` items in `ox.list` (not in `ox.table`). Colours default to `ox.theme`
 (`ox.theme_apply("nord")` swaps presets). Details and options: [api.md](api.md).
 
 | widget | you keep | callback | notes |

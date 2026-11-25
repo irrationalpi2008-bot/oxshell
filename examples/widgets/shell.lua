@@ -34,7 +34,7 @@ panel = ox.panel{
   -- input methods (fcitx5 / ibus via text-input-v3): commit / preedit text
   ime = function(ev)
     if F:is("field") then ox.textedit_ime(st.field, ev)
-    elseif F:is("area") then ox.textedit_ime(st.area, ev) end
+    elseif F:is("area") then ox.textedit_ime(st.area, ev, { multiline = true }) end
   end,
   key = function(name, text, mods)
     if st.confirm then return ox.dialog_key(st.dialog, name, mods) end

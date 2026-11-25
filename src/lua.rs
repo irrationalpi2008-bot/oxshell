@@ -3004,9 +3004,11 @@ mod tests {
             local edge
             for _, a in ipairs(areas) do if a.t.drag then edge = a end end
             assert(edge, "resize handle registered")
+            edge.t.drag(108)                         -- press on the column edge (8 + 100): nothing moves yet
             edge.t.drag(60)                          -- column 1 starts at x = 8 (padding): width 52
             assert(st2.colw[1] == 52, tostring(st2.colw[1]))
             edge.t.drag(5); assert(st2.colw[1] == 30, "min width")
+            edge.t.release()
             texts = {}
             ox.table(ui, 0, 0, 300, 100, rows, st2, o2)
             local x_b
@@ -3250,15 +3252,15 @@ mod tests {
                     elseif r == 8 then
                         ox.textedit(st, ({ "a", "c", "x", "v", "z", "y" })[rnd(6)], nil, { ctrl = true, shift = rnd(3) == 1 }, o)
                     elseif r == 9 then
-                        ox.textedit_ime(st, { commit = chars[rnd(#chars)], preedit = rnd(2) == 1 and "ni" or "", delete_before = rnd(3) == 1 and rnd(4) or 0 })
+                        ox.textedit_ime(st, { commit = chars[rnd(#chars)], preedit = rnd(2) == 1 and "ni" or "", delete_before = rnd(3) == 1 and rnd(4) or 0 }, o)
                     else
                         st.sel = rnd(3) == 1 and rnd(10) or nil   -- callers may leave stale selections
                     end
                     local n = utf8.len(st.text)
                     assert(n, "text stays valid UTF-8 at step " .. step)
                     assert(st.cursor >= 0 and st.cursor <= n, "cursor in range at step " .. step .. ": " .. st.cursor .. "/" .. n)
-                    if st.sel then assert(st.sel >= 0 and st.sel <= n + 20) end
-                    if not multiline and (st.text:find("\n") and false) then error("unreachable") end
+                    if st.sel and r ~= 10 then assert(st.sel >= 0 and st.sel <= n, "selection in range at step " .. step) end
+                    if not multiline then assert(not st.text:find("\n"), "single-line text never holds a newline (step " .. step .. ")") end
                     assert(#(st._undo or {}) <= 100)
                 end
             end
@@ -3277,6 +3279,7 @@ mod tests {
             local function rnd(n) seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n + 1 end
             local atoms = { "a", "bb", "ccc", " ", "  ", "\n", "ä", "語", "word", "x" }
             local function m(s) return utf8.len(s) * 10 end
+            local shared = {}
             for iter = 1, 400 do
                 local parts = {}
                 for i = 1, rnd(30) do parts[i] = atoms[rnd(#atoms)] end
@@ -3298,8 +3301,9 @@ mod tests {
                 local stripped = text:gsub("[ \n]", "")
                 assert((joined:gsub("[ \n]", "")) == stripped, ("no visible character is lost in %q w=%d"):format(text, width))
                 -- cached layout equals the plain one
-                local cached = ox.textarea_layout(m, text, width, {})
+                local cached = ox.textarea_layout(m, text, width, width == 50 and shared or {})
                 assert(#cached == #L)
+                for i = 1, #L do assert(cached[i].a == L[i].a and cached[i].e == L[i].e and cached[i].next == L[i].next and cached[i].hard == L[i].hard, "cache equals plain, line " .. i) end
             end
             "##,
         )
@@ -3334,7 +3338,7 @@ mod tests {
                 for i = 1, n do natural = natural + sizes[i] end
                 if total_grow > 0 and avail > natural then
                     local last = n
-                    assert(math.abs(pos[last] + size[last] - avail) < 1e-6 or pos[last] + size[last] <= avail + 1e-6,
+                    assert(math.abs(pos[last] + size[last] - avail) < 1e-6,
                         ("growers fill the space: ends at %s of %s"):format(pos[last] + size[last], avail))
                 end
             end
@@ -3402,7 +3406,88 @@ mod tests {
             -- all headers: nothing selectable, nothing breaks
             local hs = { { header = "a" }, { header = "b" } }
             local st2 = {}
-            ox.list(ui, 0, 0, 100, 50, hs, st2, o); ox.list_key(st2, hs, "Down"); ox.list_key(st2, hs, "Return")
+            ox.list(ui, 0, 0, 100, 50, hs, st2, o); local s0 = st2.sel
+            ox.list_key(st2, hs, "Down", o); ox.list_key(st2, hs, "Return", o); ox.list_key(st2, hs, "Next", o)
+            assert(act == nil and st2.sel == s0, "all headers: nothing activates, selection unchanged")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn review_round5_fixes() {
+        let l = lua();
+        l.load(
+            r##"
+            local now = 0
+            function ox.now() return now end
+            local areas = {}
+            local ui = { w = 300, h = 200 }
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:text() end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, y = y, w = w, t = t } end
+
+            -- animate without an id: static, no shared state, no timers; colours like "#fff" don't error
+            local before = 0; for _ in pairs(ox._t) do before = before + 1 end
+            ox.toggle(ui, 0, 0, 40, 20, true, { animate = true })
+            ox.toggle(ui, 0, 0, 40, 20, false, { animate = true })
+            ox.toggle(ui, 0, 0, 40, 20, true, { animate = true, id = "z", accent = "#fff" })
+            ox.toggle(ui, 0, 0, 40, 20, false, { animate = true, id = "z", accent = "#fff" })
+            -- two panels flipping one shared key every frame must not keep a timer alive forever
+            for i = 1, 50 do
+                now = now + 0.001
+                ox.toggle(ui, 0, 0, 40, 20, i % 2 == 0, { animate = true, id = "shared" })
+            end
+            now = now + 1; flush()
+            local after = 0; for _ in pairs(ox._t) do after = after + 1 end
+            assert(after <= before + 1, "no runaway animation timers: " .. after)
+
+            -- table resize: a bare press moves nothing; handles sit above sort areas; width is capped
+            local rows = { { a = 1, b = 2, c = 3 } }
+            local o = { resizable = true, header_h = 20, on_sort = function() end, columns = {
+                { title = "A", key = "a", w = 100 }, { title = "B", key = "b", w = 80 }, { title = "C", key = "c", grow = 1 } } }
+            local st = {}
+            areas = {}
+            ox.table(ui, 0, 0, 300, 100, rows, st, o)
+            local handles = {}
+            for idx, a in ipairs(areas) do if a.t.drag and a.t.cursor == "ew-resize" then handles[#handles + 1] = { idx = idx, a = a } end end
+            assert(#handles == 2, "two handles")
+            local last_sort = 0
+            for idx, a in ipairs(areas) do if a.t.click and not a.t.drag and a.y == 0 then last_sort = idx end end
+            assert(handles[1].idx > last_sort, "handles registered after every sort area")
+            handles[1].a.t.drag(8 + 100 + 4); assert(st.colw[1] == nil, "a press alone doesn't resize")
+            handles[1].a.t.drag(8 + 100 + 4 + 40); assert(st.colw[1] == 140, "moves with the pointer: " .. tostring(st.colw[1]))
+            handles[1].a.t.drag(5000)
+            assert(st.colw[1] <= 300 - 6 - 16 - 38, "capped so the other columns keep room: " .. st.colw[1])
+            handles[1].a.t.release(); assert(st._rz == nil)
+
+            -- reorder: header rows can't be dragged; table rows with a `disabled` field stay clickable
+            local items = { { header = "H" }, "a", "b" }
+            local moved = 0
+            areas = {}
+            ox.list(ui, 0, 0, 100, 100, items, {}, { row_h = 20, on_reorder = function() moved = moved + 1 end })
+            assert(not areas[1].t.drag and areas[2].t.drag, "no drag handler on the header row")
+            local act
+            areas = {}
+            ox.table(ui, 0, 0, 200, 100, { { name = "x", disabled = true } }, {}, { columns = { { title = "n", key = "name", grow = 1 } },
+                on_activate = function(r) act = r.name end, header_h = 20, row_h = 20 })
+            for _, a in ipairs(areas) do if a.y == 20 and a.t.click then a.t.click("left", 5, 25, 1) end end
+            assert(act == "x", "data rows are never inert in ox.table")
+
+            -- single-line fields drop newlines from typed text and IME commits
+            local f = { text = "ab", cursor = 2 }
+            assert(ox.textedit(f, "x", "x\n", {}, {}) == "edit" and f.text == "abx")
+            ox.textedit_ime(f, { commit = "y\nz", preedit = "" })
+            assert(f.text == "abxyz", f.text)
+            ox.textedit_ime(f, { commit = "\n", preedit = "" }, { multiline = true })
+            assert(f.text == "abxyz\n")
             "##,
         )
         .exec()

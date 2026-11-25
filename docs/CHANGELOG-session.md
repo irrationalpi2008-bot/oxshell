@@ -1036,3 +1036,11 @@ The damage fuzz now also draws open stroked polylines (sharp miter corners, widt
 ox.sway reconnect checked: after the fake sway server was killed and restarted, the module re-subscribed within ~2 s and a `focus_workspace` round trip worked again.
 
 `ox.list` section headers (`{header = "Title"}`) and disabled rows (`{disabled = true}`): not selectable / clickable, keyboard moves skip them, initial selection settles on the first selectable row. Tests: 62.
+
+## Review of round 5 (fourth independent subagent) — fixed
+
+- `animate = true` needs an `id` (optionally `scope`); without one there is no shared entry, so two panels can't fight over a key; `ox.smooth` stops restarting when a target flips every frame (no endless 60 Hz redraw); `#fff`-style colours no longer raise in the animated toggle.
+- `ox.table` resize: a bare press moves nothing (grab offset), handles are registered after every sort area, widths are capped so the other columns keep their minimum, the header is clipped to the table.
+- `ox.list`: header / disabled rows can't be dragged with `on_reorder`; `sections = false` (used by `ox.table`) disables the header / disabled-row convention so data rows with a `disabled` field stay clickable.
+- Single-line text fields never receive newlines from typed text or IME commits (`ox.textedit_ime(st, ev, {multiline})`).
+- Tests tightened (fuzz assertion that was dead, layout fill, cache equality, all-headers case) plus `review_round5_fixes`. Tests: 63.

@@ -1,12 +1,12 @@
 # Tutorial: a bar with workspaces, clock, volume slider and launcher
 
-Four small steps, each a complete config you can run. The full files live in
+Five small steps, each a complete config you can run. The full files live in
 [`examples/tutorial/`](../examples/tutorial); every snippet below is taken
 from them.
 
 ```bash
 cargo build --release
-target/release/oxshell -p examples/tutorial/1-clock      # step 1 … 4-launcher
+target/release/oxshell -p examples/tutorial/1-clock      # step 1 … 5-popup
 ```
 
 Save any `.lua` file while it runs and oxshell hot-reloads.
@@ -223,6 +223,47 @@ launcher to a compositor key, e.g. in niri:
 ```kdl
 Mod+D { spawn "oxshell" "-p" "/path/to/examples/tutorial/4-launcher" "msg" "launcher" "toggle"; }
 ```
+
+## 5. A popup
+
+[`5-popup/shell.lua`](../examples/tutorial/5-popup/shell.lua) turns the
+clock into a button that opens a calendar *popup*: a surface attached to
+the bar, allowed to extend below it, closed by clicking anywhere else.
+
+```lua
+cal = ox.popup{
+  parent = bar,
+  rect = { x = 0, y = 3, w = 100, h = 22 }, anchor = "bottom right", gravity = "bottom left",
+  offset = { 0, 6 }, width = 7 * 32 + 24, height = 7 * 28 + 52, visible = false,
+  draw = function(ui)
+    ...
+    ui:area(0, 0, ui.w, ui.h, { wheel = function(dir) cal_month = cal_month + (dir == "down" and 1 or -1) end })
+  end,
+}
+```
+
+- `rect` is the part of the parent the popup hangs from (the clock button,
+  in bar coordinates); `anchor` picks the point of that rect, `gravity` the
+  direction the popup grows. The compositor flips or slides it to keep it
+  on screen.
+- Popups grab input by default: a click outside closes them (`visible`
+  becomes false), which is exactly what a calendar or menu wants.
+- The clock's position depends on the bar width, so the popup is
+  re-anchored just before it opens:
+
+```lua
+function toggle_calendar()
+  if not cal.visible then
+    cal_month = 0
+    cal:set{ rect = { x = clock_x - 6, y = 3, w = 100, h = 22 } }
+  end
+  cal:toggle()
+end
+```
+
+`clock_x` is remembered by the bar's `draw`. For a regular, movable window
+instead (settings dialogs and the like) use `ox.window{ title = ..., draw = ... }`
+— see [`examples/windows`](../examples/windows).
 
 ## Where next
 

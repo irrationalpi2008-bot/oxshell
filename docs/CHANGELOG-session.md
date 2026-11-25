@@ -574,3 +574,10 @@ Right-clicking a tray icon in examples/minimal opens its DBusMenu as an
 mnemonic underscores removed); clicking an item sends the DBusMenu event and
 closes it. Tested with injected `tray` / `tray-menu` events and the virtual
 pointer (the sandbox bus has no tray apps).
+
+## Tutorial step 5: popups
+
+examples/tutorial/5-popup + docs/tutorial.md chapter: clock button →
+calendar popup anchored under it (re-anchored before opening), wheel
+changes the month, outside click closes. Checked nested (Nov/Dec 2026
+layouts correct, today highlighted).

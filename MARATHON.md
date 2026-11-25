@@ -109,7 +109,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [ ] `ox.table_key` helper: Up/Down/Page/Home/End/Return plus sort-column keys
 - [ ] Column resizing by dragging header edges in `ox.table` (opt-in `resizable`)
 - [ ] `ox.toggle` knob slide and `ox.tabbar` underline glide through `ox.smooth` (opt-in `animate`)
-- [ ] Docs: one page listing every widget with a screenshot-free description + state shape (docs/widgets.md)
+- [x] docs/widgets.md: one-page widget reference with state shapes
 
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.

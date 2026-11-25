@@ -1,0 +1,45 @@
+# Widget reference (one page)
+
+Every widget is a plain Lua function called from `draw`: `ox.name(ui, x, y, w, h, …)`.
+Widgets own no state — you keep the value and pass it in each frame; the
+callback (`on_change`, `on_select`, …) tells you what the user did. Common options:
+`focus = F, id = "name"` (register with an [`ox.focus`](api.md) helper), `disabled = true`,
+`tooltip = "text", parent = panel` (buttons, checkbox, radio). Colours default to `ox.theme`
+(`ox.theme_apply("nord")` swaps presets). Details and options: [api.md](api.md).
+
+| widget | you keep | callback | notes |
+|---|---|---|---|
+| `ox.button(ui,x,y,w,h,{label,icon,bg,…})` | – | `on_click(btn)` | returns hovered |
+| `ox.toggle(ui,x,y,w,h,on)` | `on` boolean | `on_change(new)` | switch |
+| `ox.checkbox(ui,x,y,w,h,checked,{label})` | `checked` | `on_change(new)` | whole box clickable |
+| `ox.radio(ui,x,y,w,h,selected,{label})` | which one is selected | `on_select()` | one call per option |
+| `ox.slider(ui,x,y,w,h,value,{min,max,step,vertical})` | `value` | `on_change(v)` | drag, wheel, arrows |
+| `ox.rangeslider(ui,x,y,w,h,st,{…})` | `st = {lo, hi}` | `on_change(lo, hi)` | `minimum_gap`, snaps to `step` |
+| `ox.spinbox(ui,x,y,w,h,value,{min,max,step})` | `value` | `on_change(v)` | − value +, wheel |
+| `ox.progress(ui,x,y,w,h,value01 \| nil)` | – | – | `nil` = indeterminate |
+| `ox.spinner(ui,x,y,size)` | – | – | busy indicator, redraws itself |
+| `ox.dropdown(ui,x,y,w,h,st,{parent,items})` | `st = {value}` | `on_change(value, i)` | needs `parent` panel for the menu |
+| `ox.tabbar(ui,x,y,w,h,tabs,active)` | `active` index | `on_select(i, tab)` | returns tab x-ranges |
+| `ox.textfield(ui,x,y,w,h,st,{secret})` | `st = {text, cursor, sel}` | keys → `ox.textedit` | IME via `ox.textedit_ime` |
+| `ox.textarea(ui,x,y,w,h,st)` | `st = {text, cursor, sel, offset}` | keys → `ox.textedit(…,{multiline=true})` | wraps, scrolls, undo |
+| `ox.list(ui,x,y,w,h,items,st,{row_h,draw_row})` | `st = {sel, offset}` | `on_activate(item, i)`, `on_reorder(from, to)` | keys → `ox.list_key` |
+| `ox.table(ui,x,y,w,h,rows,st,{columns})` | `st = {sel, offset}`, `sort`, `rows` | `on_sort(col)`, `on_activate` | `ox.table_sorted` |
+| `ox.scroll(ui,x,y,w,h,content_h,st,draw)` | `st = {offset}` | – | wheel, bar drag, `smooth` |
+| `ox.calendar(ui,x,y,w,h,st)` | `st = {year, month, sel}` | `on_select(y, m, d)` | keys → `ox.calendar_key` |
+| `ox.menu{parent,items}` | the menu object | item `on_click` | `m:open(rect)`, submenus, type-ahead |
+| `ox.tooltip(ui,x,y,w,h,text,{parent})` | – | – | hover delay |
+| `ox.dialog(ui,{title,text,buttons})` | `{sel}` inside the dialog table | button `on_click`, `on_cancel` | draw last; keys → `ox.dialog_key` |
+
+Layout: `ox.row`, `ox.col` (flex), `ox.grid` (columns), `ox.flow` (wrapping).
+Helpers: `ox.shortcuts` (key bindings), `ox.smooth` (eased values), `ox.animate`, `ox.focus`.
+
+Keyboard pattern for a window / panel with controls:
+
+```lua
+key = function(name, text, mods)
+  if dialog_open then return ox.dialog_key(dialog, name, mods) end
+  if keys(name, text, mods) then return end          -- ox.shortcuts
+  if F:key(name, mods) then return end               -- Tab / Shift+Tab / Return / arrows
+  if F:is("name") then ox.textedit(form.name, name, text, mods) end
+end
+```

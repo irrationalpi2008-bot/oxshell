@@ -296,6 +296,7 @@ end,
 ## Where next
 
 - [`docs/api.md`](api.md): everything on `ui` and `ox`.
+- [`docs/widgets.md`](widgets.md): every widget on one page, with the state each one needs.
 - [`examples/widgets`](../examples/widgets): every widget on one panel.
 - [`examples/termshell`](../examples/termshell): a complete shell (bar,
   launcher, notifications, tray, OSD, lock screen).

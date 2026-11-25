@@ -4,13 +4,15 @@
 --   Views   — ox.gridview (apps), ox.tree (this folder, lazy), ox.swipeview
 --   Drawing — ui:path, ui:arc rings, ui:push_transform, image effects, rounded clipping
 --   Colours — ox.colorpicker, ox.palette of an image, readable text on each swatch
+--   More    — ox.fuzzy app search, ox.pie / ox.ring, toasts, a drawer, a drag-and-drop target
 -- Keys: Tab / Shift+Tab switch tabs, arrows drive the focused view, Escape quits. GALLERY_TAB=n opens tab n.
 --   oxshell -p examples/gallery
 ox.theme_apply("tokyonight")
 local T = ox.theme
 local S = require("ox.sysinfo").start{ interval = 1000, history = 60 }
-local tabs = { "Charts", "Text", "Views", "Drawing", "Colours" }
-local st = { tab = tonumber(ox.env("GALLERY_TAB") or "") or 1, grid = {}, tree = { sel = "1" }, swipe = {}, color = { color = "#7aa2f7" }, md = { offset = 0 } }
+local tabs = { "Charts", "Text", "Views", "Drawing", "Colours", "More" }
+local st = { tab = tonumber(ox.env("GALLERY_TAB") or "") or 1, grid = {}, tree = { sel = "1" }, swipe = {}, color = { color = "#7aa2f7" }, md = { offset = 0 },
+            search = { text = "", cursor = 0 }, results = { sel = 1 }, dropped = nil }
 local win
 ox.on("sysinfo", function() if win and st.tab == 1 then win:redraw() end end)
 
@@ -141,6 +143,45 @@ pages[5] = function(ui, x, y, w, h)
   ox.textc(ui, x + 270, y + 150, 20, "ox.palette: dominant colours", { color = ox.alpha(T.fg, 0.6) })
 end
 
+local drawer = ox.drawer{ edge = "right", size = 260, draw = function(ui, x, y, w, h, d)
+  ui:text(x + 18, y + 18, "Drawer", { bold = true, size = 16, color = T.fg })
+  ox.ring(ui, x + w / 2, y + 120, 50, (S.cpu or 0) / 100, { label = true, width = 10 })
+  ui:text(x + 18, y + 190, "Escape or click outside", { color = ox.alpha(T.fg, 0.6) })
+end }
+
+pages[6] = function(ui, x, y, w, h)
+  local lw = math.floor(w * 0.5)
+  ox.textfield(ui, x, y, lw, 30, st.search, { placeholder = "type to search apps…" })
+  local results = ox.fuzzy(st.search.text, apps, { key = function(a) return a.name or a.label or "" end, limit = 60 })
+  st.found = results
+  ox.list(ui, x, y + 38, lw, h - 38, results, st.results, { row_h = 26,
+    on_activate = function(r) ox.toast("Would launch " .. r.text) end,
+    draw_row = function(ui, r, rx, ry, rw, rh, selected, hovered)
+      if selected or hovered then ui:rect(rx, ry, rw, rh, selected and T.pressed or T.hover) end
+      if r.item.icon then ui:image(rx + 6, ry + 4, 18, 18, r.item.icon) end
+      ox.spans(ui, rx + 30, ry + 5, ox.fuzzy_spans(r.text, r.positions, { color = T.fg }), { maxw = rw - 36 })
+    end })
+  local rx = x + lw + 14
+  local rw = w - lw - 14
+  ox.pie(ui, rx, y, rw, 120, { { value = S.mem.used or 1, label = "used" }, { value = S.mem.available or 1, label = "free" } },
+    { donut = 0.6, center = string.format("%.0f%%", S.mem.percent or 0), format = function(v, sh) return S.human(v) .. string.format(" (%.0f%%)", sh * 100) end })
+  ox.ring(ui, rx + 40, y + 170, 34, (S.cpu or 0) / 100, { label = true })
+  ox.ring(ui, rx + 120, y + 170, 34, nil, {})
+  ox.button(ui, rx, y + 220, rw, 28, { label = "show a toast", on_click = function()
+    ox.toast("Saved at " .. os.date("%H:%M:%S"), { action = { "Undo", function() ox.toast("Undone") end } })
+  end })
+  ox.button(ui, rx, y + 254, rw, 28, { label = "open the drawer", on_click = function() drawer:open() end })
+  local dx, dy, ok = ui:drag()
+  ui:rrect(rx, y + 290, rw, h - 290, 8, dx and (ok and "#2d4f2d" or "#4f2d2d") or T.hover)
+  ui:rrect(rx, y + 290, rw, h - 290, 8, ox.alpha(T.fg, 0.3), 1)
+  ui:text(rx + 10, y + 300, st.dropped or "drop files here", { wrap = rw - 20, color = ox.alpha(T.fg, 0.8), size = 11 })
+  ui:area(rx, y + 290, rw, h - 290, { drop = function(data)
+    local paths = ox.uri_list_paths(data)
+    st.dropped = #paths > 0 and table.concat(paths, "\n") or data
+  end })
+  ox.toasts(ui, x, y + h, lw, {})
+end
+
 win = ox.window{
   title = "oxshell gallery", app_id = "oxshell.gallery", width = 640, height = 470, min_width = 560, min_height = 440,
   close = function() ox.quit() end,
@@ -149,6 +190,11 @@ win = ox.window{
     if name == "Tab" or name == "ISO_Left_Tab" then
       local d = (mods and mods.shift or name == "ISO_Left_Tab") and -1 or 1
       st.tab = (st.tab - 1 + d) % #tabs + 1
+      return
+    end
+    if st.tab == 6 then
+      if ox.list_key(st.results, st.found or {}, name, { on_activate = function(r) ox.toast("Would launch " .. r.text) end }) then return end
+      ox.textedit(st.search, name, text, mods or {}, { on_change = function() st.results.sel = 1 end })
       return
     end
     if st.tab == 3 then

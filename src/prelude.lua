@@ -3044,8 +3044,10 @@ function ox.textarea(ui, x, y, w, h, st, o)
     st._follow = nil
   end
   st._seen_cursor, st._seen_text = st.cursor, st.text
-  ui:rrect(x, y, w, h, ox.theme.radius, o.bg or ox.theme.bg)
-  ui:rrect(x, y, w, h, ox.theme.radius, focused and (o.accent or ox.theme.accent) or (o.border or ox.theme.track), 1)
+  if not o.plain then   -- plain = no background or frame (ox.selectable)
+    ui:rrect(x, y, w, h, ox.theme.radius, o.bg or ox.theme.bg)
+    ui:rrect(x, y, w, h, ox.theme.radius, focused and (o.accent or ox.theme.accent) or (o.border or ox.theme.track), 1)
+  end
   local first_draw = true
   ox.scroll(ui, cx, cy, cw, ch, content_h, st, function(ui, _, sy)
     local tx = x + pad + gut
@@ -3086,7 +3088,7 @@ function ox.textarea(ui, x, y, w, h, st, o)
         ui:text(tx, ly, line, topts)
       end
     end
-    if focused and ci >= first and ci <= last then
+    if focused and not o.readonly and ci >= first and ci <= last then   -- no caret in read-only text
       local L = lay[ci]
       local ly = ty0 + (ci - 1) * lh
       local cxp = tx + measure(te.sub(st.text, L.a, st.cursor))
@@ -3888,6 +3890,21 @@ function ox.autocomplete_key(st, name, text, mods, o)
     st.sel, st.open = 1, #st.matches > 0
   end
   return handled ~= false
+end
+
+-- ── selectable text ─────────────────────────────────────────────────────────
+-- ox.selectable(ui, x, y, w, h, st, {size, color, font, sel_color}) -> height of the wrapped text
+-- Read-only text you can select with the mouse (drag, double / triple click) and copy (QML TextEdit { readOnly:
+-- true; selectByMouse: true }): notification bodies, IP addresses, error messages. st = {text = "..."}; forward
+-- keys with ox.selectable_key(st, name, text, mods) for Ctrl+C / Ctrl+A / Shift+arrows. No caret, no frame.
+function ox.selectable(ui, x, y, w, h, st, o)
+  o = o or {}
+  st.text = tostring(st.text or "")
+  ox.textarea(ui, x, y, w, h, st, { plain = true, readonly = true, pad = 0, size = o.size, font = o.font,
+    color = o.color, sel_color = o.sel_color, focused = true, focus = o.focus, id = o.id })
+end
+function ox.selectable_key(st, name, text, mods)
+  return ox.textedit(st, name, text, mods or {}, { multiline = true, readonly = true })
 end
 
 -- ── press and hold ──────────────────────────────────────────────────────────

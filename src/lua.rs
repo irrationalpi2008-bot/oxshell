@@ -5833,6 +5833,37 @@ Sub
     }
 
     #[test]
+    fn selectable_text() {
+        let l = lua();
+        l.load(
+            r##"
+            local rrects, carets = 0, 0
+            local ui = { w = 300, h = 200 }
+            function ui:rrect() rrects = rrects + 1 end
+            function ui:rect(x, y, w, h) if w == 1 then carets = carets + 1 end end
+            function ui:text() end
+            function ui:measure(s) return #(s or "") * 6, 12 end
+            function ui:push_clip() end  function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area() end
+            local st = { text = "IP 192.168.1.20 copied" }
+            ox.selectable(ui, 0, 0, 200, 40, st, {})
+            assert(rrects == 0 and carets == 0, "no frame and no caret: " .. rrects .. " " .. carets)
+            -- keys: typing never edits; Ctrl+A selects all; Ctrl+C copies
+            local copied
+            ox.clipboard = { set = function(t) copied = t end, get = function() end }
+            ox.selectable_key(st, "x", "x", {}); assert(st.text == "IP 192.168.1.20 copied", "read-only")
+            ox.selectable_key(st, "BackSpace", nil, {}); assert(st.text == "IP 192.168.1.20 copied")
+            ox.selectable_key(st, "a", "a", { ctrl = true }); assert(st.sel == 0 and st.cursor == #st.text, "select all")
+            ox.selectable_key(st, "c", "c", { ctrl = true })
+            assert(copied == "IP 192.168.1.20 copied", "copied to the clipboard: " .. tostring(copied))
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

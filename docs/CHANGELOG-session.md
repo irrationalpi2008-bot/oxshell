@@ -1214,3 +1214,5 @@ Colour emoji: text containing emoji is shaped in runs, emoji runs (pictographs, 
 
 Tutorial step 7 (`examples/tutorial/7-control`, docs/tutorial.md): a control-centre drawer with an `ox.sysinfo` gauge and chart and the `ox.notifcenter` history with swipe-to-dismiss; checked live. Soak: the gallery's live Charts tab for ~8 minutes went 23.7 → 22.6 MB RSS, Lua heap 1.5 → 1.0 MB — no growth.
 
+`ox.selectable` / `ox.selectable_key` (read-only selectable, copyable wrapped text) via new `plain` / `readonly` options on `ox.textarea`. Tests: 117.
+

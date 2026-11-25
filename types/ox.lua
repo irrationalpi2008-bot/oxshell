@@ -666,6 +666,9 @@ function ox.split_rect(rect, dir, at) end
 function ox.autocomplete(ui, x, y, w, h, st, o) end
 ---@return boolean handled
 function ox.autocomplete_key(st, name, text, mods, o) end
+---@param st {text: string} @param o? {size?: number, color?: ox.Color, font?: string, sel_color?: ox.Color, focus?: ox.Focus, id?: string}
+function ox.selectable(ui, x, y, w, h, st, o) end
+function ox.selectable_key(st, name, text, mods) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

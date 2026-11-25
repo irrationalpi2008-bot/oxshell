@@ -410,6 +410,11 @@ fuzzy-ranked suggestions with highlighted matches drop down in a non-grabbing po
 with `ox.autocomplete_key(st, name, text, mods, o)` (Up / Down choose, Return / Tab accept, Escape closes, Down
 reopens). `st = { text, cursor }`.
 
+**Selectable text.** `ox.selectable(ui, x, y, w, h, st, { size, color })` draws read-only, word-wrapped text
+(`st = { text = "…" }`) that can be selected with the mouse (drag, double / triple click) and copied with
+`ox.selectable_key(st, name, text, mods)` (Ctrl+A, Ctrl+C, Shift+arrows) — QML `TextEdit { readOnly: true;
+selectByMouse: true }`. `ox.textarea` also takes `plain = true` (no frame) and `readonly = true` (no caret).
+
 **Anchors.** `ox.place(parent, { left, right, top, bottom, hcenter, vcenter, center, fill, w, h, margin,
 margins = {l, t, r, b} }) -> x, y, w, h` positions a rect the way QML `anchors` do (edge distances, both edges of a
 pair stretch, centring with an optional offset); `parent` is `{x, y, w, h}` or four numbers. `ox.inset(rect, l, t,

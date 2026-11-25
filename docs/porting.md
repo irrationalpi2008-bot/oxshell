@@ -37,6 +37,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `Text { wrapMode: Text.Wrap }` with mixed styles | `ox.richtext(ui, x, y, w, spans, { align })` |
 | `Text.textFormat: MarkdownText` | `ox.markdown(ui, x, y, w, text)` |
 | `Text { horizontalAlignment; lineHeight; font.letterSpacing }` | `ui:text(x, y, s, { wrap = w, align = "center", line_height = 1.5, letter_spacing = 2 })` |
+| `TextEdit { readOnly: true; selectByMouse: true }` | `ox.selectable(ui, x, y, w, h, st)` + `ox.selectable_key` |
 | `Text.textFormat: RichText` | `ox.markup(ui, x, y, "<b>…</b>")`, `ox.spans` |
 | `ColorOverlay`, `MultiEffect { colorization; saturation; brightness }`, `Desaturate` | `ui:image(…, { tint = "#fff", grayscale = true, brightness = 0.2 })` |
 | `AnimatedImage` | `ox.animated(ui, x, y, w, h, "spinner.gif", st)` (GIF, WebP, APNG) |

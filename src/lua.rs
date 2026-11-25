@@ -56,6 +56,9 @@ pub struct PanelOpts {
     pub passthrough: bool,
     /// only redraw on panel:redraw(), input and configure (not on every callback)
     pub lazy: bool,
+    /// like lazy for redraw triggers (no redraw on every callback), but normal
+    /// double-buffered damage rendering; driven by ox.state writes / redraw()
+    pub reactive: bool,
 }
 
 pub struct Spec {
@@ -326,7 +329,11 @@ pub fn parse_opts(t: &Table, base: Option<PanelOpts>) -> mlua::Result<PanelOpts>
         margin: [0; 4],
         passthrough: false,
         lazy: false,
+        reactive: false,
     });
+    if let Some(v) = t.get::<Option<bool>>("reactive")? {
+        o.reactive = v;
+    }
     if let Some(v) = t.get::<Option<bool>>("passthrough")? {
         o.passthrough = v;
     }
@@ -1077,6 +1084,54 @@ mod tests {
             st = { text = "" }
             key(st, "BackSpace"); key(st, "Delete"); key(st, "Left", nil, C); key(st, "a", "a", C)
             assert(st.text == "" and st.cursor == 0 and st.sel == nil)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn reactive_state() {
+        // the prelude's ox.panel wrapper over a stub native ox.panel
+        let l = Lua::new();
+        l.load(
+            r##"
+            ox = { _t = {}, _id = 0 }
+            function ox.timer(ms, f) return 0 end
+            ox.every = ox.timer
+            function ox.cancel() end
+            function ox.now() return 0 end
+            REDRAWS = 0
+            function ox.panel(spec) return { spec = spec, redraw = function() REDRAWS = REDRAWS + 1 end } end
+            "##,
+        )
+        .exec()
+        .unwrap();
+        l.load(PRELUDE).exec().unwrap();
+        l.load(
+            r##"
+            local S = ox.state{ a = 1, b = 2, list = {} }
+            local p = ox.panel{ reactive = true, draw = function(ui) local _ = S.a end }
+            p.spec.draw({})                 -- first draw reads only S.a
+            S.b = 5; assert(REDRAWS == 0, "unread key")
+            S.a = 1; assert(REDRAWS == 0, "same value")
+            S.a = 2; assert(REDRAWS == 1, "changed read key")
+            S.a = 3; assert(REDRAWS == 1, "watch cleared until next draw")
+            p.spec.draw({}); S.a = 4; assert(REDRAWS == 2)
+            -- tables always count as a change
+            local q = ox.panel{ reactive = true, draw = function() local _ = S.list end }
+            q.spec.draw({}); S.list = S.list; assert(REDRAWS == 3)
+            -- reads outside draw are not tracked; pairs/len see the data
+            local _ = S.b; S.b = 9; assert(REDRAWS == 3)
+            local n = 0; for k in pairs(S) do n = n + 1 end; assert(n == 3)
+            assert(ox.raw(S).a == 4)
+            -- draw errors propagate and don't leave tracking on
+            local e = ox.panel{ reactive = true, draw = function() local _ = S.b; error("boom") end }
+            assert(not pcall(e.spec.draw, {}))
+            local _ = S.a; S.a = 10; assert(REDRAWS == 3, "no tracking after error outside draw")
+            -- non-reactive panels are untouched
+            local spec = { draw = function() end }
+            assert(ox.panel(spec).spec.draw == spec.draw)
             "##,
         )
         .exec()

@@ -20,9 +20,13 @@ local panel
 panel = ox.panel{
   namespace = "oxshell-widgets", anchor = "top left", width = W, height = H,
   margin = { top = 40, left = 40 }, keyboard = "exclusive", layer = "overlay",  -- Esc quits
+  -- no timers here: only input changes anything, so skip the redraw after
+  -- every Lua callback (input still redraws the panel it hits)
+  reactive = true,
   key = function(name, text, mods)
     if name == "Escape" then return ox.quit() end
-    if st.focus then ox.textedit(st.field, name, text, mods) end
+    -- paste arrives asynchronously, outside input handling: redraw then
+    if st.focus then ox.textedit(st.field, name, text, mods, { on_change = function() panel:redraw() end }) end
   end,
   draw = function(ui)
     ui:rrect(0, 0, ui.w, ui.h, 8, "#1a1b26")
@@ -95,5 +99,5 @@ panel = ox.panel{
 }
 ox.ipc("widgets", {
   state = function() return { volume = st.volume, bright = st.bright, wifi = st.wifi, text = st.field.text } end,
-  scroll = function(n) st.scroll.offset = tonumber(n) or 0 end,
+  scroll = function(n) st.scroll.offset = tonumber(n) or 0; panel:redraw() end,
 })

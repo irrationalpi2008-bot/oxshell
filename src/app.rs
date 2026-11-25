@@ -542,7 +542,8 @@ impl App {
         if self.dirty_all {
             self.dirty_all = false;
             for p in &mut self.panels {
-                if !p.spec.opts.borrow().lazy {
+                let o = p.spec.opts.borrow();
+                if !o.lazy && !o.reactive {
                     p.dirty = true;
                 }
             }
@@ -739,6 +740,8 @@ impl App {
             .filter(|a| a.contains(mx, my))
             .find_map(|a| frame::handler(&self.lua, a, name));
         if let Some(f) = f {
+            // input always redraws the panel it hit (reactive/lazy panels too)
+            self.panels[i].dirty = true;
             self.call(&f, (arg, mx, my));
             true
         } else {
@@ -1033,6 +1036,7 @@ impl App {
         let f: Option<Function> =
             self.panels[i].spec.on_key.borrow().as_ref().and_then(|k| self.lua.registry_value(k).ok());
         let Some(f) = f else { return };
+        self.panels[i].dirty = true;
         let name = ev.keysym.name().map(|n| n.trim_start_matches("XK_").to_string()).unwrap_or_default();
         let text = ev.utf8.clone().filter(|t| !t.chars().any(|c| c.is_control()));
         let mods = self.lua.create_table().ok();

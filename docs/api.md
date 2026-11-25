@@ -26,7 +26,8 @@ local p = ox.panel{
   screen = nil,                       -- nil = compositor's choice (focused), "all", or an output name
   namespace = "oxshell",
   passthrough = false,                -- empty input region (click-through)
-  lazy = false,                       -- only redraw on panel:redraw()
+  lazy = false,                       -- only redraw on panel:redraw(); single fresh buffer (wallpapers)
+  reactive = false,                   -- redraw only when ox.state keys read by draw change (see below)
   visible = true,
 }
 p:show()  p:hide()  p:toggle() -> bool  p.visible  p.id
@@ -38,6 +39,24 @@ p:redraw()
 `"BackSpace"`, `"Down"`, `"a"`, `"Next"` = PageDown, `"Prior"` = PageUp…),
 `text` the UTF-8 it produces (nil for control keys), `mods = {ctrl, alt, shift, super}`.
 Key repeat is handled for you.
+
+### Reactive panels and `ox.state`
+
+```lua
+local S = ox.state{ cpu = 0, title = "" }   -- tracked table
+local bar = ox.panel{ reactive = true, draw = function(ui) ... S.cpu ... end }
+S.cpu = 42        -- redraws `bar` only if its last draw read S.cpu and the value changed
+bar:redraw()      -- explicit redraw for data that isn't in a state table (e.g. a clock)
+ox.raw(S)         -- the plain table behind S (for ox.json.encode etc.)
+```
+
+Normal panels redraw after every Lua callback (cheap thanks to frame skipping
+and damage tracking, but `draw` still runs). A `reactive` panel skips that:
+it redraws when a top-level key it read during its last draw gets a different
+value, on input that hits it (click, wheel, drag, keys), on configure /
+scale changes, and on `panel:redraw()`. Nested tables are not tracked: assign
+a new table (`S.list = new`) or call `redraw()`. Assigning a table always
+counts as a change.
 
 ## The `ui` object (inside `draw`)
 

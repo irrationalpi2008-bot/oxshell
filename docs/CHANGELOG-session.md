@@ -200,3 +200,15 @@ surfaces. No code.
 unless OXTEST_DISPLAY == WAYLAND_DISPLAY, which only nested.sh sets. Verified
 on examples/widgets: hover highlight, button clicks, slider drag, toggle,
 wheel on slider, text-field drag selection, scroll-box wheel.
+
+## Reactive panels
+
+`ox.panel{reactive = true}` + `ox.state{}`: a reactive panel is excluded from
+the redraw-after-every-callback rule; writes to `ox.state` keys it read during
+its last draw call `panel:redraw()` (value-changed only). Input now always
+marks the panel it hits dirty (fire() and key()), so reactive and lazy panels
+react to clicks/keys. examples/widgets is reactive: 0 draws per 10 s idle
+(was one draw per Lua callback). Unit test covers tracking, same-value writes,
+watch reset, errors in draw. Note: one wtype run produced 10 repeated "!" —
+wtype uploads a new keymap for shifted symbols; not reproducible with plain
+keys, not an oxshell issue as far as I can tell.

@@ -627,3 +627,58 @@ function ox.textfield(ui, x, y, w, h, st, o)
     release = function() st._dragging = nil; st._anchor = nil end,
   })
 end
+
+-- ── reactive state ──────────────────────────────────────────────────────────
+-- local S = ox.state{ cpu = 0 }      -- a table that remembers who reads it
+-- ox.panel{ reactive = true, draw = function(ui) ... S.cpu ... end }
+-- A reactive panel is not redrawn after every Lua callback; it is redrawn
+-- when a key it read during its last draw is assigned a different value
+-- (plus input, configure, scale and panel:redraw()). Only top-level keys are
+-- tracked: assign a new table (S.list = new) rather than mutating S.list[i].
+local drawing = nil -- reactive panel whose draw is running
+local raw_of = setmetatable({}, { __mode = "k" })
+function ox.state(init)
+  local data, watch = {}, {}
+  for k, v in pairs(init or {}) do data[k] = v end
+  local proxy = setmetatable({}, {
+    __index = function(_, k)
+      if drawing then
+        local w = watch[k]
+        if not w then w = {}; watch[k] = w end
+        w[drawing] = true
+      end
+      return data[k]
+    end,
+    __newindex = function(_, k, v)
+      local old = data[k]
+      data[k] = v
+      if old == v and type(v) ~= "table" then return end
+      local w = watch[k]
+      if w then
+        watch[k] = nil
+        for p in pairs(w) do p:redraw() end
+      end
+    end,
+    __pairs = function() return next, data, nil end,
+    __len = function() return #data end,
+  })
+  raw_of[proxy] = data
+  return proxy
+end
+-- underlying plain table (no tracking), e.g. for ox.json.encode
+function ox.raw(s) return raw_of[s] or s end
+
+local native_panel = ox.panel
+function ox.panel(spec)
+  if not spec.reactive or type(spec.draw) ~= "function" then return native_panel(spec) end
+  local draw, p = spec.draw, nil
+  spec.draw = function(ui)
+    local prev = drawing
+    drawing = p
+    local ok, err = pcall(draw, ui)
+    drawing = prev
+    if not ok then error(err, 0) end
+  end
+  p = native_panel(spec)
+  return p
+end

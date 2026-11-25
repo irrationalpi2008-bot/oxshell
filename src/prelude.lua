@@ -2237,8 +2237,9 @@ function ox.list(ui, x, y, w, h, items, st, o)
       ox.textc(ui, rx + 8, ry, rhh, title, { color = o.header_color or "#808080", bold = true, maxw = rw - 16 })
       return
     end
-    if selected or hovered then ui:rect(rx, ry, rw, rhh, selected and (o.sel_color or ox.theme.pressed) or ox.theme.hover) end
-    ox.textc(ui, rx + 8, ry, rhh, label(it), { color = o.color or ox.theme.fg, maxw = rw - 16 })
+    local off = type(it) == "table" and it.disabled == true
+    if (selected or hovered) and not off then ui:rect(rx, ry, rw, rhh, selected and (o.sel_color or ox.theme.pressed) or ox.theme.hover) end
+    ox.textc(ui, rx + 8, ry, rhh, label(it), { color = off and "#606060" or (o.color or ox.theme.fg), maxw = rw - 16 })
   end
   ox.scroll(ui, x, y, w, h, #items * rh, st, function(ui, cx, cy)
     local first = math.max(1, math.floor(st.offset / rh) + 1)

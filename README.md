@@ -76,6 +76,7 @@ oxshell -p ./examples/hello
 oxshell -c termshell msg panel toggle launcher   # IPC
 oxshell -c termshell msg shell reload
 oxshell -c termshell check                       # syntax-check every .lua file
+oxshell list                                     # running instances
 ```
 
 Editing any `.lua` file in the config directory hot-reloads the shell. A

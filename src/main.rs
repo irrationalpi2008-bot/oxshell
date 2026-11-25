@@ -32,6 +32,7 @@ usage:
                                                call an ipc function (`ox.ipc` in Lua)
   oxshell [-c NAME | -p PATH] msg shell reload|quit|ping|eval <lua>
   oxshell [-c NAME | -p PATH] check            syntax-check every .lua file of the config
+  oxshell list                                 running instances (one per config name)
 
 options:
   -c NAME   config under $XDG_CONFIG_HOME/oxshell/NAME/shell.lua
@@ -183,6 +184,24 @@ fn main() {
             if let Err(e) = run(cfg, sock) {
                 eprintln!("oxshell: {e}");
                 std::process::exit(1);
+            }
+        }
+        Some("list") => {
+            // one socket per running config; stale sockets (dead shells) are skipped
+            let dir = ipc::socket_path("x").parent().map(|d| d.to_path_buf()).unwrap_or_default();
+            let mut names: Vec<String> = std::fs::read_dir(&dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    let name = p.file_name()?.to_str()?.strip_suffix(".sock")?.to_string();
+                    ipc::alive(&p).then_some(name)
+                })
+                .collect();
+            names.sort();
+            for n in names {
+                println!("{n}");
             }
         }
         Some("check") => {

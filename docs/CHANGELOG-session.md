@@ -691,3 +691,8 @@ an identical frame. Unit test (partial at 128 == full at 128 at scales
 `n.stack_tag` from x-canonical-private-synchronous / synchronous /
 x-dunst-stack-tag (OSD-style replace). Tested with notify-send on the
 sandbox bus.
+
+## oxshell list
+
+Lists running instances (sockets that answer; stale ones skipped). Tested
+in the sandbox runtime dir with two instances and a stale socket.

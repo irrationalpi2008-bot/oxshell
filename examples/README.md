@@ -11,8 +11,8 @@ contrib/nested.sh shot /tmp/shot.png
 contrib/nested.sh stop
 ```
 
-`contrib/regress.sh` (with the sandbox started) renders `render` and
-`widgets` and compares them with `tests/golden/`; `--update` accepts changes.
+`contrib/regress.sh` (with the sandbox started) renders `render`,
+`widgets` and the `windows` bar with its menu open, and compares them with `tests/golden/`; `--update` accepts changes.
 
 | example | shows |
 |---|---|

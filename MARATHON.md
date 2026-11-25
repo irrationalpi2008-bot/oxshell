@@ -59,7 +59,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] docs/SUMMARY.md: short what's-new for the owner (the changelog is long)
 - [x] `contrib/check-api.sh`: runtime `ox.*` vs `types/ox.lua` (found and fixed `ox.redraw`)
 - [x] `ox.download(url, path, fn)` for binary downloads (ox.fetch is text-only)
-- [ ] regress.sh: add the windows example's bar + an open popup
+- [x] regress.sh: add the windows example's bar + an open popup (golden: windows-menu.png)
 - [x] `ox.textfield{secret = true}` (password fields; lockscreen / greeter / polkit examples use it)
 - [x] Smooth touchpad scrolling: `scroll(dx, dy, notched)` area handler; `ox.scroll` pixel-exact on touchpads
 - [x] `ox.list` / `ox.list_key`: virtualised list view with keyboard selection (QML ListView)

@@ -3495,6 +3495,56 @@ mod tests {
     }
 
     #[test]
+    fn textedit_readonly_maxlength_filter() {
+        let l = lua();
+        l.load(
+            r##"
+            local clipped
+            local clip = { copy = function(t) clipped = t end, paste = function(cb) cb("12345abc") end }
+            -- readonly: moves and copy work, every edit is refused
+            local st = { text = "hello", cursor = 5 }
+            local o = { readonly = true, clipboard = clip }
+            assert(ox.textedit(st, "x", "x", {}, o) == "move" and st.text == "hello")
+            ox.textedit(st, "BackSpace", nil, {}, o); assert(st.text == "hello" and st.cursor == 5)
+            ox.textedit(st, "Left", nil, {}, o); assert(st.cursor == 4)
+            ox.textedit(st, "a", nil, { ctrl = true }, o); ox.textedit(st, "c", nil, { ctrl = true }, o)
+            assert(clipped == "hello", "copy still works")
+            ox.textedit(st, "x", nil, { ctrl = true }, o); assert(st.text == "hello", "cut is just a copy")
+            ox.textedit(st, "v", nil, { ctrl = true }, o); assert(st.text == "hello", "paste refused")
+            ox.textedit_ime(st, { commit = "z", preedit = "" }, o); assert(st.text == "hello")
+            assert(#(st._undo or {}) == 0, "no undo steps for refused edits")
+            -- maxlength counts codepoints; typing stops at the limit, paste is truncated, a selection frees room
+            st = { text = "ab", cursor = 2 }
+            o = { maxlength = 4, clipboard = clip }
+            ox.textedit(st, "ä", "ä", {}, o); ox.textedit(st, "語", "語", {}, o); assert(st.text == "abä語")
+            assert(ox.textedit(st, "x", "x", {}, o) == "move" and st.text == "abä語", "full")
+            st = { text = "ab", cursor = 2 }
+            ox.textedit(st, "v", nil, { ctrl = true }, o); assert(st.text == "ab12", st.text)
+            st = { text = "abcd", cursor = 4, sel = 0 }
+            ox.textedit(st, "z", "z", {}, o); assert(st.text == "z", "typing over a selection replaces it")
+            ox.textedit_ime(st, { commit = "wxyz", preedit = "" }, o); assert(st.text == "zwxy", st.text)
+            -- filter: a character-class pattern or a function, for typing, paste and IME
+            st = { text = "", cursor = 0 }
+            o = { filter = "%d", clipboard = clip }
+            ox.textedit(st, "a", "a", {}, o); assert(st.text == "")
+            ox.textedit(st, "7", "7", {}, o); assert(st.text == "7")
+            ox.textedit(st, "v", nil, { ctrl = true }, o); assert(st.text == "712345", st.text)
+            ox.textedit_ime(st, { commit = "x9y", preedit = "" }, o); assert(st.text == "7123459")
+            st = { text = "", cursor = 0 }
+            o = { filter = function(s) return s:upper() end }
+            ox.textedit(st, "q", "q", {}, o); assert(st.text == "Q")
+            -- multiline keeps newlines through a digits-only filter; readonly multiline refuses Return
+            st = { text = "1", cursor = 1 }
+            ox.textedit(st, "Return", nil, {}, { multiline = true, filter = "%d" }); assert(st.text == "1\n")
+            ox.textedit(st, "Return", nil, {}, { multiline = true, readonly = true }); assert(st.text == "1\n")
+            ox.textedit(st, "Return", nil, {}, { multiline = true, maxlength = 2 }); assert(st.text == "1\n")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

@@ -1044,3 +1044,5 @@ ox.sway reconnect checked: after the fake sway server was killed and restarted, 
 - `ox.list`: header / disabled rows can't be dragged with `on_reorder`; `sections = false` (used by `ox.table`) disables the header / disabled-row convention so data rows with a `disabled` field stay clickable.
 - Single-line text fields never receive newlines from typed text or IME commits (`ox.textedit_ime(st, ev, {multiline})`).
 - Tests tightened (fuzz assertion that was dead, layout fill, cache equality, all-headers case) plus `review_round5_fixes`. Tests: 63.
+
+`ox.textedit` / `ox.textedit_ime` options `readonly`, `maxlength` (codepoints; paste / IME truncated; a selection frees room) and `filter` (character-class pattern or function; QML validator): applied uniformly to typing, paste, IME, Tab and Return; refused edits leave no undo step. Tests: 64.

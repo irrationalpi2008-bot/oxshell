@@ -1073,6 +1073,33 @@ function te.insert(st, s)
   st.cursor = a + te.len(s)
   st.sel = nil
 end
+-- insert user-supplied text honouring the editor options: `filter` (a Lua character-class
+-- pattern such as "%d", or a function(text) -> text) and `maxlength` (codepoints). Returns
+-- true when something was inserted.
+function te.insert_limited(st, s, o)
+  o = o or {}
+  if o.readonly then return false end
+  if o.filter then
+    if type(o.filter) == "function" then s = o.filter(s) or ""
+    else
+      local kept = {}
+      for _, c in utf8.codes(s) do
+        local ch = utf8.char(c)
+        if ch:match("^" .. o.filter .. "$") or (o.multiline and ch == "\n") then kept[#kept + 1] = ch end
+      end
+      s = table.concat(kept)
+    end
+  end
+  if o.maxlength then
+    local a, b = te.range(st)
+    local room = o.maxlength - te.len(st.text) + ((a and b) and (b - a) or 0)
+    if room <= 0 then return false end
+    if te.len(s) > room then s = te.sub(s, 0, room) end
+  end
+  if s == "" then return false end
+  te.insert(st, s)
+  return true
+end
 local function delete_to(st, j)
   local a, b = te.range(st)
   if not a then a, b = math.min(st.cursor, j), math.max(st.cursor, j) end
@@ -1086,7 +1113,8 @@ local function move(st, to, shift)
 end
 
 -- ox.textedit(state, keyname, text, mods, {clipboard = {copy = fn(s), paste = fn(cb)},
---             on_submit = fn(text), on_cancel = fn(), multiline = false, tab = nil | true | "    "}) -> "edit" | "move" | "submit" | "cancel" | nil
+--             on_submit = fn(text), on_cancel = fn(), multiline = false, tab = nil | true | "    ",
+--             readonly = false, maxlength = nil, filter = nil | "%d" | fn(text) -> text}) -> "edit" | "move" | "submit" | "cancel" | nil
 -- Feed it the panel's key(name, text, mods) arguments. Clipboard defaults to
 -- wl-copy / wl-paste (paste is asynchronous).
 -- native clipboard (wlr-data-control) first, wl-copy / wl-paste as fallback
@@ -1144,10 +1172,11 @@ local function textedit_impl(st, name, text, mods, o)
     elseif st.cursor < n then delete_to(st, ctrl and te.word_right(st.text, st.cursor) or st.cursor + 1) end
     return "edit"
   elseif o.multiline and o.tab and name == "Tab" and not ctrl then
-    te.insert(st, o.tab == true and "  " or o.tab)   -- {tab = "    "} (the caller must not feed Tab to ox.focus)
+    local lo = { maxlength = o.maxlength, readonly = o.readonly }   -- the tab string bypasses `filter`
+    if not te.insert_limited(st, o.tab == true and "  " or o.tab, lo) then return "move" end   -- (the caller must not feed Tab to ox.focus)
     return "edit"
   elseif o.multiline and (name == "Return" or name == "KP_Enter") and not ctrl then
-    te.insert(st, "\n")
+    if not te.insert_limited(st, "\n", { maxlength = o.maxlength, readonly = o.readonly }) then return "move" end
     return "edit"
   elseif name == "Return" or name == "KP_Enter" then
     if o.on_submit then o.on_submit(st.text) end
@@ -1171,7 +1200,7 @@ local function textedit_impl(st, name, text, mods, o)
       if o.multiline then s = s:gsub("\r\n?", "\n") else s = s:gsub("[\r\n]+", " ") end
       undo_sync(st)
       te.push_undo(st); st._ukind = nil
-      te.insert(st, s)
+      if not te.insert_limited(st, s, o) then table.remove(st._undo) end   -- rejected: drop the pointless undo step
       undo_mark(st)
       if o.on_change then o.on_change(st.text) end
     end)
@@ -1179,7 +1208,7 @@ local function textedit_impl(st, name, text, mods, o)
   elseif text and text ~= "" and not ctrl and not mods.alt and not mods.super then
     if not o.multiline then text = text:gsub("[\r\n]", "") end   -- single-line fields never hold newlines
     if text == "" then return nil end
-    te.insert(st, text)
+    if not te.insert_limited(st, text, o) then return "move" end
     return "edit"
   end
   return nil
@@ -1238,6 +1267,10 @@ function ox.textedit(st, name, text, mods, o)
   st.text = st.text or ""
   local before = snap(st)
   local r = textedit_impl(st, name, text, mods, o)
+  if o and o.readonly and st.text ~= before.text then   -- Backspace / Delete / cut: nothing may change
+    restore(st, before)
+    r = "move"
+  end
   if r == "edit" and st.text ~= before.text then
     local kind = (text and text ~= "" and not mods.ctrl) and "type" or "other"
     if not st._upushed and not (kind == "type" and st._ukind == "type") then
@@ -1259,14 +1292,17 @@ end
 -- preedit (shown underlined by ox.textfield). Returns true if text changed.
 function ox.textedit_ime(st, ev, o)
   st.text = st.text or ""
+  local pushed = false
   local n = te.len(st.text)
   st.cursor = math.max(0, math.min(n, st.cursor or n))
   local changed = false
-  if (ev.delete_before or 0) > 0 or (ev.delete_after or 0) > 0 or (ev.commit and ev.commit ~= "") then
+  local ro = o and o.readonly
+  if not ro and ((ev.delete_before or 0) > 0 or (ev.delete_after or 0) > 0 or (ev.commit and ev.commit ~= "")) then
     undo_sync(st)
     te.push_undo(st); st._ukind = nil   -- an IME commit is its own undo step
+    pushed = true
   end
-  if (ev.delete_before or 0) > 0 or (ev.delete_after or 0) > 0 then
+  if not ro and ((ev.delete_before or 0) > 0 or (ev.delete_after or 0) > 0) then
     -- lengths are in bytes: walk codepoints until that many bytes are covered
     local a, b, bytes = st.cursor, st.cursor, 0
     while a > 0 and bytes < (ev.delete_before or 0) do
@@ -1282,9 +1318,10 @@ function ox.textedit_ime(st, ev, o)
   if ev.commit and ev.commit ~= "" then
     local c = ev.commit
     if not (o and o.multiline) then c = c:gsub("[\r\n]", "") end
-    if c ~= "" then te.insert(st, c); changed = true end
+    if c ~= "" and te.insert_limited(st, c, o) then changed = true end
   end
   st.preedit = (ev.preedit ~= "" and ev.preedit) or nil
+  if pushed and not changed and st._undo then table.remove(st._undo) end   -- nothing happened: no undo step
   if changed then undo_mark(st) end
   return changed
 end

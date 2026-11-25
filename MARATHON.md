@@ -117,9 +117,9 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 
 - [x] Fourth review pass fixed (animate ids, table resize, list sections, single-line newlines, tighter tests)
 - [x] docs/api.md Widgets section points at widgets.md and lists everything it covers (TOC anchors unchanged); covers the new sections (controls, table, calendar, shortcuts, themes)
-- [ ] `readonly` and `maxlength` for `ox.textedit` (QML TextField.readOnly / maxLength)
+- [x] `readonly`, `maxlength` and `filter` (QML validator) for `ox.textedit` / `ox.textedit_ime`; (was: `readonly` and `maxlength` (QML TextField.readOnly / maxLength)
 - [ ] Termshell launcher on `ox.list` (only if the visual result stays identical: regress screenshot)
-- [ ] `ox.textfield` / `ox.textarea` `input_filter` (QML validator) — digits only etc.
+- [x] input filter — done as `filter` above
 - [ ] README "what's different from Quickshell" table refreshed with the new widget list
 
 ## Next session — start here

@@ -374,6 +374,11 @@ ox.textedit(field, name, text, mods, { on_submit = fn(text), on_cancel = fn(),
   -> "edit" | "move" | "submit" | "cancel" | nil
 ```
 
+`ox.textedit` options `readonly = true` (moves and copy work, edits are refused), `maxlength = n`
+(codepoints; paste / IME are truncated) and `filter = "%d"` (a Lua character-class pattern, or
+`fn(text) -> text`; QML `validator` for digits-only fields) apply to typing, paste and IME alike;
+pass the same table to `ox.textedit_ime`.
+
 `ox.textedit` has undo / redo built in: Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y (typing
 runs and a paste are one step each; up to 100 steps kept in `field._undo`).
 

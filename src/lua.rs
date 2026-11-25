@@ -2741,6 +2741,31 @@ mod tests {
     }
 
     #[test]
+    fn theme_presets() {
+        let l = lua();
+        l.load(
+            r##"
+            local t = ox.theme_apply("nord")
+            assert(t == ox.theme and ox.theme.accent == "#88c0d0" and ox.theme.bg == "#2e3440")
+            ox.theme_apply("light"); assert(ox.theme.fg == "#2e3440")
+            assert(not pcall(ox.theme_apply, "nope"))
+            -- every preset defines every key, with valid colours
+            local keys = {}
+            for k in pairs(ox.themes.default) do keys[#keys + 1] = k end
+            for name, th in pairs(ox.themes) do
+                for _, k in ipairs(keys) do
+                    assert(th[k] ~= nil, name .. "." .. k)
+                    if k ~= "radius" then assert(th[k]:match("^#%x%x%x%x%x%x$"), name .. "." .. k) end
+                end
+            end
+            -- dimming a disabled widget mixes toward the *current* background
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

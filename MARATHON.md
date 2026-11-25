@@ -94,7 +94,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `disabled = true` on widgets (QML `enabled: false`): button, toggle, slider, checkbox, radio, dropdown, spinbox, textfield — dimmed, no input, skipped by ox.focus
 - [ ] `ox.smooth(st, key, target, ms)`: QML `Behavior on` — a value that eases toward its target between draws, schedules its own redraws
 - [x] `tooltip = text` option on ox.button / checkbox / radio (QML ToolTip.text on controls)
-- [ ] `ox.themes` presets (tokyonight, gruvbox, nord, light) + `ox.theme.apply(name)`
+- [x] `ox.themes` presets (tokyonight, gruvbox, nord, light) + `ox.theme.apply(name)`
 - [ ] Long-text perf: textarea with 20k characters — layout cost per edit, make `ox.textarea_layout` incremental if slow
 
 ## Next session — start here

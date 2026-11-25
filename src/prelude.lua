@@ -476,6 +476,23 @@ ox.theme = {
   fg = "#d0d0d0", bg = "#202020", hover = "#303030", pressed = "#404040",
   accent = "#3dff7f", track = "#3a3a3a", knob = "#f0f0f0", radius = 4,
 }
+-- ox.themes: presets for ox.theme. ox.theme_apply("tokyonight") copies one into
+-- ox.theme (and returns it); ox.themes.mine = { ... } adds your own.
+ox.themes = {
+  default = { fg = "#d0d0d0", bg = "#202020", hover = "#303030", pressed = "#404040", accent = "#3dff7f", track = "#3a3a3a", knob = "#f0f0f0", radius = 4 },
+  tokyonight = { fg = "#c0caf5", bg = "#24283b", hover = "#2f354f", pressed = "#3b4261", accent = "#7aa2f7", track = "#3b4261", knob = "#f0f0f0", radius = 4 },
+  gruvbox = { fg = "#ebdbb2", bg = "#282828", hover = "#3c3836", pressed = "#504945", accent = "#fabd2f", track = "#504945", knob = "#fbf1c7", radius = 4 },
+  nord = { fg = "#d8dee9", bg = "#2e3440", hover = "#3b4252", pressed = "#434c5e", accent = "#88c0d0", track = "#434c5e", knob = "#eceff4", radius = 4 },
+  catppuccin = { fg = "#cdd6f4", bg = "#1e1e2e", hover = "#313244", pressed = "#45475a", accent = "#cba6f7", track = "#45475a", knob = "#f5e0dc", radius = 6 },
+  light = { fg = "#2e3440", bg = "#eceff4", hover = "#e0e4ec", pressed = "#d0d6e2", accent = "#5e81ac", track = "#c8cfdc", knob = "#ffffff", radius = 4 },
+}
+function ox.theme_apply(name)
+  local t = ox.themes[name]
+  if not t then error("unknown theme '" .. tostring(name) .. "'", 2) end
+  for k, v in pairs(t) do ox.theme[k] = v end
+  return ox.theme
+end
+
 local function th(o, k) local v = o[k]; if v == nil then v = ox.theme[k] end; return v end
 -- `disabled = true` on a widget: drawn dimmed, no input, not focusable (QML `enabled: false`)
 local function dim(c)

@@ -370,6 +370,10 @@ function ox.grid(ui, items, o) end
 function ox.flow(ui, items, o) end
 ---@return number
 function ox.textc(ui, x, y, h, s, o) end
+---@type table<string, table>
+ox.themes = {}
+---@param name string @return table theme
+function ox.theme_apply(name) end
 ox.theme = { fg = "", bg = "", hover = "", pressed = "", accent = "", track = "", knob = "", radius = 4 }
 ---@param o? {label?: string, icon?: string, icon_size?: number, bg?: ox.Color, hover?: ox.Color, pressed?: ox.Color, color?: ox.Color, radius?: number, size?: number, font?: string, bold?: boolean, disabled?: boolean, tooltip?: string, parent?: ox.Panel, on_click?: fun(b: ox.Button)} @return boolean hovered
 function ox.button(ui, x, y, w, h, o) end

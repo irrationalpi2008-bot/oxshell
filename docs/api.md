@@ -232,7 +232,9 @@ Without `w`/`h` the natural size is used. Falsy items are skipped.
 ### Widgets
 
 Colours default to `ox.theme` (`fg bg hover pressed accent track knob radius`);
-override fields globally or pass them per call. A button given its own `bg`
+override fields globally or pass them per call. `ox.theme_apply("tokyonight")` copies a preset (`default`, `tokyonight`, `gruvbox`, `nord`,
+`catppuccin`, `light`; add your own to `ox.themes`) into `ox.theme`.
+A button given its own `bg`
 (as `#rrggbb`) but no `hover`/`pressed` gets lightened variants of it.
 
 ```lua

@@ -40,11 +40,9 @@ impl Dispatch2<ZwlrScreencopyFrameV1, App> for FrameData {
                 }
                 if let (WEnum::Value(f @ (wl_shm::Format::Argb8888 | wl_shm::Format::Xrgb8888)), Some(c)) =
                     (format, app.capture(self.0))
-                {
-                    if c.fmt.is_none() {
+                    && c.fmt.is_none() {
                         c.fmt = Some((f, width, height, stride));
                     }
-                }
                 if smithay_client_toolkit::reexports::client::Proxy::version(frame) < 3 {
                     app.capture_copy(self.0);
                 }

@@ -124,8 +124,8 @@ fn snapshot(conn: &zbus::blocking::Connection, list: &[String], tx: &Sender<Msg>
             .unwrap_or_default();
         let key = format!("tray:{full}");
         let mut icon = icon_from_theme_path(&theme_path, &icon_name).unwrap_or_else(|| icon_name.clone());
-        if icon_name.is_empty() {
-            if let Ok(pix) = p.get_property::<Vec<(i32, i32, Vec<u8>)>>("IconPixmap") {
+        if icon_name.is_empty()
+            && let Ok(pix) = p.get_property::<Vec<(i32, i32, Vec<u8>)>>("IconPixmap") {
                 // pick the size closest to 32px
                 if let Some((w, h, data)) = pix
                     .into_iter()
@@ -136,7 +136,6 @@ fn snapshot(conn: &zbus::blocking::Connection, list: &[String], tx: &Sender<Msg>
                     icon = key.clone();
                 }
             }
-        }
         out.push(json!({
             "key": key, "service": service, "path": path, "id": id, "title": title,
             "status": status, "icon": icon, "menu": menu, "item_is_menu": item_is_menu,
@@ -154,11 +153,10 @@ pub fn start(tx: Sender<Msg>) -> Result<bool, String> {
         .spawn(move || {
             let items: Items = Arc::new(Mutex::new(vec![]));
             let own = conn.request_name_with_flags(WATCHER, RequestNameFlags::DoNotQueue.into()).is_ok();
-            if own {
-                if let Err(e) = conn.object_server().at(WATCHER_PATH, Watcher { items: items.clone() }) {
+            if own
+                && let Err(e) = conn.object_server().at(WATCHER_PATH, Watcher { items: items.clone() }) {
                     eprintln!("oxshell: tray watcher: {e}");
                 }
-            }
             let host = format!("org.kde.StatusNotifierHost-{}", std::process::id());
             let _ = conn.request_name_with_flags(host.as_str(), RequestNameFlags::DoNotQueue.into());
             if !own {

@@ -176,15 +176,14 @@ impl Dispatch2<wp_fractional_scale_v1::WpFractionalScaleV1, App> for FracData {
         _: &Connection,
         _: &QueueHandle<App>,
     ) {
-        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = ev {
-            if let Some(i) = app.panel_of(&self.0) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = ev
+            && let Some(i) = app.panel_of(&self.0) {
                 let s = scale as f32 / 120.0;
                 if (app.panels[i].fscale - s).abs() > f32::EPSILON {
                     app.panels[i].fscale = s;
                     app.panels[i].dirty = true;
                 }
             }
-        }
     }
 }
 
@@ -431,11 +430,10 @@ impl App {
         });
         let scale = output.as_ref().and_then(|o| self.output_state.info(o)).map(|i| i.scale_factor).unwrap_or(1).max(1);
         ls.wl_surface().set_buffer_scale(scale);
-        if o.passthrough {
-            if let Ok(r) = Region::new(&self.compositor) {
+        if o.passthrough
+            && let Ok(r) = Region::new(&self.compositor) {
                 ls.wl_surface().set_input_region(Some(r.wl_region()));
             }
-        }
         ls.commit();
         let output_name = output.as_ref().map(|o| self.output_name(o)).unwrap_or_default();
         let frac = self.frac_for(ls.wl_surface());
@@ -519,11 +517,10 @@ impl App {
         if let Surf::Layer(l) = &self.panels[pi].layer {
             l.get_popup(popup.xdg_popup());
         }
-        if o.grab {
-            if let (Some(seat), Some(serial)) = (self.seat.as_ref(), self.last_serial) {
+        if o.grab
+            && let (Some(seat), Some(serial)) = (self.seat.as_ref(), self.last_serial) {
                 popup.xdg_popup().grab(seat, serial);
             }
-        }
         let (scale, output_name) = (self.panels[pi].scale, self.panels[pi].output_name.clone());
         popup.wl_surface().set_buffer_scale(scale);
         popup.wl_surface().commit();
@@ -821,8 +818,8 @@ impl App {
                     Cmd::WatchWorkspaces => self.workspaces_changed(),
                     Cmd::WorkspaceAction(id, a) => {
                         let ws = &self.workspaces;
-                        if let (Some(w), Some(m)) = (ws.list.iter().find(|w| w.id == id), ws.mgr.as_ref()) {
-                            if let Some(h) = w.handle.as_ref() {
+                        if let (Some(w), Some(m)) = (ws.list.iter().find(|w| w.id == id), ws.mgr.as_ref())
+                            && let Some(h) = w.handle.as_ref() {
                                 match a.as_str() {
                                     "activate" | "focus" => h.activate(),
                                     "deactivate" => h.deactivate(),
@@ -831,7 +828,6 @@ impl App {
                                 }
                                 m.commit();
                             }
-                        }
                     }
                     Cmd::Screenshot { cb, output, key, scale, blur, region } => self.screenshot(cb, output, key, scale, blur, region),
                     Cmd::ClipWatch => {
@@ -904,11 +900,10 @@ impl App {
                 if let Some(m) = self.inhibit_mgr.as_ref() {
                     p.inhibitor = Some(m.create_inhibitor(p.layer.wl(), &self.qh, NoEvents));
                 }
-            } else if !want {
-                if let Some(i) = p.inhibitor.take() {
+            } else if !want
+                && let Some(i) = p.inhibitor.take() {
                     i.destroy();
                 }
-            }
         }
         self.images.borrow_mut().next_frame();
         for i in 0..self.panels.len() {
@@ -1439,24 +1434,22 @@ impl App {
     pub fn ime_enter(&mut self, surface: wl_surface::WlSurface) {
         self.ime.surface = Some(surface);
         self.ime.rect = None;
-        if self.ime_panel().is_some() {
-            if let Some(ti) = self.ime.ti.as_ref() {
+        if self.ime_panel().is_some()
+            && let Some(ti) = self.ime.ti.as_ref() {
                 ti.enable();
                 ti.set_content_type(ContentHint::None, ContentPurpose::Normal);
                 ti.commit();
                 self.ime.commits += 1;
             }
-        }
     }
 
     pub fn ime_leave(&mut self) {
-        if self.ime_panel().is_some() {
-            if let Some(ti) = self.ime.ti.as_ref() {
+        if self.ime_panel().is_some()
+            && let Some(ti) = self.ime.ti.as_ref() {
                 ti.disable();
                 ti.commit();
                 self.ime.commits += 1;
             }
-        }
         self.ime.surface = None;
         self.ime.pending = Default::default();
     }
@@ -1556,25 +1549,23 @@ impl App {
         c.frame.destroy();
         let tx = self.lua.app_data_ref::<Host>().map(|h| h.tx.clone());
         let mut result = Err("capture failed".to_string());
-        if ok {
-            if let (Some((fmt, w, h, stride)), Some(pool)) = (c.fmt, c.pool.as_mut()) {
+        if ok
+            && let (Some((fmt, w, h, stride)), Some(pool)) = (c.fmt, c.pool.as_mut()) {
                 {
                     let data: &[u8] = &pool.mmap()[..];
                     let opaque = fmt == wl_shm::Format::Xrgb8888;
                     if let Some(pm) = crate::screencopy::to_pixmap(data, w, h, stride, opaque, c.y_invert, c.scale) {
                         let mut pm = crate::screencopy::apply_transform(pm, c.transform);
                         crate::screencopy::blur(&mut pm, c.blur);
-                        if let Ok(p) = std::env::var("OXSHELL_DEBUG_SCREENCOPY") {
-                            if p.ends_with(".png") {
+                        if let Ok(p) = std::env::var("OXSHELL_DEBUG_SCREENCOPY")
+                            && p.ends_with(".png") {
                                 let _ = pm.save_png(&p);
                             }
-                        }
                         self.images.borrow_mut().insert_pixmap(&c.key, pm);
                         result = Ok(c.key.clone());
                     }
                 }
             }
-        }
         if let Some(b) = c.buffer.take() {
             b.destroy();
         }
@@ -1590,11 +1581,10 @@ impl App {
     }
 
     fn ensure_clip(&mut self) {
-        if self.clip.dev.is_none() {
-            if let (Some(m), Some(seat)) = (self.clip.mgr.as_ref(), self.seat.as_ref()) {
+        if self.clip.dev.is_none()
+            && let (Some(m), Some(seat)) = (self.clip.mgr.as_ref(), self.seat.as_ref()) {
                 self.clip.dev = Some(m.get_data_device(seat, &self.qh, crate::clipboard::DevData));
             }
-        }
     }
 
     pub fn clipboard_changed(&mut self, primary: bool) {
@@ -1876,11 +1866,10 @@ impl SeatHandler for App {
         }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, cap: Capability) {
-        if cap == Capability::Keyboard {
-            if let Some(k) = self.keyboard.take() {
+        if cap == Capability::Keyboard
+            && let Some(k) = self.keyboard.take() {
                 k.release();
             }
-        }
         if cap == Capability::Touch {
             if let Some(t) = self.touch.take() {
                 t.release();
@@ -1978,12 +1967,11 @@ impl App {
 
 impl App {
     fn end_grab(&mut self, pos: Option<(f32, f32)>) {
-        if let Some((_, t)) = self.grab.take() {
-            if let Ok(Some(f)) = t.get::<Option<Function>>("release") {
+        if let Some((_, t)) = self.grab.take()
+            && let Ok(Some(f)) = t.get::<Option<Function>>("release") {
                 let (x, y) = pos.unzip();
                 self.call(&f, (x, y));
             }
-        }
     }
 }
 

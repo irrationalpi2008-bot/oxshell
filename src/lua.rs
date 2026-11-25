@@ -1350,11 +1350,10 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             if let Some(f) = family {
                 t.family = f;
             }
-            if let Some(s) = size {
-                if s.is_finite() && s >= 1.0 {
+            if let Some(s) = size
+                && s.is_finite() && s >= 1.0 {
                     t.size = s;
                 }
-            }
             Ok(())
         })?,
     )?;

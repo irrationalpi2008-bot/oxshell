@@ -222,7 +222,7 @@ impl Frame {
         let (mut lo, mut hi) = (0usize, chars.len());
         let full = key.text.clone();
         while lo < hi {
-            let mid = (lo + hi + 1) / 2;
+            let mid = (lo + hi).div_ceil(2);
             key.text = chars[..mid].iter().collect::<String>() + "…";
             if self.measure(&key).0 <= maxw { lo = mid } else { hi = mid - 1 }
         }
@@ -297,7 +297,7 @@ impl UserData for Frame {
             }
             let mut pb = tiny_skia::PathBuilder::new();
             pb.move_to(pts[0] * s, pts[1] * s);
-            for p in pts[2..].chunks_exact(2) {
+            for p in pts[2..].as_chunks::<2>().0 {
                 pb.line_to(p[0] * s, p[1] * s);
             }
             if let Some(path) = pb.finish() {
@@ -599,11 +599,10 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
             };
             continue;
         }
-        if let Some((rect, b)) = only {
-            if !b.get(i).copied().flatten().is_some_and(|b| isect(b, rect).is_some()) {
+        if let Some((rect, b)) = only
+            && !b.get(i).copied().flatten().is_some_and(|b| isect(b, rect).is_some()) {
                 continue;
             }
-        }
         // shapes are drawn without the clip, everything else with it
         if !matches!(op, Op::Shape { .. }) && (clip[2] <= clip[0] || clip[3] <= clip[1]) {
             continue;
@@ -806,7 +805,7 @@ pub fn render_with_opacity(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut
         if let Some(mut pm) = PixmapMut::from_bytes(canvas, pw as u32, ph as u32) {
             rasterize(frame, &mut pm);
         }
-        for px in canvas.chunks_exact_mut(4) {
+        for px in canvas.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
             if alpha != 255 {
                 for c in px.iter_mut() {
@@ -835,12 +834,11 @@ pub fn render_with_opacity(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut
         let mut far: Option<[i32; 2]> = None;
         for (o, b) in frame.ops.iter().zip(bounds) {
             let aa_path = matches!(o, Op::Shape { .. }) || matches!(o, Op::Image { radius, .. } if *radius > 0.0);
-            if let (true, Some(b)) = (aa_path, b) {
-                if isect(*b, t).is_some() {
+            if let (true, Some(b)) = (aa_path, b)
+                && isect(*b, t).is_some() {
                     let f = far.unwrap_or([t[2], t[3]]);
                     far = Some([f[0].max(b[2]), f[1].max(b[3])]);
                 }
-            }
         }
         let t0 = match far {
             Some([fx, fy]) => [0, 0, fx.min(pw), fy.min(ph)],
@@ -859,7 +857,7 @@ pub fn render_with_opacity(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut
             let d0 = ((r[1] as usize + y) * pw as usize + r[0] as usize) * 4;
             let s0 = (sy + y) * srow + sx * 4;
             let dst = &mut canvas[d0..d0 + w * 4];
-            for (d, s) in dst.chunks_exact_mut(4).zip(src[s0..s0 + w * 4].chunks_exact(4)) {
+            for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src[s0..s0 + w * 4].chunks_exact(4)) {
                 d[0] = fade(s[2], alpha);
                 d[1] = fade(s[1], alpha);
                 d[2] = fade(s[0], alpha);

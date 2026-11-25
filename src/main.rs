@@ -67,13 +67,11 @@ fn lua_mtime(dir: &PathBuf) -> SystemTime {
             let p = e.path();
             if p.is_dir() && depth > 0 {
                 walk(&p, depth - 1, best);
-            } else if p.extension().is_some_and(|x| x == "lua") {
-                if let Ok(m) = e.metadata().and_then(|m| m.modified()) {
-                    if m > *best {
+            } else if p.extension().is_some_and(|x| x == "lua")
+                && let Ok(m) = e.metadata().and_then(|m| m.modified())
+                    && m > *best {
                         *best = m;
                     }
-                }
-            }
         }
     }
     let mut t = SystemTime::UNIX_EPOCH;
@@ -359,11 +357,10 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(e) = conn.protocol_error() {
             return Err(format!("wayland protocol error: {e}").into());
         }
-        if let Err(e) = conn.flush() {
-            if !matches!(e, smithay_client_toolkit::reexports::client::backend::WaylandError::Io(ref io) if io.kind() == std::io::ErrorKind::WouldBlock) {
+        if let Err(e) = conn.flush()
+            && !matches!(e, smithay_client_toolkit::reexports::client::backend::WaylandError::Io(ref io) if io.kind() == std::io::ErrorKind::WouldBlock) {
                 return Err(format!("wayland connection lost: {e}").into());
             }
-        }
         if app.exit && !app.is_locked() {
             break;
         }

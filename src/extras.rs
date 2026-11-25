@@ -92,7 +92,7 @@ impl Dispatch2<ZwlrForeignToplevelHandleV1, App> for TopData {
             }
             E::OutputLeave { output } => t.outputs.retain(|o| *o != output),
             E::State { state } => {
-                let st: Vec<u32> = state.chunks_exact(4).map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]])).collect();
+                let st: Vec<u32> = state.as_chunks::<4>().0.iter().map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]])).collect();
                 t.maximized = st.contains(&0);
                 t.minimized = st.contains(&1);
                 t.activated = st.contains(&2);
@@ -195,11 +195,10 @@ impl Dispatch2<ExtWorkspaceGroupHandleV1, App> for GroupData {
         let ws = &mut app.workspaces;
         match ev {
             E::OutputEnter { output } => {
-                if let Some(g) = ws.groups.iter_mut().find(|g| g.id == gid) {
-                    if !g.outputs.contains(&output) {
+                if let Some(g) = ws.groups.iter_mut().find(|g| g.id == gid)
+                    && !g.outputs.contains(&output) {
                         g.outputs.push(output);
                     }
-                }
             }
             E::OutputLeave { output } => {
                 if let Some(g) = ws.groups.iter_mut().find(|g| g.id == gid) {
@@ -241,7 +240,7 @@ impl Dispatch2<ExtWorkspaceHandleV1, App> for WsData {
             E::Id { id } => w.wid = id,
             E::Name { name } => w.name = name,
             E::Coordinates { coordinates } => {
-                w.coords = coordinates.chunks_exact(4).map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]])).collect()
+                w.coords = coordinates.as_chunks::<4>().0.iter().map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]])).collect()
             }
             E::State { state } => w.state = state.into_result().map(|s| s.bits()).unwrap_or(0),
             _ => {}

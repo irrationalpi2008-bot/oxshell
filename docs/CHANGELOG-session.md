@@ -1076,3 +1076,5 @@ Termshell re-check with everything above: 24.9 MB RSS (flat over 30 s), Lua heap
 `ox.tabbar{on_reorder = fn(from, to), id}`: drag a tab over its neighbours (one call per tab crossed). Tests: 74.
 
 Tab reorder checked live in the nested niri: dragging `main.lua` from the first tab to the far right gave `notes.md, todo.txt, main.lua`.
+
+clippy --fix pass (style only: collapsible ifs and similar, 8 files): 74 tests incl. the damage fuzz, the screenshot regression and the minimal / termshell examples are unchanged.

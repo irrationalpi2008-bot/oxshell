@@ -146,7 +146,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [ ] `ox.table` multi-select (Ctrl/Shift click, `st.selected` set) for file-manager style lists
 - [x] `ox.textarea{line_numbers = true}` gutter (checked live: numbers only on the first row of wrapped lines, clicks map correctly)
 - [ ] `ox.menu` keyboard mnemonics (`&File` style underline + Alt+letter)
-- [ ] clippy cleanup pass (24 collapsible ifs, chunks_exact) — style only, keep behaviour identical, verify with the damage fuzz + regress
+- [x] clippy `--fix` pass (collapsible ifs etc., 53+/78- lines in 8 files): tests, damage fuzz, regress and examples unchanged
 
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.

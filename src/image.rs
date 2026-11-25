@@ -188,7 +188,7 @@ impl Images {
     pub fn insert_argb(&mut self, key: &str, w: u32, h: u32, argb: &[u8]) {
         if let Some(mut pm) = Pixmap::new(w, h) {
             let d = pm.data_mut();
-            for (i, px) in argb.chunks_exact(4).enumerate().take((w * h) as usize) {
+            for (i, px) in argb.as_chunks::<4>().0.iter().enumerate().take((w * h) as usize) {
                 let a = px[0] as u32;
                 d[i * 4] = (px[1] as u32 * a / 255) as u8;
                 d[i * 4 + 1] = (px[2] as u32 * a / 255) as u8;
@@ -206,13 +206,11 @@ impl Images {
     /// drawn by lazy panels. `cache = true` keeps exactly one (for panels that
     /// redraw often, e.g. a lock screen with a wallpaper).
     pub fn get_cover(&mut self, src: &str, w: u32, h: u32, cache: bool) -> Option<Rc<Pixmap>> {
-        if cache {
-            if let Some((k, img)) = &self.cover {
-                if k.0 == src && k.1 == w && k.2 == h {
+        if cache
+            && let Some((k, img)) = &self.cover
+                && k.0 == src && k.1 == w && k.2 == h {
                     return Some(img.clone());
                 }
-            }
-        }
         let img = if let Some(r) = self.raw.get(src) {
             // in-memory images (screenshots, ox.argb): scale + crop to cover w x h
             cover_pixmap(r, w, h).map(Rc::new)
@@ -329,7 +327,7 @@ fn to_pixmap(img: image::DynamicImage) -> Option<Pixmap> {
     let rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
     let mut pm = Pixmap::new(w, h)?;
-    for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(rgba.as_raw().chunks_exact(4)) {
+    for (d, s) in pm.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(rgba.as_raw().chunks_exact(4)) {
         let a = s[3] as u32;
         d[0] = (s[0] as u32 * a / 255) as u8;
         d[1] = (s[1] as u32 * a / 255) as u8;

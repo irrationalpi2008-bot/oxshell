@@ -245,6 +245,36 @@ function ox.animate(ms, fn, o)
   return function() ox.cancel(id) end
 end
 
+-- ox.smooth(st, key, target, ms = 150, {ease, redraw}) -> current  (QML `Behavior on x`)
+-- Call it from draw with the value you want; it returns where the value is
+-- right now, easing toward `target` over `ms` whenever the target changes.
+-- Drives its own redraws (a 16 ms timer while moving); reactive panels pass
+-- `redraw = fn`. The first call returns `target` (no animation on appear).
+--   local x = ox.smooth(st, "x", open and 200 or 0)
+--   ui:mix colour: ox.mix(a, b, ox.smooth(st, "hover", hovered and 1 or 0, 120))
+function ox.smooth(st, key, target, ms, o)
+  o = o or {}
+  local m = st._smooth
+  if not m then m = {}; st._smooth = m end
+  local e = m[key]
+  if not e then e = { v = target, to = target }; m[key] = e; return target end
+  if e.to ~= target then
+    e.from, e.to, e.t0, e.ms = e.v, target, ox.now(), ms or 150
+    if not e.timer then
+      e.timer = ox.every(16, function()
+        if o.redraw then o.redraw() end
+        if (ox.now() - e.t0) * 1000 >= e.ms then ox.cancel(e.timer); e.timer = nil end
+      end)
+    end
+  end
+  if e.t0 then
+    local t = math.min(1, (ox.now() - e.t0) * 1000 / e.ms)
+    e.v = e.from + (e.to - e.from) * (o.ease or ox.ease.out_cubic)(t)
+    if t >= 1 then e.v = e.to end
+  end
+  return e.v
+end
+
 function ox.lerp(a, b, t) return a + (b - a) * t end
 
 -- ox.mix("#rrggbb", "#rrggbb", t) -> "#rrggbb"

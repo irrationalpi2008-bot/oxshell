@@ -297,6 +297,8 @@ function ox.lerp(a, b, t) end
 function ox.mix(c1, c2, t) end
 ---@param ms integer @param fn fun(t: number) @param o? {ease?: fun(t: number): number, done?: fun()} @return fun() cancel
 function ox.animate(ms, fn, o) end
+---@param st table @param key string @param target number @param ms? number @param o? {ease?: fun(t: number): number, redraw?: fun()} @return number
+function ox.smooth(st, key, target, ms, o) end
 ox.ease = { linear = function(t) end, out_cubic = function(t) end, in_out_cubic = function(t) end, out_back = function(t) end }
 
 -- ── screenshots / clipboard / windows / idle ────────────────────────────────

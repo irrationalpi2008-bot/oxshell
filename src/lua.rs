@@ -2699,6 +2699,40 @@ mod tests {
     }
 
     #[test]
+    fn smooth_value() {
+        let l = lua();
+        l.load(
+            r##"
+            local now = 0
+            function ox.now() return now end
+            local st = {}
+            assert(ox.smooth(st, "x", 10, 100) == 10, "first call: no animation")
+            assert(ox.smooth(st, "x", 10, 100) == 10)
+            now = 1
+            assert(ox.smooth(st, "x", 20, 100) == 10, "target changed: starts from where it was")
+            assert(next(ox._t) ~= nil, "a redraw timer is running")
+            now = 1.05
+            local v = ox.smooth(st, "x", 20, 100)
+            assert(v > 10 and v < 20, "in between: " .. v)
+            now = 1.2
+            flush()                                  -- timer notices the end and stops
+            assert(ox.smooth(st, "x", 20, 100) == 20 and next(ox._t) == nil, "arrived, timer gone")
+            -- retargeting mid-flight starts from the current value
+            now = 2; ox.smooth(st, "x", 0, 100)
+            now = 2.05; local mid = ox.smooth(st, "x", 0, 100)
+            ox.smooth(st, "x", 40, 100)
+            now = 2.0501
+            local after = ox.smooth(st, "x", 40, 100)
+            assert(math.abs(after - mid) < 1, "continues from " .. mid .. " not " .. after)
+            -- independent keys
+            assert(ox.smooth(st, "y", 5) == 5)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

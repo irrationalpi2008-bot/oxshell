@@ -416,6 +416,7 @@ ox.quit()  ox.reload()
 ox.split(s, sep)  ox.trim(s)  ox.lines(s)  ox.pad(v, n)  ox.gauge(pct, cells)
 ox.lerp(a, b, t)  ox.mix(c1, c2, t)
 ox.animate(ms, fn(t), { ease = ox.ease.out_cubic, done = fn }) -> cancel()
+ox.smooth(st, key, target, ms = 150, { ease, redraw }) -> current   -- QML `Behavior on`: eases toward target, drives its own redraws
    -- ox.ease.linear / out_cubic / in_out_cubic / out_back
 ox.popup_margin{ x, w, screen_w, bar_h, bottom, gap } -> { anchor, margin }
 ```

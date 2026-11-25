@@ -964,3 +964,5 @@ Tests: 48.
 `disabled = true` on button, toggle, slider, checkbox, radio, dropdown, spinbox
 and textfield: dimmed, no input areas, skipped by ox.focus (test
 `disabled_widgets`; the gallery has a disabled checkbox). Tests: 49.
+
+`ox.smooth(st, key, target, ms)` (QML Behavior): an eased value per key, own redraw timer while moving, continues from the current value when retargeted. Tests: 50.

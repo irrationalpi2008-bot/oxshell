@@ -233,7 +233,9 @@ ox.debounce(ms, fn) -> wrapped fn
 
 ox.exec(argv)                          -- detached; argv = "shell string" or {"prog", "arg"...}
 ox.run(argv, function(stdout, code) end)          -- collect output
-local id = ox.spawn(argv, { line = fn(l), exit = fn(code) })  -- stream lines
+local id = ox.spawn(argv, { line = fn(l), exit = fn(code), stdin = false })  -- stream lines
+ox.send(id, data) -> ok                -- with stdin = true: write to the process (non-blocking; false if full)
+ox.close_stdin(id)                     -- EOF
 ox.kill(id)
 ox.sh(argv) -> stdout                  -- BLOCKING; only for tiny one-off reads
 
@@ -362,8 +364,14 @@ ox.services.notification_closed(id, reason)   -- 1 expired, 2 dismissed, 3 close
 ox.services.notification_action(id, key)
 
 ox.services.mpris()
-ox.on("mpris", function(players) end)  -- {bus, name, identity, status, playing, title, artist, album, art}
+ox.on("mpris", function(players) end)  -- {bus, name, identity, status, playing, title, artist, album, art,
+                                       --  position, length (s), rate, updated (unix s), track_id, can_seek,
+                                       --  can_next, can_previous, shuffle, loop, volume}
 ox.services.mpris_call(bus, "PlayPause" | "Next" | "Previous" | ...)
+ox.services.mpris_seek(bus, seconds_delta)
+ox.services.mpris_set_position(bus, track_id, seconds)
+ox.services.mpris_set(bus, "Shuffle" | "LoopStatus" | "Volume", value)
+-- players don't signal position changes: show position + (ox.now() - updated) * rate while playing
 
 ox.services.tray() -> owns_watcher
 ox.on("tray", function(items) end)     -- {key, service, path, id, title, status, icon, menu, item_is_menu}

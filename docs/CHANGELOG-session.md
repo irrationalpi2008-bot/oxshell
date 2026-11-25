@@ -375,3 +375,12 @@ Two things found while testing nested:
   applies the wl_output transform, now oxshell does too (all 8 transforms).
 Unit test for conversion, blur, y-invert and transforms; nested capture of
 another client's surfaces checked upright.
+
+## Process stdin, MPRIS position/seek
+
+- `ox.spawn(argv, {stdin = true})` + `ox.send(id, data)` / `ox.close_stdin(id)`
+  (non-blocking pipe; `send` returns false instead of blocking the shell).
+- MPRIS snapshots carry position/length/rate/updated, track id, can_* flags,
+  shuffle, loop, volume; new `mpris_seek`, `mpris_set_position`, `mpris_set`.
+  Tested against a fake MPRIS player (python/Gio) on the sandbox's private
+  session bus — no real players touched.

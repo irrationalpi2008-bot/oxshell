@@ -29,6 +29,19 @@ fn snapshot(conn: &zbus::blocking::Connection) -> serde_json::Value {
             .and_then(|v| <Vec<String>>::try_from(v.try_clone().ok()?).ok())
             .map(|a| a.join(", "))
             .unwrap_or_default();
+        let num = |k: &str| -> Option<f64> {
+            let v: OwnedValue = p.get_property(k).ok()?;
+            f64::try_from(v.try_clone().ok()?).ok().or_else(|| i64::try_from(v).ok().map(|i| i as f64))
+        };
+        let length = meta
+            .get("mpris:length")
+            .and_then(|v| i64::try_from(v.try_clone().ok()?).ok().or_else(|| u64::try_from(v.try_clone().ok()?).ok().map(|u| u as i64)))
+            .map(|us| us as f64 / 1e6);
+        let track_id = meta
+            .get("mpris:trackid")
+            .and_then(|v| zbus::zvariant::OwnedObjectPath::try_from(v.try_clone().ok()?).ok())
+            .map(|p| p.to_string());
+        let flag = |k: &str| p.get_property::<bool>(k).ok();
         let identity = Proxy::new(conn, n.as_str(), PATH, "org.mpris.MediaPlayer2")
             .ok()
             .and_then(|r| r.get_property::<String>("Identity").ok())
@@ -43,6 +56,19 @@ fn snapshot(conn: &zbus::blocking::Connection) -> serde_json::Value {
             "artist": artist,
             "album": meta.get("xesam:album").and_then(s).unwrap_or_default(),
             "art": meta.get("mpris:artUrl").and_then(s).unwrap_or_default(),
+            // seconds; position is as of `updated` (unix s) — advance it by
+            // (now - updated) * rate while playing (players don't signal it)
+            "position": num("Position").map(|us| us / 1e6),
+            "length": length,
+            "rate": num("Rate").unwrap_or(1.0),
+            "updated": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0),
+            "track_id": track_id,
+            "can_seek": flag("CanSeek").unwrap_or(false),
+            "can_next": flag("CanGoNext").unwrap_or(false),
+            "can_previous": flag("CanGoPrevious").unwrap_or(false),
+            "shuffle": flag("Shuffle"),
+            "loop": p.get_property::<String>("LoopStatus").ok(),
+            "volume": num("Volume"),
         }));
     }
     json!(out)
@@ -67,5 +93,44 @@ pub fn start(tx: Sender<Msg>) -> Result<bool, String> {
 pub fn call(bus_name: String, method: String) {
     background(move |c| {
         let _ = c.call_method(Some(bus_name.as_str()), PATH, Some("org.mpris.MediaPlayer2.Player"), method.as_str(), &());
+    });
+}
+
+/// Seek by `delta` seconds (Seek), or to `pos` seconds of `track_id` (SetPosition).
+pub fn seek(bus_name: String, delta: f64) {
+    background(move |c| {
+        let _ = c.call_method(Some(bus_name.as_str()), PATH, Some("org.mpris.MediaPlayer2.Player"), "Seek", &((delta * 1e6) as i64));
+    });
+}
+
+pub fn set_position(bus_name: String, track_id: String, pos: f64) {
+    background(move |c| {
+        let Ok(tid) = zbus::zvariant::ObjectPath::try_from(track_id.as_str()) else { return };
+        let _ = c.call_method(
+            Some(bus_name.as_str()),
+            PATH,
+            Some("org.mpris.MediaPlayer2.Player"),
+            "SetPosition",
+            &(tid, (pos * 1e6) as i64),
+        );
+    });
+}
+
+/// Set Shuffle (bool), LoopStatus ("None"|"Track"|"Playlist") or Volume (0..1).
+pub fn set(bus_name: String, prop: String, value: serde_json::Value) {
+    background(move |c| {
+        let v: zbus::zvariant::Value = match (&*prop, &value) {
+            ("Shuffle", serde_json::Value::Bool(b)) => (*b).into(),
+            ("LoopStatus", serde_json::Value::String(st)) => st.clone().into(),
+            ("Volume", v) if v.is_number() => v.as_f64().unwrap_or(0.0).into(),
+            _ => return,
+        };
+        let _ = c.call_method(
+            Some(bus_name.as_str()),
+            PATH,
+            Some("org.freedesktop.DBus.Properties"),
+            "Set",
+            &("org.mpris.MediaPlayer2.Player", prop.as_str(), v),
+        );
     });
 }

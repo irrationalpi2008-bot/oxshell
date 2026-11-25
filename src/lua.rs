@@ -107,6 +107,8 @@ struct Proc {
     pid: u32,
     on_line: Option<RegistryKey>,
     on_exit: Option<RegistryKey>,
+    /// ox.spawn(..., {stdin = true}): pipe to the child's stdin (non-blocking)
+    stdin: Option<std::process::ChildStdin>,
 }
 
 pub struct Host {
@@ -281,9 +283,9 @@ enum Mode {
     Collect,
 }
 
-fn spawn(lua: &Lua, argv: Value, mode: Mode, on_line: Option<Function>, on_exit: Option<Function>) -> mlua::Result<u64> {
+fn spawn(lua: &Lua, argv: Value, mode: Mode, on_line: Option<Function>, on_exit: Option<Function>, want_stdin: bool) -> mlua::Result<u64> {
     let mut c = command(argv)?;
-    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit());
+    c.stdin(if want_stdin { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::inherit());
     unsafe {
         c.pre_exec(|| {
             // own process group, so ox.kill / reload reach `sh -c` pipelines too
@@ -298,7 +300,16 @@ fn spawn(lua: &Lua, argv: Value, mode: Mode, on_line: Option<Function>, on_exit:
     let tx = h.tx.clone();
     let on_line = on_line.map(|f| lua.create_registry_value(f)).transpose()?;
     let on_exit = on_exit.map(|f| lua.create_registry_value(f)).transpose()?;
-    h.procs.insert(id, Proc { pid: child.id(), on_line, on_exit });
+    let stdin = child.stdin.take();
+    if let Some(i) = stdin.as_ref() {
+        // never let a child that stops reading block the shell
+        use std::os::fd::AsRawFd;
+        unsafe {
+            let fl = libc::fcntl(i.as_raw_fd(), libc::F_GETFL);
+            libc::fcntl(i.as_raw_fd(), libc::F_SETFL, fl | libc::O_NONBLOCK);
+        }
+    }
+    h.procs.insert(id, Proc { pid: child.id(), on_line, on_exit, stdin });
     let stdout = child.stdout.take().unwrap();
     thread(move || {
         let mut collected = None;
@@ -802,14 +813,15 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
     ox.set("exec", lua.create_function(|_, argv: Value| exec_detached(argv))?)?;
     ox.set(
         "run",
-        lua.create_function(|lua, (argv, f): (Value, Option<Function>)| spawn(lua, argv, Mode::Collect, None, f))?,
+        lua.create_function(|lua, (argv, f): (Value, Option<Function>)| spawn(lua, argv, Mode::Collect, None, f, false))?,
     )?;
     ox.set(
         "spawn",
         lua.create_function(|lua, (argv, t): (Value, Option<Table>)| {
             let line = t.as_ref().map(|t| t.get::<Option<Function>>("line")).transpose()?.flatten();
             let exit = t.as_ref().map(|t| t.get::<Option<Function>>("exit")).transpose()?.flatten();
-            spawn(lua, argv, Mode::Lines, line, exit)
+            let stdin = t.as_ref().map(|t| t.get::<Option<bool>>("stdin")).transpose()?.flatten().unwrap_or(false);
+            spawn(lua, argv, Mode::Lines, line, exit, stdin)
         })?,
     )?;
     ox.set(
@@ -837,7 +849,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             let on_exit = on_exit.map(|f| lua.create_registry_value(f)).transpose()?;
             let mut h = host(lua);
             let id = h.id();
-            h.procs.insert(id, Proc { pid: 0, on_line, on_exit });
+            h.procs.insert(id, Proc { pid: 0, on_line, on_exit, stdin: None });
             h.sockets.insert(id, s);
             let tx = h.tx.clone();
             thread(move || {
@@ -850,12 +862,27 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
     ox.set(
         "send",
         lua.create_function(|lua, (id, data): (u64, mlua::LuaString)| {
+            // ox.send(id, data): to an ox.socket, or to the stdin of ox.spawn(.., {stdin = true})
             use std::io::Write;
             let mut h = host(lua);
-            Ok(match h.sockets.get_mut(&id) {
-                Some(s) => s.write_all(&data.as_bytes()).is_ok(),
+            if let Some(s) = h.sockets.get_mut(&id) {
+                return Ok(s.write_all(&data.as_bytes()).is_ok());
+            }
+            // a process spawned with {stdin = true}; false if its pipe is full
+            Ok(match h.procs.get_mut(&id).and_then(|p| p.stdin.as_mut()) {
+                Some(i) => i.write_all(&data.as_bytes()).is_ok(),
                 None => false,
             })
+        })?,
+    )?;
+    // ox.close_stdin(id): EOF for a process spawned with {stdin = true}
+    ox.set(
+        "close_stdin",
+        lua.create_function(|lua, id: u64| {
+            if let Some(p) = host(lua).procs.get_mut(&id) {
+                p.stdin = None;
+            }
+            Ok(())
         })?,
     )?;
     // ox.request(path, data, fn(reply, err)) : connect, send, read until EOF

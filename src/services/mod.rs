@@ -147,6 +147,29 @@ pub fn install(lua: &Lua, tx: Sender<Msg>) -> mlua::Result<()> {
         })?,
     )?;
 
+    svc.set(
+        "mpris_seek",
+        lua.create_function(|_, (bus_name, delta): (String, f64)| {
+            mpris::seek(bus_name, delta);
+            Ok(())
+        })?,
+    )?;
+    svc.set(
+        "mpris_set_position",
+        lua.create_function(|_, (bus_name, track, pos): (String, String, f64)| {
+            mpris::set_position(bus_name, track, pos);
+            Ok(())
+        })?,
+    )?;
+    svc.set(
+        "mpris_set",
+        lua.create_function(|lua, (bus_name, prop, v): (String, String, mlua::Value)| {
+            let v: serde_json::Value = mlua::LuaSerdeExt::from_value(lua, v)?;
+            mpris::set(bus_name, prop, v);
+            Ok(())
+        })?,
+    )?;
+
     // ── tray ──
     let t = tx.clone();
     svc.set("tray", lua.create_function(move |_, ()| tray::start(t.clone()).map_err(err))?)?;

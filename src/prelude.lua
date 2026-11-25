@@ -534,7 +534,8 @@ function ox.focus()
 end
 
 -- ox.button(ui, x, y, w, h, {label, icon, icon_size, bg, hover, pressed, color,
---           radius, size, font, bold, on_click = fn(btn)}) -> hovered
+--           radius, size, font, bold, on_click = fn(btn), disabled, tooltip = "text",
+--           parent = panel (tooltip popup, see ox.tooltip)}) -> hovered
 function ox.button(ui, x, y, w, h, o)
   o = o or {}
   local off = o.disabled
@@ -561,6 +562,7 @@ function ox.button(ui, x, y, w, h, o)
     cx = cx + isz + (o.label and 6 or 0)
   end
   if o.label then ui:text(cx, y + math.floor((h - tht) / 2), o.label, topts) end
+  if o.tooltip then ox.tooltip(ui, x, y, w, h, o.tooltip, { parent = o.parent, delay = o.tooltip_delay }) end
   if o.on_click and not off then ui:area(x, y, w, h, { click = o.on_click }) end
   if o.focus and not off then
     local id = o.id or o.label or o.icon
@@ -665,6 +667,7 @@ local function check_like(ui, x, y, w, h, on, o, round, act)
     ui:text(x + sz + 8, y + math.floor((h - lh) / 2), o.label,
       { color = off and dim(o.color or ox.theme.fg) or (o.color or ox.theme.fg), size = o.size_text, maxw = w - sz - 8 })
   end
+  if o.tooltip then ox.tooltip(ui, x, y, w, h, o.tooltip, { parent = o.parent, delay = o.tooltip_delay }) end
   if act then
     ui:area(x, y, w, h, { click = function() act() end })
     if o.focus then

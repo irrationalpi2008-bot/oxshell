@@ -371,7 +371,7 @@ function ox.flow(ui, items, o) end
 ---@return number
 function ox.textc(ui, x, y, h, s, o) end
 ox.theme = { fg = "", bg = "", hover = "", pressed = "", accent = "", track = "", knob = "", radius = 4 }
----@param o? {label?: string, icon?: string, icon_size?: number, bg?: ox.Color, hover?: ox.Color, pressed?: ox.Color, color?: ox.Color, radius?: number, size?: number, font?: string, bold?: boolean, on_click?: fun(b: ox.Button)} @return boolean hovered
+---@param o? {label?: string, icon?: string, icon_size?: number, bg?: ox.Color, hover?: ox.Color, pressed?: ox.Color, color?: ox.Color, radius?: number, size?: number, font?: string, bold?: boolean, disabled?: boolean, tooltip?: string, parent?: ox.Panel, on_click?: fun(b: ox.Button)} @return boolean hovered
 function ox.button(ui, x, y, w, h, o) end
 ---@param o? {min?: number, max?: number, step?: number, vertical?: boolean, accent?: ox.Color, track?: ox.Color, knob?: ox.Color, on_change?: fun(v: number)}
 function ox.slider(ui, x, y, w, h, value, o) end

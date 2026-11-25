@@ -2692,6 +2692,14 @@ mod tests {
             ox.button(ui, 0, 0, 80, 20, { label = "b", disabled = true })
             assert(texts[1][2] ~= ox.theme.fg and texts[1][2]:match("^#%x%x%x%x%x%x$"), tostring(texts[1][2]))
             assert(fired == 0)
+            -- tooltip option: hovering draws nothing until the delay passed (ox.tooltip handles timing)
+            local seen_tip = false
+            local real = ox.tooltip
+            ox.tooltip = function(_, x, y, w, h, text, o) seen_tip = text; return false end
+            ox.button(ui, 0, 0, 80, 20, { label = "b", tooltip = "hi", parent = {} })
+            ox.checkbox(ui, 0, 0, 80, 20, false, { label = "c", tooltip = "cb" })
+            assert(seen_tip == "cb")
+            ox.tooltip = real
             "##,
         )
         .exec()

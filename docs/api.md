@@ -237,7 +237,8 @@ override fields globally or pass them per call. A button given its own `bg`
 
 ```lua
 ox.button(ui, x, y, w, h, { label, icon, icon_size, bg, hover, pressed, color, radius,
-                            size, font, bold, on_click = fn(btn) }) -> hovered
+                            size, font, bold, disabled, tooltip = "text", parent = panel,
+                            on_click = fn(btn) }) -> hovered
 ox.slider(ui, x, y, w, h, value, { min = 0, max = 1, step, accent, track, knob,
                                    on_change = fn(v) })   -- drag / click / wheel
                                    -- vertical = true: min at the bottom (volume OSD)

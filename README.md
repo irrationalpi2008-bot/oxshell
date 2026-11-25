@@ -108,6 +108,7 @@ Editing any `.lua` file in the config directory hot-reloads the shell.
 | `WlSessionLock` + PAM             | `ox.lock{draw, key}`, `ox.authenticate`, `ox.unlock`  |
 | `PolkitAgent`                     | `ox.services.polkit()` + `examples/polkit`            |
 | `Greetd`                          | `ox.greetd`, `require("ox.greeter")`, `examples/greeter` |
+| workspaces (per-compositor modules) | `ox.workspaces()` / `ox.workspace()` (ext-workspace-v1) + `ox.niri`, `ox.hyprland` |
 | `ToplevelManager`                 | `ox.toplevels()`, `ox.toplevel(id, action)`           |
 | `IdleMonitor` / `IdleInhibitor`   | `ox.idle(ms, {idle, resume})`, `panel:inhibit_idle()` |
 | clipboard (`Quickshell.Io` + wl-clipboard) | `ox.clipboard.get/set/watch` (wlr-data-control) |

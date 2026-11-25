@@ -70,7 +70,10 @@ EOF
 run)
   shift; load
   # dbus-run-session gives the shell a private bus; exec keeps the PID useful
-  env XDG_RUNTIME_DIR="$SB/run" WAYLAND_DISPLAY="$NESTED_WL" NIRI_SOCKET="$NESTED_NIRI" HOME="$SB/home" \
+  # OXSHELL_NESTED_NO_NIRI=1 hides niri's IPC (tests the generic protocol paths)
+  niri_sock=$NESTED_NIRI
+  [ -n "${OXSHELL_NESTED_NO_NIRI:-}" ] && niri_sock=""
+  env XDG_RUNTIME_DIR="$SB/run" WAYLAND_DISPLAY="$NESTED_WL" NIRI_SOCKET="$niri_sock" HOME="$SB/home" \
     XDG_CONFIG_HOME="$SB/home/.config" XDG_STATE_HOME="$SB/home/.local/state" \
     dbus-run-session -- "$BIN" "$@" >"$SB/oxshell.log" 2>&1 &
   sleep 0.3

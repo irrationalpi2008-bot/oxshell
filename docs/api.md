@@ -299,6 +299,15 @@ ox.idle_cancel(id)
 panel:inhibit_idle(true | false)           -- no idling while this panel is visible
 ```
 
+```lua
+ox.workspaces() -> { {id, name, wid, coords, active, urgent, hidden, outputs}... }   -- sorted by coords
+ox.on("workspaces", function(list) end)
+ox.workspace(id, "activate" | "deactivate" | "remove")
+```
+
+Workspaces use ext-workspace-v1 (niri, sway ≥ 1.11, labwc, …): a workspace bar
+that doesn't need a compositor-specific module (`examples/minimal` falls back
+to it when neither niri nor Hyprland IPC is around).
 Toplevels use wlr-foreign-toplevel-management (niri, Hyprland, sway, labwc…),
 so a taskbar works the same on every such compositor. `ox.idle` uses
 ext-idle-notify-v1 and respects inhibitors (video players, `inhibit_idle`).

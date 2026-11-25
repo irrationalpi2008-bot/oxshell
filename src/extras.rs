@@ -120,3 +120,131 @@ impl Dispatch2<ExtIdleNotificationV1, App> for IdleData {
         }
     }
 }
+
+// ── ext-workspace-v1 ────────────────────────────────────────────────────────
+
+use smithay_client_toolkit::reexports::protocols::ext::workspace::v1::client::{
+    ext_workspace_group_handle_v1::{self, ExtWorkspaceGroupHandleV1},
+    ext_workspace_handle_v1::{self, ExtWorkspaceHandleV1},
+    ext_workspace_manager_v1::{self, ExtWorkspaceManagerV1},
+};
+
+#[derive(Default)]
+pub struct Workspace {
+    pub id: u64,
+    pub handle: Option<ExtWorkspaceHandleV1>,
+    pub wid: String,
+    pub name: String,
+    pub coords: Vec<u32>,
+    pub state: u32,
+    pub group: Option<u64>,
+}
+
+#[derive(Default)]
+pub struct Group {
+    pub id: u64,
+    pub outputs: Vec<wl_output::WlOutput>,
+}
+
+#[derive(Default)]
+pub struct Workspaces {
+    pub mgr: Option<ExtWorkspaceManagerV1>,
+    pub list: Vec<Workspace>,
+    pub groups: Vec<Group>,
+}
+
+pub struct WsMgr;
+pub struct WsData(pub u64);
+pub struct GroupData(pub u64);
+
+impl Dispatch2<ExtWorkspaceManagerV1, App> for WsMgr {
+    fn event(&self, app: &mut App, _: &ExtWorkspaceManagerV1, ev: ext_workspace_manager_v1::Event, _: &Connection, _: &QueueHandle<App>) {
+        use ext_workspace_manager_v1::Event as E;
+        match ev {
+            E::WorkspaceGroup { workspace_group } => {
+                let id = workspace_group.data::<GroupData>().map(|d| d.0).unwrap_or(0);
+                app.workspaces.groups.push(Group { id, outputs: vec![] });
+            }
+            E::Workspace { workspace } => {
+                let id = workspace.data::<WsData>().map(|d| d.0).unwrap_or(0);
+                app.workspaces.list.push(Workspace { id, handle: Some(workspace), ..Default::default() });
+            }
+            E::Done => app.workspaces_changed(),
+            E::Finished => app.workspaces.mgr = None,
+            _ => {}
+        }
+    }
+
+    fn event_created_child(opcode: u16, qh: &QueueHandle<App>) -> Arc<dyn ObjectData> {
+        match opcode {
+            ext_workspace_manager_v1::EVT_WORKSPACE_GROUP_OPCODE => {
+                qh.make_data::<ExtWorkspaceGroupHandleV1, GroupData>(GroupData(NEXT.fetch_add(1, Ordering::Relaxed)))
+            }
+            ext_workspace_manager_v1::EVT_WORKSPACE_OPCODE => {
+                qh.make_data::<ExtWorkspaceHandleV1, WsData>(WsData(NEXT.fetch_add(1, Ordering::Relaxed)))
+            }
+            _ => panic!("unexpected child of ext_workspace_manager_v1: {opcode}"),
+        }
+    }
+}
+
+impl Dispatch2<ExtWorkspaceGroupHandleV1, App> for GroupData {
+    fn event(&self, app: &mut App, h: &ExtWorkspaceGroupHandleV1, ev: ext_workspace_group_handle_v1::Event, _: &Connection, _: &QueueHandle<App>) {
+        use ext_workspace_group_handle_v1::Event as E;
+        let gid = self.0;
+        let ws = &mut app.workspaces;
+        match ev {
+            E::OutputEnter { output } => {
+                if let Some(g) = ws.groups.iter_mut().find(|g| g.id == gid) {
+                    if !g.outputs.contains(&output) {
+                        g.outputs.push(output);
+                    }
+                }
+            }
+            E::OutputLeave { output } => {
+                if let Some(g) = ws.groups.iter_mut().find(|g| g.id == gid) {
+                    g.outputs.retain(|o| *o != output);
+                }
+            }
+            E::WorkspaceEnter { workspace } => {
+                let wid = workspace.data::<WsData>().map(|d| d.0);
+                if let Some(w) = ws.list.iter_mut().find(|w| Some(w.id) == wid) {
+                    w.group = Some(gid);
+                }
+            }
+            E::WorkspaceLeave { workspace } => {
+                let wid = workspace.data::<WsData>().map(|d| d.0);
+                if let Some(w) = ws.list.iter_mut().find(|w| Some(w.id) == wid && w.group == Some(gid)) {
+                    w.group = None;
+                }
+            }
+            E::Removed => {
+                ws.groups.retain(|g| g.id != gid);
+                h.destroy();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch2<ExtWorkspaceHandleV1, App> for WsData {
+    fn event(&self, app: &mut App, h: &ExtWorkspaceHandleV1, ev: ext_workspace_handle_v1::Event, _: &Connection, _: &QueueHandle<App>) {
+        use ext_workspace_handle_v1::Event as E;
+        let ws = &mut app.workspaces;
+        if let E::Removed = ev {
+            ws.list.retain(|w| w.id != self.0);
+            h.destroy();
+            return;
+        }
+        let Some(w) = ws.list.iter_mut().find(|w| w.id == self.0) else { return };
+        match ev {
+            E::Id { id } => w.wid = id,
+            E::Name { name } => w.name = name,
+            E::Coordinates { coordinates } => {
+                w.coords = coordinates.chunks_exact(4).map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]])).collect()
+            }
+            E::State { state } => w.state = state.into_result().map(|s| s.bits()).unwrap_or(0),
+            _ => {}
+        }
+    }
+}

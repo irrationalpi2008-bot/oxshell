@@ -347,3 +347,15 @@ use doesn't know the selection yet — found by the paste test). Text fields
 now use it for Ctrl+C/X/V with wl-copy/wl-paste as fallback. Tested nested:
 wl-copy → watch event + get (UTF-8), set → wl-paste, Ctrl+A/C and Ctrl+V in
 the widgets text field.
+
+## ext-workspace
+
+`ox.workspaces()` / `ox.on("workspaces")` / `ox.workspace(id, action)` over
+ext-workspace-v1 (groups → outputs, state bits, coordinates; sorted by
+coordinates). The toplevel / workspace caches are filled right after Lua
+starts (the first lists arrive during the startup roundtrips, before the Lua
+host exists — `ox.workspaces()` returned `{}` before that fix).
+examples/minimal uses it when neither niri nor Hyprland IPC is present;
+`OXSHELL_NESTED_NO_NIRI=1 contrib/nested.sh run …` hides niri's socket to
+test that path. Tested: list, events on niri focus changes, activate from Lua
+and by clicking the generic bar.

@@ -29,6 +29,8 @@ pub enum Cmd {
     ToplevelAction(u64, String),
     Idle(u64, u32),
     IdleCancel(u64),
+    WatchWorkspaces,
+    WorkspaceAction(u64, String),
     ClipWatch,
     ClipGet(u64, bool, Option<String>),
     ClipSet(Vec<u8>, Vec<String>, bool),
@@ -125,6 +127,8 @@ pub struct Host {
     /// latest foreign-toplevel list (JSON array), and whether Lua asked for it
     pub toplevels: serde_json::Value,
     pub watch_toplevels: bool,
+    pub workspaces: serde_json::Value,
+    pub watch_workspaces: bool,
     /// ox.idle handler tables by id
     pub idle_handlers: HashMap<u64, RegistryKey>,
     /// greetd connection (kept open: it holds the login session state)
@@ -156,6 +160,8 @@ impl Host {
             stats: Default::default(),
             toplevels: serde_json::Value::Array(vec![]),
             watch_toplevels: false,
+            workspaces: serde_json::Value::Array(vec![]),
+            watch_workspaces: false,
             idle_handlers: HashMap::new(),
             greetd: Default::default(),
         }
@@ -694,6 +700,30 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 h.toplevels.clone()
             };
             lua.to_value(&v)
+        })?,
+    )?;
+    // ox.workspaces() -> {{id, name, wid, coords, active, urgent, hidden, outputs}...}
+    // (ext-workspace-v1; enables ox.on("workspaces", fn(list)))
+    ox.set(
+        "workspaces",
+        lua.create_function(|lua, ()| {
+            let v = {
+                let mut h = host(lua);
+                if !h.watch_workspaces {
+                    h.watch_workspaces = true;
+                    h.cmds.push(Cmd::WatchWorkspaces);
+                }
+                h.workspaces.clone()
+            };
+            lua.to_value(&v)
+        })?,
+    )?;
+    // ox.workspace(id, "activate" | "deactivate" | "remove")
+    ox.set(
+        "workspace",
+        lua.create_function(|lua, (id, action): (u64, String)| {
+            host(lua).cmds.push(Cmd::WorkspaceAction(id, action));
+            Ok(())
         })?,
     )?;
     // ox.toplevel(id, "activate" | "close" | "minimize" | "unminimize" | "maximize"

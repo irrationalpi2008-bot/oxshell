@@ -215,6 +215,7 @@ pub struct App {
     last_input: Option<wl_surface::WlSurface>,
     pub toplevels: crate::extras::Toplevels,
     pub clip: crate::clipboard::Clip,
+    pub workspaces: crate::extras::Workspaces,
     idle_mgr: Option<ExtIdleNotifierV1>,
     idles: HashMap<u64, ExtIdleNotification>,
     inhibit_mgr: Option<ZwpIdleInhibitManagerV1>,
@@ -280,6 +281,10 @@ impl App {
             toplevels: crate::extras::Toplevels {
                 mgr: globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(qh, 1..=3, crate::extras::TopMgr).ok(),
                 list: vec![],
+            },
+            workspaces: crate::extras::Workspaces {
+                mgr: globals.bind(qh, 1..=1, crate::extras::WsMgr).ok(),
+                ..Default::default()
             },
             clip: crate::clipboard::Clip::new(globals.bind(qh, 1..=2, NoEvents).ok()),
             idle_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
@@ -669,6 +674,21 @@ impl App {
                             }
                         } else {
                             eprintln!("oxshell: ox.idle: compositor has no ext-idle-notify (or no seat yet)");
+                        }
+                    }
+                    Cmd::WatchWorkspaces => self.workspaces_changed(),
+                    Cmd::WorkspaceAction(id, a) => {
+                        let ws = &self.workspaces;
+                        if let (Some(w), Some(m)) = (ws.list.iter().find(|w| w.id == id), ws.mgr.as_ref()) {
+                            if let Some(h) = w.handle.as_ref() {
+                                match a.as_str() {
+                                    "activate" | "focus" => h.activate(),
+                                    "deactivate" => h.deactivate(),
+                                    "remove" => h.remove(),
+                                    other => eprintln!("oxshell: ox.workspace: unknown action '{other}'"),
+                                }
+                                m.commit();
+                            }
                         }
                     }
                     Cmd::ClipWatch => {
@@ -1159,6 +1179,44 @@ impl App {
         if self.clip.watching {
             let mimes = self.clip.mimes(primary);
             self.emit("clipboard", serde_json::json!({ "primary": primary, "mimes": mimes }));
+        }
+    }
+
+    /// Report ext-workspace state to Lua (if it asked) after `done`.
+    pub fn workspaces_changed(&mut self) {
+        let ws = &self.workspaces;
+        let mut list: Vec<(Vec<u32>, String, serde_json::Value)> = ws
+            .list
+            .iter()
+            .map(|w| {
+                let outs: Vec<String> = w
+                    .group
+                    .and_then(|g| ws.groups.iter().find(|x| x.id == g))
+                    .map(|g| g.outputs.iter().map(|o| self.output_name(o)).collect())
+                    .unwrap_or_default();
+                (
+                    w.coords.clone(),
+                    w.name.clone(),
+                    serde_json::json!({
+                        "id": w.id, "wid": w.wid, "name": w.name, "coords": w.coords,
+                        "active": w.state & 1 != 0, "urgent": w.state & 2 != 0, "hidden": w.state & 4 != 0,
+                        "outputs": outs,
+                    }),
+                )
+            })
+            .collect();
+        // compositor order: by coordinates, then name
+        list.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        let list: Vec<serde_json::Value> = list.into_iter().map(|x| x.2).collect();
+        let watching = match self.lua.app_data_mut::<Host>() {
+            Some(mut h) => {
+                h.workspaces = serde_json::Value::Array(list.clone());
+                h.watch_workspaces
+            }
+            None => false,
+        };
+        if watching {
+            self.emit("workspaces", serde_json::Value::Array(list));
         }
     }
 

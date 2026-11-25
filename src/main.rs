@@ -162,6 +162,9 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     lua::install(&lua, lua::Host::new(event_loop.handle(), tx.clone(), cfg.dir.clone(), app.text.clone(), app.images.clone()))?;
     services::install(&lua, tx.clone())?;
     app.refresh_outputs();
+    // window / workspace lists that arrived during the startup roundtrips
+    app.toplevels_changed();
+    app.workspaces_changed();
     ipc::serve(&sock, tx.clone())?;
 
     // hot reload when any .lua file in the config changes

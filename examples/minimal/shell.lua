@@ -1,4 +1,5 @@
--- minimal — a compact, generic oxshell config (niri or Hyprland).
+-- minimal — a compact, generic oxshell config (niri, Hyprland, or any
+-- compositor with ext-workspace + wlr-foreign-toplevel: sway, labwc, …).
 -- Bar with workspaces, window title, battery, tray and clock; a launcher;
 -- notification popups. Everything in one file; ~150 lines.
 --   oxshell -p examples/minimal
@@ -8,7 +9,7 @@ ox.font("sans", 13)
 
 -- ── compositor ──────────────────────────────────────────────────────────────
 local wm
-if ox.env("NIRI_SOCKET") then
+if (ox.env("NIRI_SOCKET") or "") ~= "" then
   local n = require("ox.niri")
   wm = { ws = function(out)
            local t = {}
@@ -19,7 +20,7 @@ if ox.env("NIRI_SOCKET") then
            return t
          end,
          title = n.title }
-else
+elseif (ox.env("HYPRLAND_INSTANCE_SIGNATURE") or "") ~= "" then
   local h = require("ox.hyprland")
   wm = { ws = function(out)
            local t = {}
@@ -30,6 +31,27 @@ else
            return t
          end,
          title = h.title }
+else
+  -- generic Wayland protocols
+  local spaces, wins = ox.workspaces(), ox.toplevels()
+  ox.on("workspaces", function(l) spaces = l end)
+  ox.on("toplevels", function(l) wins = l end)
+  wm = { ws = function(out)
+           local t = {}
+           for _, w in ipairs(spaces) do
+             local here = #w.outputs == 0
+             for _, o in ipairs(w.outputs) do if o == out then here = true end end
+             if here and not w.hidden then
+               t[#t + 1] = { label = w.name ~= "" and w.name or tostring(#t + 1), active = w.active, busy = false,
+                             go = function() ox.workspace(w.id, "activate") end }
+             end
+           end
+           return t
+         end,
+         title = function()
+           for _, w in ipairs(wins) do if w.activated then return w.title end end
+           return ""
+         end }
 end
 
 local bat = require("ox.upower")

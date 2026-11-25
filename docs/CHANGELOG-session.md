@@ -182,3 +182,11 @@ connection, Wi-Fi SSID/strength). Read-only; any signal from the service is
 debounced (250/300 ms) into a full re-read, then `ox.emit("bluetooth"|"network")`.
 Checked nested against the real system bus (read-only calls): adapter + 2
 devices, Wi-Fi SSID and strength, events fire. RSS +~1 MB with both loaded.
+
+## Extra 3 — GPU design doc
+
+`docs/gpu.md`: seam (`frame::render` + buffer handling behind a `Backend`
+trait; op list, diff and damage stay), EGL/GLES sketch (scissor clips, SDF
+shapes, glyph atlas, buffer-age damage), RAM cost, `gpu` cargo feature +
+per-panel `renderer = "gpu"` opt-in. Recommendation: only for large animated
+surfaces. No code.

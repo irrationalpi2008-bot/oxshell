@@ -107,7 +107,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Third review pass fixed (rangeslider, table, shortcuts, calendar keys, spinner ticks)
 - [x] Tutorial launcher (4-launcher) on `ox.list` + `ox.list_key`
 - [ ] `ox.table_key` helper: Up/Down/Page/Home/End/Return plus sort-column keys
-- [ ] Column resizing by dragging header edges in `ox.table` (opt-in `resizable`)
+- [x] Column resizing by dragging header edges in `ox.table` (`resizable = true`)
 - [ ] `ox.toggle` knob slide and `ox.tabbar` underline glide through `ox.smooth` (opt-in `animate`)
 - [x] docs/widgets.md: one-page widget reference with state shapes
 

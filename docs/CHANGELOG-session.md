@@ -1020,3 +1020,5 @@ Text shaping check (nested niri, no code change): colour emoji (Noto Color Emoji
   agree); Return switches the view; invalid months are normalised; weekday
   labels honour `size`. examples/settings window is taller so the calendar fits.
 - Test `review_round4_fixes`. Tests: 56.
+
+`ox.table{resizable = true}`: drag the gap right of a header to resize that column (widths in `st.colw`, min `min_col_w`); the settings Data tab uses it. Tutorial launcher now uses `ox.list`; docs/widgets.md is the one-page widget reference. Tests: 56.

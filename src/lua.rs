@@ -2996,6 +2996,22 @@ mod tests {
             assert(clicked == 1, tostring(clicked))
             for _, a in ipairs(areas) do if a.y == 20 + 20 and a.t.click then a.t.click("left", 5, 45, 1); break end end   -- second row
             assert(act == "a", tostring(act))
+            -- resizable: dragging the gap after column 1 fixes its width; the growing column takes the rest
+            local st2 = {}
+            local o2 = { columns = { { title = "A", key = "name", w = 100 }, { title = "B", key = "n", grow = 1 } }, resizable = true, header_h = 20 }
+            areas = {}
+            ox.table(ui, 0, 0, 300, 100, rows, st2, o2)
+            local edge
+            for _, a in ipairs(areas) do if a.t.drag then edge = a end end
+            assert(edge, "resize handle registered")
+            edge.t.drag(60)                          -- column 1 starts at x = 8 (padding): width 52
+            assert(st2.colw[1] == 52, tostring(st2.colw[1]))
+            edge.t.drag(5); assert(st2.colw[1] == 30, "min width")
+            texts = {}
+            ox.table(ui, 0, 0, 300, 100, rows, st2, o2)
+            local x_b
+            for _, t in ipairs(texts) do if t[1] == "B" then x_b = t[2] end end
+            assert(x_b == 8 + 30 + 8, "column B follows: " .. tostring(x_b))
             -- no columns / no rows don't error
             texts = {}; ox.table(ui, 0, 0, 100, 50, {}, {}, { columns = {} })
             "##,

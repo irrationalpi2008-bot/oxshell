@@ -63,7 +63,7 @@ local pages = {
       columns = { { title = "process", key = "name", grow = 2 },
                   { title = "cpu %", key = "cpu", w = 70, align = "right", format = function(v) return string.format("%.1f", v) end },
                   { title = "mem MB", key = "mem", w = 80, align = "right" } },
-      sort = S.table.sort, on_sort = resort, smooth = true, redraw = function() win:redraw() end })
+      sort = S.table.sort, on_sort = resort, smooth = true, resizable = true, redraw = function() win:redraw() end })
   end,
   function(ui, x, y, w, h)
     ox.markup(ui, x, y, "<b>oxshell</b> — a Rust + Lua shell toolkit\nno Qt, no GPU, ~15 MB", { color = C.fg })

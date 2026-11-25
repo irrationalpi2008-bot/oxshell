@@ -2266,6 +2266,7 @@ end
 -- ox.table(ui, x, y, w, h, rows, st, {columns = {{title, key | get = fn(row), w = px | grow = n,
 --          align = "left" | "right" | "center", format = fn(value, row)}, ...}, row_h = 24,
 --          header_h = 26, sort = {col = 1, desc = false}, on_sort = fn(col_index), on_activate = fn(row, i),
+--          resizable = false (drag the gap right of a header; widths kept in st.colw), min_col_w = 30,
 --          color, header_color})                                          (QML TableView)
 -- A header with click-to-sort (the callback decides what to do; the current `sort`
 -- is shown as an arrow), then a virtualised ox.list of rows (st = {sel, offset}).
@@ -2274,9 +2275,12 @@ function ox.table(ui, x, y, w, h, rows, st, o)
   local cols = o.columns or {}
   local header_h, rh = o.header_h or 26, o.row_h or 24
   local sizes, grows = {}, {}
+  local colw = o.resizable and (st.colw or {}) or {}
+  if o.resizable then st.colw = colw end
   for i, c in ipairs(cols) do
-    sizes[i] = c.w or 0
-    grows[i] = c.w and 0 or (c.grow or 1)
+    local fixed = colw[i] or c.w            -- a dragged column keeps the width it was given
+    sizes[i] = fixed or 0
+    grows[i] = fixed and 0 or (c.grow or 1)
   end
   local bar_w = w - 6                                  -- the list keeps room for its scroll bar
   local pos, size = ox.layout(sizes, grows, bar_w, { spacing = 8, padding = 8, n = #cols })
@@ -2302,6 +2306,13 @@ function ox.table(ui, x, y, w, h, rows, st, o)
       { color = o.header_color or ox.theme.fg, bold = true, maxw = size[i] })
     if o.on_sort then
       ui:area(x + pos[i] - 4, y, size[i] + 8, header_h, { click = function() o.on_sort(i) end })
+    end
+    if o.resizable and i < #cols then
+      -- grab the gap right of the column: dragging sets its width (registered after the sort area, so it wins)
+      local edge = x + pos[i] + size[i]
+      local left = x + pos[i]
+      ui:area(edge - 3, y, 10, header_h, { cursor = "ew-resize", click = function() end,
+        drag = function(mx) colw[i] = math.max(o.min_col_w or 30, math.floor(mx - left)); st._colw_dirty = true end })
     end
   end
   ox.list(ui, x, y + header_h, w, h - header_h, rows, st, {

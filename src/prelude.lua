@@ -617,6 +617,7 @@ function ox.button(ui, x, y, w, h, o)
     pressed = pressed or ox.mix(o.bg, "#ffffff", 0.22)
   end
   local bg = (hov and ui.down and (pressed or ox.theme.pressed)) or (hov and (hover or ox.theme.hover)) or th(o, "bg")
+  if off and o.bg then bg = dim(o.bg) end   -- a coloured (e.g. accent) button dims too
   local r = th(o, "radius")
   if r > 0 then ui:rrect(x, y, w, h, r, bg) else ui:rect(x, y, w, h, bg) end
   local topts = { color = off and dim(o.color or ox.theme.fg) or (o.color or ox.theme.fg), size = o.size, font = o.font, bold = o.bold, maxw = w - 8 }

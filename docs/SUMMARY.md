@@ -1,6 +1,6 @@
 # What changed on 2026-11-25 (short version)
 
-See the "Controls round 2 and 3" section below for the second half of the day. 76 commits (first half) since `43f6ff8`, nothing pushed. The full log with numbers and
+See the "Controls round 2 and 3" section below for the second half of the day. 120 commits in total since `43f6ff8`, nothing pushed. The full log with numbers and
 test notes is [CHANGELOG-session.md](CHANGELOG-session.md); the working
 backlog is [../MARATHON.md](../MARATHON.md).
 

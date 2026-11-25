@@ -265,6 +265,37 @@ end
 instead (settings dialogs and the like) use `ox.window{ title = ..., draw = ... }`
 — see [`examples/windows`](../examples/windows).
 
+## 6. A form
+
+[`6-form/shell.lua`](../examples/tutorial/6-form/shell.lua) is a window with
+the usual controls — text field, dropdown, checkbox, radio buttons, a text
+area — and a Save button that stays disabled until the name is filled in.
+
+```lua
+local F = ox.focus()                 -- one per window
+...
+draw = function(ui)
+  F:begin()                          -- controls register in drawing order
+  ox.textfield(ui, x, y, w, h, form.name, { focus = F, id = "name" })
+  ox.dropdown(ui, x, y, w, h, form.role, { parent = win, focus = F, id = "role", items = { ... } })
+  ox.button(ui, x, y, w, h, { label = "Save", focus = F, disabled = form.name.text == "" })
+  if form.confirm then ox.dialog(ui, dialog) end     -- modal: draw it last
+end,
+key = function(name, text, mods)
+  if form.confirm then return ox.dialog_key(dialog, name, mods) end   -- the dialog owns the keys
+  if keys(name, text, mods) then return end                           -- ox.shortcuts
+  if F:key(name, mods) then return end                                -- Tab, Return, arrows
+  if F:is("name") then ox.textedit(form.name, name, text, mods) end   -- typing
+end,
+```
+
+- Controls don't own state: you hold the values (`form.notify`, `form.role.value`)
+  and pass them in every frame; `on_change` tells you what the user did.
+- `ox.focus` gives Tab / Shift+Tab / Return for free; for text controls you
+  forward the keys yourself to `ox.textedit` (undo with Ctrl+Z included).
+- `disabled = true` dims a control, drops its input areas and skips it in the
+  Tab order. `parent = win` lets the dropdown menu and tooltips be real popups.
+
 ## Where next
 
 - [`docs/api.md`](api.md): everything on `ui` and `ox`.

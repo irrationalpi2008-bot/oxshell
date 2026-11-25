@@ -242,3 +242,37 @@ impl Dispatch2<ZwlrDataControlSourceV1, App> for SrcData {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pipe() -> (OwnedFd, OwnedFd) {
+        let mut fds = [0i32; 2];
+        assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
+        unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) }
+    }
+
+    #[test]
+    fn pipe_read_and_write_with_timeouts() {
+        // writer → reader, larger than a pipe buffer
+        let (r, w) = pipe();
+        let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let d2 = data.clone();
+        let t = std::thread::spawn(move || write_timeout(w, &d2, Duration::from_secs(5)));
+        assert_eq!(read_all(r).unwrap(), data);
+        t.join().unwrap();
+        // a writer that never closes: the reader gives up after ~3 s
+        let (r, w) = pipe();
+        let start = Instant::now();
+        assert!(read_all(r).is_err());
+        assert!(start.elapsed() >= Duration::from_secs(3));
+        drop(w);
+        // a reader that never reads: the writer gives up (instead of blocking forever)
+        let (r, w) = pipe();
+        let start = Instant::now();
+        write_timeout(w, &vec![0u8; 1 << 20], Duration::from_millis(300));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        drop(r);
+    }
+}

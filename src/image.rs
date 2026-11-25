@@ -28,9 +28,12 @@ pub struct Images {
     cover: Option<((String, u32, u32), Rc<Pixmap>)>,
     sizes: HashMap<String, Option<(u32, u32)>>,
     /// decoded animations by (path, px), most recently used first (a few, byte-capped)
-    anims: Vec<((String, u32), Option<Rc<Anim>>)>,
+    anims: Vec<AnimEntry>,
     pub theme: String,
 }
+
+/// ((path, px), decoded animation or None for "not animated")
+type AnimEntry = ((String, u32), Option<Rc<Anim>>);
 
 /// Frames of an animated image (GIF, animated WebP, APNG) and their delays in ms.
 pub struct Anim {
@@ -253,7 +256,7 @@ impl Images {
             self.anims.insert(0, e);
             return r;
         }
-        let path = PathBuf::from(crate::lua::expand(src.strip_prefix("file://").unwrap_or(src)));
+        let path = crate::lua::expand(src.strip_prefix("file://").unwrap_or(src));
         let a = load_anim(&path, px).map(Rc::new);
         self.anims.insert(0, (key, a.clone()));
         let mut bytes = 0usize;
@@ -400,7 +403,7 @@ fn load_anim(p: &Path, px: u32) -> Option<Anim> {
         let Ok(f) = f else { break };
         let (num, den) = f.delay().numer_denom_ms();
         // browsers treat delays under 20 ms as 100 ms (many GIFs say 0)
-        let ms = if den == 0 { 100 } else { (num / den).max(1) };
+        let ms = num.checked_div(den).map_or(100, |v| v.max(1));
         let ms = if ms < 20 { 100 } else { ms };
         let img = image::DynamicImage::ImageRgba8(f.into_buffer());
         let img = if img.width().max(img.height()) > px { img.thumbnail(px, px) } else { img };

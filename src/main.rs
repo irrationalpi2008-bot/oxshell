@@ -2,6 +2,7 @@ mod app;
 mod clipboard;
 mod extras;
 mod frame;
+mod path;
 mod greetd;
 mod image;
 mod ipc;

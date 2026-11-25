@@ -144,6 +144,8 @@ counts as a change.
 | `ui:gradient(x, y, w, h, gradient, radius?)` | gradient-filled (rounded) rectangle |
 | `ui:circle(cx, cy, r, color, stroke?)` | circle (`color` may be a gradient) |
 | `ui:polyline({x1, y1, x2, y2, ...}, color, width?)` | stroked open path with round caps (e.g. a checkmark) |
+| `ui:path(d, {fill, stroke, width, cap, join, dash, dash_offset, even_odd, x, y, scale})` | vector path (QML `Shape` / `Canvas`): `d` is SVG path data — `"M10 10 L50 10 A20 20 0 0 1 90 10 Z"` — or a table `{"M", 10, 10, "L", 50, 10, ...}`; all of M L H V C S Q T A Z, absolute and relative. `fill` / `stroke` take a colour or gradient; `cap` `"butt"` (default) / `"round"` / `"square"`, `join` `"miter"` / `"round"` / `"bevel"`, `dash = {on, off, …}` (px); `x`, `y`, `scale` place a path drawn in its own units (icons) |
+| `ui:arc(cx, cy, r, from, to, color, width?, {cap, dash})` | circular arc, degrees, 0 = 3 o'clock, clockwise (−90 = 12 o'clock). With `width`: a stroked arc with round caps (progress rings); without: a filled pie wedge |
 | `ui:text(x, y, s, opts) -> w` | text at top-left `x,y`; returns width |
 | `ui:measure(s, opts) -> w, h` | size without drawing |
 | `ui:image(x, y, w, h, src, {cover, opacity, cache}) -> ok` | icon name, file path, `file://` URL, or `ox.argb` key; SVG/PNG/JPEG/WebP. Default fit is *contain*; `cover = true` crops to fill; `radius = r` rounds the corners (r = w/2: circle avatar). Cover images are not cached (use them in `lazy` panels); `cache = true` keeps one, e.g. for a lock screen wallpaper |
@@ -154,6 +156,8 @@ counts as a change.
 | `ui:pointer() -> x, y` | pointer position in the panel, nil when it is elsewhere |
 
 Text opts: `{ color, font, size, bold, italic, maxw (ellipsize), wrap (wrap width) }`.
+
+Everything — shapes, paths, text, images — is clipped by `ui:clip` / `ui:push_clip`.
 
 Gradients: `{ "#from", "#via", "#to", angle = deg }` (evenly spaced) or
 `{ stops = { {0, "#a"}, {0.3, "#b"}, {1, "#c"} }, angle = deg }`; angle 0 =

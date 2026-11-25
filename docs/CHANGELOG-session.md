@@ -1101,3 +1101,9 @@ Click handlers get the keyboard modifiers as a 5th argument (`ox.Mods`), which m
 
 clippy: 0 warnings (was 12). Type aliases for the image / scaled caches, `checked_div`, `as_chunks`, struct-literal Paint, `&Path`; the two hot-path / D-Bus functions with 9 arguments carry a justified `#[allow(clippy::too_many_arguments)]` instead of a params struct. Release build, 80 tests, check-api and regress (4 goldens) all pass.
 
+## Round 3 — Qt parity
+
+Shapes honour the clip. Before, `rrect` / `circle` / `polyline` / gradients ignored `ui:push_clip` (a rounded row in an `ox.scroll` could paint over the header above it). A shape cut by the clip is now rasterised into a scratch pixmap the size of its visible part and blended in; shapes inside the clip still go straight into the buffer. Whether a shape takes the scratch path depends only on its bounds against the clip cut to the panel, so a partial (damaged) redraw rasterises it exactly like a full one — the first version decided against the unclipped rect and the damage fuzz caught a 1-LSB gradient difference. Fuzz passes at 6000 iterations; regress goldens unchanged.
+
+`ui:path(d, opts)`: SVG path data (M L H V C S Q T A Z, absolute and relative, compact numbers / arc flags), from a string or a table of tokens; fill and / or stroke with colour or gradient, caps, joins, dashes, even-odd, `x` / `y` / `scale` for icons drawn in their own units. `ui:arc(cx, cy, r, from, to, color, width?)`: stroked arcs (progress rings) or pie wedges. New `src/path.rs` (parser + elliptical-arc → Bézier conversion, unit-tested incl. garbage input). The damage fuzz now also draws dashed / butt / square / bevel / round-join / even-odd strokes. Checked live in the nested niri. Tests: 83.
+

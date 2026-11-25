@@ -56,6 +56,8 @@ if it isn't drawn this frame, it doesn't exist.
 | `Slider` (also `orientation: Vertical`), `Switch`, `Button`, `ProgressBar` | `ox.slider` (`vertical = true`), `ox.toggle`, `ox.button`, `ox.progress` |
 | `layer.effect: DropShadow` | `ox.shadow(ui, ...)` before the box |
 | background blur (Hyprland `layerrule = blur`) | `blur = true` on the panel (ext-background-effect, e.g. niri) |
+| `Shape` / `ShapePath` / `PathSvg`, `Canvas` (paths) | `ui:path("M… L… A… Z", { fill, stroke, width, dash, cap, join })` |
+| `PathAngleArc` / circular progress | `ui:arc(cx, cy, r, from_deg, to_deg, color, width)` |
 | `ClippingRectangle` | `ui:push_clip` / `ui:pop_clip` (rectangular), `{radius}` on images |
 | `opacity` on a window | `opacity = 0..1` on the panel, `p:set{ opacity = … }` |
 | `NumberAnimation`, `Behavior on x` | `ox.animate(ms, fn(t), { ease })` updating your state |

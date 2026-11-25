@@ -53,6 +53,25 @@ function UI:gradient(x, y, w, h, g, radius) end
 function UI:circle(cx, cy, r, c, stroke) end
 ---@param pts number[] x1, y1, x2, y2, ...
 function UI:polyline(pts, c, width) end
+---@class ox.PathOpts
+---@field fill? ox.Paint
+---@field stroke? ox.Paint
+---@field width? number      stroke width (default 1)
+---@field cap? "butt"|"round"|"square"
+---@field join? "miter"|"round"|"bevel"
+---@field dash? number[]     on / off lengths in px
+---@field dash_offset? number
+---@field even_odd? boolean  fill rule (default non-zero)
+---@field x? number          translate the path
+---@field y? number
+---@field scale? number      draw a path made in other units (e.g. a 24-unit icon)
+--- SVG path data (M L H V C S Q T A Z, absolute + relative), or a table of commands and numbers.
+---@param d string|(string|number)[] @param o? ox.PathOpts
+function UI:path(d, o) end
+--- Circular arc in degrees (0 = 3 o'clock, clockwise; -90 = 12 o'clock). With `width`: stroked
+--- (round caps unless `o.cap`); without: a filled pie wedge.
+---@param c ox.Paint @param width? number @param o? {cap?: "butt"|"round"|"square", dash?: number[], dash_offset?: number}
+function UI:arc(cx, cy, r, from, to, c, width, o) end
 ---@param s string @param o? ox.TextOpts @return number width
 function UI:text(x, y, s, o) end
 ---@param s string @param o? ox.TextOpts @return number w, number h

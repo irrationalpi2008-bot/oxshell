@@ -41,7 +41,17 @@ pub enum Op {
     Clip(Option<[f32; 4]>),
     /// filled (stroke = 0) or stroked rounded rect / circle; `grad` replaces
     /// the colour with a linear gradient
-    Shape { path: tiny_skia::Path, c: Rgba, stroke: f32, grad: Option<Rc<Grad>> },
+    Shape { path: tiny_skia::Path, c: Rgba, stroke: f32, grad: Option<Rc<Grad>>, style: Option<Rc<Style>> },
+}
+
+/// Stroke / fill details for `ui:path` and `ui:arc` (None = round caps, miter joins, non-zero fill).
+#[derive(PartialEq, Debug, Clone)]
+pub struct Style {
+    pub cap: tiny_skia::LineCap,
+    pub join: tiny_skia::LineJoin,
+    /// dash lengths in device px (even count) and the start offset
+    pub dash: Option<(Vec<f32>, f32)>,
+    pub even_odd: bool,
 }
 
 /// Linear gradient in device pixels.
@@ -114,8 +124,8 @@ impl Op {
                 Op::Image { x: x2, y: y2, w: w2, h: h2, img: i2, opacity: o2, cover: cv2, radius: r2 },
             ) => x == x2 && y == y2 && w == w2 && h == h2 && Rc::ptr_eq(img, i2) && opacity == o2 && cover == cv2 && radius == r2,
             (Op::Clip(a), Op::Clip(b)) => a == b,
-            (Op::Shape { path, c, stroke, grad }, Op::Shape { path: p2, c: c2, stroke: s2, grad: g2 }) => {
-                c == c2 && stroke == s2 && grad == g2 && path.bounds() == p2.bounds() && path.points() == p2.points() && path.verbs() == p2.verbs()
+            (Op::Shape { path, c, stroke, grad, style }, Op::Shape { path: p2, c: c2, stroke: s2, grad: g2, style: st2 }) => {
+                c == c2 && stroke == s2 && grad == g2 && style == st2 && path.bounds() == p2.bounds() && path.points() == p2.points() && path.verbs() == p2.verbs()
             }
             _ => false,
         }
@@ -125,6 +135,54 @@ impl Op {
 /// Two op lists draw the same pixels (given the same size and scale).
 pub fn same_ops(a: &[Op], b: &[Op]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(y))
+}
+
+fn svg_style() -> Style {
+    Style { cap: tiny_skia::LineCap::Butt, join: tiny_skia::LineJoin::Miter, dash: None, even_odd: false }
+}
+
+/// Fill and / or stroke ops for a path in logical px, from `ui:path` options.
+fn push_path(f: &mut Frame, path: tiny_skia::Path, o: &Table) {
+    let s = f.scale;
+    let k = o.get::<Option<f32>>("scale").ok().flatten().filter(|k| k.is_finite() && *k > 0.0).unwrap_or(1.0);
+    let x = o.get::<Option<f32>>("x").ok().flatten().unwrap_or(0.0);
+    let y = o.get::<Option<f32>>("y").ok().flatten().unwrap_or(0.0);
+    let Some(path) = path.transform(Transform::from_row(s * k, 0.0, 0.0, s * k, x * s, y * s)) else { return };
+    let even_odd = o.get::<Option<bool>>("even_odd").ok().flatten().unwrap_or(false);
+    let b = path.bounds();
+    let grad = |v: &Value| if let Value::Table(t) = v { grad_of(t, b.left(), b.top(), b.width(), b.height()) } else { None };
+    if let Ok(fill) = o.get::<Value>("fill")
+        && !fill.is_nil() && fill != Value::Boolean(false) {
+            let g = grad(&fill);
+            let style = even_odd.then(|| Rc::new(Style { even_odd: true, ..svg_style() }));
+            f.ops.push(Op::Shape { path: path.clone(), c: color_of(fill), stroke: 0.0, grad: g, style });
+        }
+    if let Ok(stroke) = o.get::<Value>("stroke")
+        && !stroke.is_nil() && stroke != Value::Boolean(false) {
+            let w = o.get::<Option<f32>>("width").ok().flatten().filter(|w| w.is_finite()).unwrap_or(1.0).max(0.05) * s * k;
+            let cap = match o.get::<Option<String>>("cap").ok().flatten().as_deref() {
+                Some("round") => tiny_skia::LineCap::Round,
+                Some("square") => tiny_skia::LineCap::Square,
+                _ => tiny_skia::LineCap::Butt,
+            };
+            let join = match o.get::<Option<String>>("join").ok().flatten().as_deref() {
+                Some("round") => tiny_skia::LineJoin::Round,
+                Some("bevel") => tiny_skia::LineJoin::Bevel,
+                _ => tiny_skia::LineJoin::Miter,
+            };
+            let dash = o.get::<Option<Vec<f32>>>("dash").ok().flatten().and_then(|mut d| {
+                if d.len() % 2 == 1 {
+                    d.extend(d.clone()); // SVG: an odd list repeats
+                }
+                if d.is_empty() || d.iter().any(|v| !v.is_finite() || *v < 0.0) || d.iter().sum::<f32>() <= 0.0 {
+                    return None;
+                }
+                let off = o.get::<Option<f32>>("dash_offset").ok().flatten().filter(|v| v.is_finite()).unwrap_or(0.0);
+                Some((d.iter().map(|v| v * s * k).collect(), off * s * k))
+            });
+            let g = grad(&stroke);
+            f.ops.push(Op::Shape { path, c: color_of(stroke), stroke: w, grad: g, style: Some(Rc::new(Style { cap, join, dash, even_odd: false })) });
+        }
 }
 
 fn rrect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
@@ -266,7 +324,7 @@ impl UserData for Frame {
             let inset = sw * s / 2.0;
             let grad = if let Value::Table(t) = &c { grad_of(t, x * s, y * s, w * s, h * s) } else { None };
             if let Some(path) = rrect_path(x * s + inset, y * s + inset, w * s - 2.0 * inset, h * s - 2.0 * inset, r * s) {
-                this.ops.push(Op::Shape { path, c: color_of(c), stroke: sw * s, grad });
+                this.ops.push(Op::Shape { path, c: color_of(c), stroke: sw * s, grad, style: None });
             }
             Ok(())
         });
@@ -275,7 +333,7 @@ impl UserData for Frame {
             let s = this.scale;
             let grad = grad_of(&g, x * s, y * s, w * s, h * s);
             if let Some(path) = rrect_path(x * s, y * s, w * s, h * s, r.unwrap_or(0.0) * s) {
-                this.ops.push(Op::Shape { path, c: [0; 4], stroke: 0.0, grad });
+                this.ops.push(Op::Shape { path, c: [0; 4], stroke: 0.0, grad, style: None });
             }
             Ok(())
         });
@@ -284,7 +342,7 @@ impl UserData for Frame {
             let s = this.scale;
             if let Some(path) = tiny_skia::PathBuilder::from_circle(cx * s, cy * s, r * s) {
                 let grad = if let Value::Table(t) = &c { grad_of(t, (cx - r) * s, (cy - r) * s, 2.0 * r * s, 2.0 * r * s) } else { None };
-                this.ops.push(Op::Shape { path, c: color_of(c), stroke: sw.unwrap_or(0.0) * s, grad });
+                this.ops.push(Op::Shape { path, c: color_of(c), stroke: sw.unwrap_or(0.0) * s, grad, style: None });
             }
             Ok(())
         });
@@ -301,8 +359,60 @@ impl UserData for Frame {
                 pb.line_to(p[0] * s, p[1] * s);
             }
             if let Some(path) = pb.finish() {
-                this.ops.push(Op::Shape { path, c: color_of(c), stroke: w.unwrap_or(1.0).max(0.1) * s, grad: None });
+                this.ops.push(Op::Shape { path, c: color_of(c), stroke: w.unwrap_or(1.0).max(0.1) * s, grad: None, style: None });
             }
+            Ok(())
+        });
+        // ui:path(d, {fill, stroke, width = 1, cap = "butt", join = "miter", dash = {on, off, ...}, dash_offset,
+        //            even_odd, x, y, scale}) — SVG path data (string, or a table of commands and numbers)
+        m.add_method_mut("path", |_, this, (d, o): (Value, Option<Table>)| {
+            let d = match d {
+                Value::String(s) => s.to_string_lossy(),
+                Value::Table(t) => {
+                    let mut out = String::new();
+                    for v in t.sequence_values::<Value>().flatten() {
+                        match v {
+                            Value::String(s) => out.push_str(&s.to_string_lossy()),
+                            Value::Integer(i) => out.push_str(&i.to_string()),
+                            Value::Number(n) => out.push_str(&n.to_string()),
+                            _ => {}
+                        }
+                        out.push(' ');
+                    }
+                    out
+                }
+                _ => return Ok(()),
+            };
+            let Some(path) = crate::path::parse(&d) else { return Ok(()) };
+            let Some(o) = o else {
+                // no options: a 1 px white outline, like an SVG with stroke but no fill
+                let s = this.scale;
+                let Some(path) = path.transform(Transform::from_scale(s, s)) else { return Ok(()) };
+                this.ops.push(Op::Shape { path, c: [255; 4], stroke: s, grad: None, style: Some(Rc::new(svg_style())) });
+                return Ok(());
+            };
+            push_path(this, path, &o);
+            Ok(())
+        });
+        // ui:arc(cx, cy, r, from_deg, to_deg, color, width?, {cap = "round", dash}) — 0° = 3 o'clock, clockwise;
+        // with a width: a stroked arc (progress rings), without: a filled pie wedge
+        m.add_method_mut("arc", |lua, this, (cx, cy, r, a0, a1, c, w, o): (f32, f32, f32, f32, f32, Value, Option<f32>, Option<Table>)| {
+            let stroked = w.is_some_and(|w| w > 0.0);
+            let Some(path) = crate::path::arc(cx, cy, r, a0, a1, !stroked) else { return Ok(()) };
+            let o = match o {
+                Some(o) => o,
+                None => lua.create_table()?,
+            };
+            if stroked {
+                o.set("stroke", c)?;
+                o.set("width", w)?;
+                if o.get::<Option<String>>("cap")?.is_none() {
+                    o.set("cap", "round")?;
+                }
+            } else {
+                o.set("fill", c)?;
+            }
+            push_path(this, path, &o);
             Ok(())
         });
         m.add_method("measure", |_, this, (s, opts): (String, Option<Table>)| {
@@ -489,11 +599,7 @@ pub fn op_bounds(ops: &[Op], s: f32, text: &mut Text, pw: i32, ph: i32) -> Vec<O
                     ]
                 }
             };
-            match op {
-                // shapes are drawn without the clip (see `paint`)
-                Op::Shape { .. } => isect(r, full),
-                _ => isect(r, clip),
-            }
+            isect(r, clip)
         })
         .collect()
 }
@@ -587,44 +693,81 @@ pub fn diff(old: &[Op], ob: &[Option<IRect>], new: &[Op], nb: &[Option<IRect>], 
 }
 
 /// Draw `ops` into `pix`, whose top-left is at device pixel `off`. With
+fn shape_into(pix: &mut PixmapMut, path: &tiny_skia::Path, p: &Paint, stroke: f32, style: Option<&Style>, t: Transform) {
+    if stroke > 0.0 {
+        let mut st = tiny_skia::Stroke { width: stroke, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
+        if let Some(sty) = style {
+            st.line_cap = sty.cap;
+            st.line_join = sty.join;
+            st.dash = sty.dash.as_ref().and_then(|(d, o)| tiny_skia::StrokeDash::new(d.clone(), *o));
+        }
+        pix.stroke_path(path, p, &st, t, None);
+    } else {
+        let rule = if style.is_some_and(|s| s.even_odd) { tiny_skia::FillRule::EvenOdd } else { tiny_skia::FillRule::Winding };
+        pix.fill_path(path, p, rule, t, None);
+    }
+}
+
 /// `only = Some((rect, bounds))`, ops whose bounds miss `rect` are skipped.
-fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i32), only: Option<(IRect, &[Option<IRect>])>) {
+/// `panel` is the whole buffer in device px (a partial redraw paints a smaller pixmap at `off`).
+#[allow(clippy::too_many_arguments)]
+fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i32), panel: IRect, only: Option<(IRect, &[Option<IRect>])>) {
     let (pw, ph) = (pix.width() as i32, pix.height() as i32);
     let (fx, fy) = (off.0 as f32, off.1 as f32);
     let shift = |r: IRect| [r[0] - off.0, r[1] - off.1, r[2] - off.0, r[3] - off.1];
     let mut clip = [0, 0, pw, ph];
+    // the clip cut to the panel (not to this pixmap) in this pixmap's coordinates, None = no clip.
+    // Shapes decide on it: whether a shape goes through the clipped path depends only on its
+    // bounds, so a partial redraw rasterises it exactly like a full one.
+    let panel = shift(panel);
+    let mut uclip: Option<IRect> = None;
     for (i, op) in ops.iter().enumerate() {
         if let Op::Clip(r) = op {
             clip = match r {
                 Some(_) => isect(shift(clip_rect(r, s, i32::MAX, i32::MAX)), [0, 0, pw, ph]).unwrap_or([0, 0, 0, 0]),
                 None => [0, 0, pw, ph],
             };
+            uclip = r.as_ref().map(|_| isect(shift(clip_rect(r, s, i32::MAX, i32::MAX)), panel).unwrap_or([0, 0, 0, 0]));
             continue;
         }
         if let Some((rect, b)) = only
             && !b.get(i).copied().flatten().is_some_and(|b| isect(b, rect).is_some()) {
                 continue;
             }
-        // shapes are drawn without the clip, everything else with it
-        if !matches!(op, Op::Shape { .. }) && (clip[2] <= clip[0] || clip[3] <= clip[1]) {
+        if clip[2] <= clip[0] || clip[3] <= clip[1] {
             continue;
         }
         match op {
             Op::Clip(_) => {}
-            Op::Shape { path, c, stroke, grad } => {
+            Op::Shape { path, c, stroke, grad, style } => {
                 let mut p = Paint::default();
                 match grad.as_ref().and_then(|g| g.shader()) {
                     Some(sh) => p.shader = sh,
                     None => p.set_color_rgba8(c[0], c[1], c[2], c[3]),
                 }
                 p.anti_alias = true;
-                let t = Transform::from_translate(-fx, -fy);
-                // shapes ignored Clip before damage tracking existed; keep that
-                if *stroke > 0.0 {
-                    let st = tiny_skia::Stroke { width: *stroke, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
-                    pix.stroke_path(path, &p, &st, t, None);
-                } else {
-                    pix.fill_path(path, &p, tiny_skia::FillRule::Winding, t, None);
+                let b = path.bounds();
+                let e = stroke * 2.0 + 1.0;
+                let sb = [
+                    (b.left() - e).floor() as i32 - off.0,
+                    (b.top() - e).floor() as i32 - off.1,
+                    (b.right() + e).ceil() as i32 - off.0,
+                    (b.bottom() + e).ceil() as i32 - off.1,
+                ];
+                match uclip {
+                    // inside the clip (or none): straight into the buffer
+                    None => shape_into(pix, path, &p, *stroke, style.as_deref(), Transform::from_translate(-fx, -fy)),
+                    Some(u) if isect(sb, panel).is_none_or(|v| isect(v, u) == Some(v)) => {
+                        shape_into(pix, path, &p, *stroke, style.as_deref(), Transform::from_translate(-fx, -fy))
+                    }
+                    // cut by the clip: rasterise the visible part in a scratch pixmap, then blend it in
+                    Some(u) => {
+                        let Some(r) = isect(sb, u) else { continue };
+                        let Some(mut tmp) = Pixmap::new((r[2] - r[0]) as u32, (r[3] - r[1]) as u32) else { continue };
+                        let t = Transform::from_translate(-fx - r[0] as f32, -fy - r[1] as f32);
+                        shape_into(&mut tmp.as_mut(), path, &p, *stroke, style.as_deref(), t);
+                        pix.draw_pixmap(r[0], r[1], tmp.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+                    }
                 }
             }
             Op::Rect { x, y, w, h, c } => {
@@ -787,7 +930,8 @@ fn scaled_copy(img: &Rc<Pixmap>, sx: f32, sy: f32) -> Option<Rc<Pixmap>> {
 pub fn rasterize(frame: &Frame, pix: &mut PixmapMut) {
     pix.fill(tiny_skia::Color::TRANSPARENT);
     let mut text = frame.text.borrow_mut();
-    paint(&frame.ops, frame.scale, &mut text, pix, (0, 0), None);
+    let full = [0, 0, pix.width() as i32, pix.height() as i32];
+    paint(&frame.ops, frame.scale, &mut text, pix, (0, 0), full, None);
     text.end_frame();
 }
 
@@ -852,7 +996,7 @@ pub fn render_with_opacity(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut
         };
         let (tw, th) = ((t0[2] - t0[0]) as u32, (t0[3] - t0[1]) as u32);
         let Some(mut tmp) = Pixmap::new(tw, th) else { continue };
-        paint(&frame.ops, frame.scale, &mut text, &mut tmp.as_mut(), (t0[0], t0[1]), Some((t, bounds)));
+        paint(&frame.ops, frame.scale, &mut text, &mut tmp.as_mut(), (t0[0], t0[1]), [0, 0, pw, ph], Some((t, bounds)));
         let t = t0;
         // copy back, swizzling RGBA -> BGRA, touching only the damaged rows/cols
         let src = tmp.data();
@@ -893,7 +1037,7 @@ mod tests {
             Op::Rect { x: 0.0, y: 0.0, w: 100.0, h: 26.0, c: [0, 0, 0, 255] },
             Op::Clip(Some([0.0, 0.0, 50.0, 26.0])),
             Op::Text { x: 4.0, y: 5.0, key: key("12:00"), c },
-            Op::Shape { path: rrect_path(1.0, 1.0, 20.0, 10.0, 3.0).unwrap(), c, stroke: 0.0, grad: None },
+            Op::Shape { path: rrect_path(1.0, 1.0, 20.0, 10.0, 3.0).unwrap(), c, stroke: 0.0, grad: None, style: None },
             Op::Clip(None),
         ]
     }
@@ -909,7 +1053,7 @@ mod tests {
         b[2] = Op::Text { x: 4.0, y: 5.0, key: key("12:01"), c: [1, 2, 3, 255] };
         assert!(!same_ops(&sample([1, 2, 3, 255]), &b));
         let mut b = sample([1, 2, 3, 255]);
-        b[3] = Op::Shape { path: rrect_path(1.0, 1.0, 21.0, 10.0, 3.0).unwrap(), c: [1, 2, 3, 255], stroke: 0.0, grad: None };
+        b[3] = Op::Shape { path: rrect_path(1.0, 1.0, 21.0, 10.0, 3.0).unwrap(), c: [1, 2, 3, 255], stroke: 0.0, grad: None, style: None };
         assert!(!same_ops(&sample([1, 2, 3, 255]), &b));
     }
 
@@ -942,7 +1086,7 @@ mod tests {
 
     fn shape(x: f32, y: f32, w: f32, h: f32, r: f32, scale: f32, c: Rgba, stroke: f32) -> Op {
         let s = scale;
-        Op::Shape { path: rrect_path(x * s, y * s, w * s, h * s, r * s).unwrap(), c, stroke: stroke * s, grad: None }
+        Op::Shape { path: rrect_path(x * s, y * s, w * s, h * s, r * s).unwrap(), c, stroke: stroke * s, grad: None, style: None }
     }
 
     fn img() -> Rc<Pixmap> {
@@ -978,7 +1122,7 @@ mod tests {
         }
         v.push(txt(250.0, 5.0, "cpu 12%", scale, fg));
         v.push(txt(330.0, 5.0, clock, scale, accent));
-        v.push(Op::Shape { path: tiny_skia::PathBuilder::from_circle(390.0 * scale, 13.0 * scale, 4.0 * scale).unwrap(), c: fg, stroke: 0.0, grad: None });
+        v.push(Op::Shape { path: tiny_skia::PathBuilder::from_circle(390.0 * scale, 13.0 * scale, 4.0 * scale).unwrap(), c: fg, stroke: 0.0, grad: None, style: None });
         v
     }
 
@@ -1025,7 +1169,7 @@ mod tests {
                     Op::Image { x: *x, y: *y, w: *w, h: *h, img: img.clone(), opacity: *opacity, cover: *cover, radius: *radius }
                 }
                 Op::Clip(r) => Op::Clip(*r),
-                Op::Shape { path, c, stroke, grad } => Op::Shape { path: path.clone(), c: *c, stroke: *stroke, grad: grad.clone() },
+                Op::Shape { path, c, stroke, grad, style } => Op::Shape { path: path.clone(), c: *c, stroke: *stroke, grad: grad.clone(), style: style.clone() },
             })
             .collect()
     }
@@ -1100,6 +1244,7 @@ mod tests {
                         c,
                         stroke: 0.0,
                         grad: None,
+                        style: None,
                     },
                     7 => {
                         // ui:polyline: open stroked path, often with sharp corners (miter tips)
@@ -1108,7 +1253,16 @@ mod tests {
                         pb.line_to((x + rnd(30) as f32) * scale, (y + rnd(12) as f32) * scale);
                         pb.line_to((x + rnd(30) as f32) * scale, (y + rnd(12) as f32) * scale);
                         match pb.finish() {
-                            Some(path) => Op::Shape { path, c, stroke: [1.0, 2.0, 4.0][rnd(3) as usize] * scale, grad: None },
+                            Some(path) => {
+                                // ui:path styles too: dashes, butt / square caps, bevel / round joins
+                                let style = match rnd(3) {
+                                    0 => None,
+                                    1 => Some(Rc::new(Style { cap: tiny_skia::LineCap::Butt, join: tiny_skia::LineJoin::Bevel,
+                                                              dash: Some((vec![3.0 * scale, 2.0 * scale], rnd(4) as f32)), even_odd: false })),
+                                    _ => Some(Rc::new(Style { cap: tiny_skia::LineCap::Square, join: tiny_skia::LineJoin::Round, dash: None, even_odd: true })),
+                                };
+                                Op::Shape { path, c, stroke: [1.0, 2.0, 4.0][rnd(3) as usize] * scale, grad: None, style }
+                            }
                             None => Op::Rect { x, y, w: 1.0, h: 1.0, c },
                         }
                     }
@@ -1123,6 +1277,7 @@ mod tests {
                                 p1: (x * scale + w, y * scale + h * (rnd(2) as f32)),
                                 stops: vec![(0.0, c), (1.0, [255 - c[0], c[1], 255 - c[2], 255])],
                             })),
+                            style: None,
                         }
                     }
                 }
@@ -1156,7 +1311,7 @@ mod tests {
             Op::Text { x, y, key, c } => format!("text {x} {y} {:?} {c:?}", key.text),
             Op::Image { x, y, cover, radius, .. } => format!("img {x} {y} cover={cover} r={radius}"),
             Op::Clip(c) => format!("clip {c:?}"),
-            Op::Shape { path, c, stroke, grad } => format!("shape {:?} {c:?} stroke {stroke} grad {}", path.bounds(), grad.is_some()),
+            Op::Shape { path, c, stroke, grad, style } => format!("shape {:?} {c:?} stroke {stroke} grad {} style {:?}", path.bounds(), grad.is_some(), style),
         }
     }
 

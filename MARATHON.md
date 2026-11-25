@@ -154,6 +154,24 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.splitter` draggable divider (unit-tested, checked live)
 - [x] `ox.imageview` helper: fit / zoom / pan with wheel and drag (+ `ox.image_size`)
 
+## Round 3 backlog — Qt parity (top first)
+- [x] Shapes (rrect, circle, polyline, gradients) honour `push_clip` like text and images do
+- [x] `ui:path{...}` vector paths (move/line/quad/cubic/arc/close, fill + stroke, caps, joins, dashes) and `ui:arc` (QML Shape / Canvas)
+- [ ] `ox.chart` line / area / bar charts + `ox.sparkline` (QtCharts-lite, for system monitors)
+- [ ] `require("ox.sysinfo")`: CPU (total + per core), memory, swap, load, uptime, network rates, disk usage, temperatures
+- [ ] `ox.notify(summary, body, opts)`: send desktop notifications over D-Bus (notify-send) with actions
+- [ ] `ox.sound(name | path)`: freedesktop sound theme lookup + playback (QtMultimedia SoundEffect)
+- [ ] `ox.markdown` / `ox.parse_markdown`: headings, emphasis, code, lists, links (Text.MarkdownText)
+- [ ] `ox.gridview` virtualised grid + keyboard (QML GridView: app grids, wallpaper pickers)
+- [ ] `ox.tree` + `ox.tree_key` (QML TreeView): expand / collapse, keyboard
+- [ ] Horizontal + 2D scrolling: `ox.flick` (QML Flickable with contentWidth / contentHeight), horizontal `ox.list`
+- [ ] `ox.colorpicker` (QML ColorDialog): HSV square, hue + alpha bars, hex field
+- [ ] File chooser: `ox.portal.open_file / save_file` (xdg-desktop-portal, like Qt's FileDialog) + `ox.filepicker` widget fallback
+- [ ] `ox.stack` page transitions (StackView / SwipeView: push / pop / slide)
+- [ ] Transforms: `ui:push_transform{rotate, scale, translate, origin}` for shapes, images and text
+- [ ] Text: alignment of wrapped text (center / right), line height, letter spacing
+- [ ] Review pass over round 3, then docs (api, widgets, porting, README) and examples
+
 ## Next session — start here
 The backlog is empty except the deferred item above. Everything below needs a real machine or the owner:
 1. Run the "Needs human" checks on the real session (polkit, Hyprland / sway, touch, multi-monitor, backlight, Wi-Fi).

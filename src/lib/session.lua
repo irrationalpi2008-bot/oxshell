@@ -35,11 +35,20 @@ function S.can(cb)
   end
 end
 
--- logind asks the session's locker to lock/unlock; PrepareForSleep brackets suspend
-pcall(ox.dbus.watch, { bus = BUS, rule = "type='signal',sender='" .. DEST .. "',interface='" .. DEST .. ".Session'" },
-  function(m)
-    if m.member == "Lock" then ox.emit("session-lock") elseif m.member == "Unlock" then ox.emit("session-unlock") end
-  end)
+-- logind asks the session's locker to lock/unlock (only *our* session: the
+-- signal comes from its real object path, e.g. /org/freedesktop/login1/session/_32)
+ox.dbus.call({ bus = BUS, dest = DEST, path = MGR, iface = DEST .. ".Manager", method = "GetSessionByPID",
+               sig = "u", args = { ox.pid } }, function(r)
+  local path = r and r[1]
+  if type(path) ~= "string" then return end
+  S.path = path
+  pcall(ox.dbus.watch, { bus = BUS, rule = "type='signal',sender='" .. DEST .. "',interface='" .. DEST
+                                             .. ".Session',path='" .. path .. "'" },
+    function(m)
+      if m.member == "Lock" then ox.emit("session-lock") elseif m.member == "Unlock" then ox.emit("session-unlock") end
+    end)
+end)
+-- PrepareForSleep brackets suspend
 pcall(ox.dbus.watch, { bus = BUS, rule = "type='signal',sender='" .. DEST .. "',interface='" .. DEST .. ".Manager',member='PrepareForSleep'" },
   function(m) ox.emit("prepare-sleep", m.args and m.args[1]) end)
 

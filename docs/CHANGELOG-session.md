@@ -704,3 +704,7 @@ poweroff, logout, lock, can*) and events for logind Lock/Unlock and
 PrepareForSleep; examples/lockscreen now locks on `loginctl lock-session`.
 Tested against a fake logind (python/Gio) on the sandbox bus via
 `OXSHELL_LOGIN1_BUS=session` — no real power actions were run.
+- Fix right after: Lock/Unlock are now watched only on this session's real
+  object path (GetSessionByPID); before, another session's lock request would
+  have locked this one. Fake logind emits a Lock for session _9 then _7 →
+  exactly one event.

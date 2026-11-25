@@ -3545,6 +3545,45 @@ mod tests {
     }
 
     #[test]
+    fn slider_snap_checkbox_partial_progress_label() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas, texts, rects, polys = {}, {}, {}, 0
+            local ui = {}
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            function ui:rect(x, y, w, h) rects[#rects + 1] = { x, y, w, h } end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:polyline() polys = polys + 1 end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local v = 0
+            ox.slider(ui, 0, 0, 102, 18, 0, { step = 0.25, snap = true, on_change = function(n) v = n end })
+            areas[1].drag(8 + 86 * 0.4, 9); assert(v == 0.5, "snapped to the nearest step: " .. v)
+            areas[1].drag(8 + 86 * 0.99, 9); assert(v == 1, "end is reachable: " .. v)
+            areas = {}
+            ox.slider(ui, 0, 0, 102, 18, 0, { step = 0.25, on_change = function(n) v = n end })
+            areas[1].drag(8 + 86 * 0.4, 9); assert(math.abs(v - 0.4) < 0.01, "free without snap: " .. v)
+            -- tristate checkbox: dash for "partial", click -> true, then normal toggling
+            local got
+            areas, rects, polys = {}, {}, 0
+            ox.checkbox(ui, 0, 0, 100, 18, "partial", { on_change = function(n) got = n end })
+            assert(polys == 0 and #rects == 1, "dash instead of a tick")
+            areas[1].click(); assert(got == true)
+            areas = {}; ox.checkbox(ui, 0, 0, 100, 18, true, { on_change = function(n) got = n end }); areas[1].click(); assert(got == false)
+            -- progress label
+            texts = {}; ox.progress(ui, 0, 0, 100, 10, 0.456, { label = true }); assert(texts[1] == "46%")
+            texts = {}; ox.progress(ui, 0, 0, 100, 10, 0.5, { label = function(f) return "half " .. f end }); assert(texts[1] == "half 0.5")
+            texts = {}; ox.progress(ui, 0, 0, 100, 10, 0.5); assert(#texts == 0)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

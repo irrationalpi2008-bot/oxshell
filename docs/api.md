@@ -251,11 +251,11 @@ ox.slider(ui, x, y, w, h, value, { min = 0, max = 1, step, accent, track, knob,
                                    -- vertical = true: min at the bottom (volume OSD)
 ox.rangeslider(ui, x, y, w, h, st, { min, max, step, minimum_gap, on_change = fn(lo, hi) })  -- st = { lo, hi }
 ox.toggle(ui, x, y, w, h, on, { accent, track, knob, on_change = fn(new) })
-ox.checkbox(ui, x, y, w, h, checked, { label, on_change = fn(new), focus, id })
+ox.checkbox(ui, x, y, w, h, checked, { label, on_change = fn(new), focus, id })   -- checked may be "partial" (tristate dash)
 ox.radio(ui, x, y, w, h, selected, { label, on_select = fn(), focus, id })
 ox.dropdown(ui, x, y, w, h, st, { parent = panel, items = {"a", {label = "B", value = 2}},
             on_change = fn(value, i), placeholder, focus, id })   -- st = { value }
-ox.progress(ui, x, y, w, h, value01 | nil, { accent, track, radius, speed })  -- nil = indeterminate
+ox.progress(ui, x, y, w, h, value01 | nil, { accent, track, radius, speed })  -- nil = indeterminate; label = true | text | fn(v)
 ox.spinner(ui, x, y, size, { color, track, width, speed })              -- busy indicator (redraws itself)
 ox.scroll(ui, x, y, w, h, content_h, state, function(ui, x, y_shifted) ... end,
           { step = 40, bar = true, bar_color, smooth = false | true | ms, redraw = fn })

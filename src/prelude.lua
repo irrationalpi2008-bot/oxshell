@@ -672,7 +672,7 @@ end
 local function clamp01(v) return math.max(0, math.min(1, v)) end
 
 -- ox.slider(ui, x, y, w, h, value, {min=0, max=1, step=(max-min)/20, track, accent,
---           knob, vertical = false (min at the bottom), on_change = fn(v)})  drag with the left button, wheel steps
+--           knob, vertical = false (min at the bottom), snap = false (drag snaps to `step`), on_change = fn(v)})  drag with the left button, wheel steps
 function ox.slider(ui, x, y, w, h, value, o)
   o = o or {}
   local lo, hi = o.min or 0, o.max or 1
@@ -707,8 +707,11 @@ function ox.slider(ui, x, y, w, h, value, o)
     end
     ui:area(x, y, w, h, {
       drag = function(mx, my)
-        if vert then set(lo + (1 - clamp01((my - ty) / tl)) * (hi - lo))
-        else set(lo + clamp01((mx - tx) / tl) * (hi - lo)) end
+        local v
+        if vert then v = lo + (1 - clamp01((my - ty) / tl)) * (hi - lo)
+        else v = lo + clamp01((mx - tx) / tl) * (hi - lo) end
+        if o.snap and step > 0 then v = math.min(hi, lo + math.floor((v - lo) / step + 0.5) * step) end
+        set(v)
       end,
       wheel = function(d) set(value + (d == "up" and step or -step)) end,
     })
@@ -821,7 +824,9 @@ local function check_like(ui, x, y, w, h, on, o, round, act)
     local r = math.min(th(o, "radius"), sz / 4)
     ui:rrect(x, by, sz, sz, r, on and accent or th(o, "track"))
     if not on then ui:rrect(x + 1.5, by + 1.5, sz - 3, sz - 3, math.max(0, r - 1), hov and th(o, "hover") or th(o, "bg")) end
-    if on then
+    if on == "partial" then
+      ui:rect(x + sz * 0.25, by + sz / 2 - 1, sz * 0.5, 2, th(o, "bg"))   -- the dash of a tristate box
+    elseif on then
       local p = sz / 16
       ui:polyline({ x + 3.5 * p, by + 8.5 * p, x + 6.5 * p, by + 11.5 * p, x + 12.5 * p, by + 4.5 * p }, th(o, "bg"), 2)
     end
@@ -841,9 +846,11 @@ local function check_like(ui, x, y, w, h, on, o, round, act)
     end
   end
 end
+-- checked = true | false | "partial" (tristate: shows a dash; a click turns it fully on)
 function ox.checkbox(ui, x, y, w, h, checked, o)
   o = o or {}
-  check_like(ui, x, y, w, h, checked, o, false, o.on_change and function() o.on_change(not checked) end)
+  check_like(ui, x, y, w, h, checked, o, false,
+    o.on_change and function() o.on_change(checked == "partial" and true or not checked) end)
 end
 function ox.radio(ui, x, y, w, h, selected, o)
   o = o or {}
@@ -930,7 +937,7 @@ local function keep_frames(o)   -- one pending 33 ms tick keeps animated widgets
   if busy_tick then return end
   busy_tick = ox.timer(33, function() busy_tick = nil; if o and o.redraw then o.redraw() end end)
 end
--- ox.progress(ui, x, y, w, h, value 0..1 | nil, {accent, track, radius, speed})  (nil = indeterminate)
+-- ox.progress(ui, x, y, w, h, value 0..1 | nil, {accent, track, radius, speed, label = true | text | fn(v), label_color})  (nil = indeterminate)
 function ox.progress(ui, x, y, w, h, value, o)
   o = o or {}
   local r = o.radius or math.min(th(o, "radius"), h / 2)
@@ -949,6 +956,12 @@ function ox.progress(ui, x, y, w, h, value, o)
   end
   local f = clamp01(value or 0)
   if f > 0 then ui:rrect(x, y, math.max(2 * r, w * f), h, r, th(o, "accent")) end
+  if o.label then   -- true = "NN%", or any string / fn(value) -> string, centred on the bar
+    local text = o.label == true and string.format("%d%%", math.floor(f * 100 + 0.5))
+      or (type(o.label) == "function" and o.label(f) or tostring(o.label))
+    local tw, thh = ui:measure(text, { size = o.size })
+    ui:text(x + math.floor((w - tw) / 2), y + math.floor((h - thh) / 2), text, { color = o.label_color or ox.theme.fg, size = o.size })
+  end
 end
 
 -- ox.spinner(ui, x, y, size, {color, width = size / 8, speed = 1})   (QML BusyIndicator)

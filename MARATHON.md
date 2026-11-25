@@ -122,6 +122,12 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] input filter — done as `filter` above
 - [x] README table: QtQuick Controls row, drag-and-drop caveat with the new widget list
 
+- [x] `ox.slider{snap = true}`: drag snaps to `step` (QML Slider.snapMode)
+- [x] `ox.checkbox` tristate: `checked = "partial"` draws a dash, click goes partial → on (QML tristate)
+- [x] `ox.progress` `label` option (centred percentage text)
+- [ ] Soak the new widgets: 5-minute settings window with scripted pointer moves, check RSS / Lua heap stay flat
+- [ ] Final pass: `contrib/check-api.sh`, regress, all examples start, docs links resolve
+
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.
 2. Use `ox.list` / `ox.table` in the termshell launcher and the tutorial launcher (replaces hand-rolled scrolling).

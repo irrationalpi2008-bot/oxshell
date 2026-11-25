@@ -714,6 +714,7 @@ const LIBS: &[(&str, &str)] = &[
     ("ox.audio", include_str!("lib/audio.lua")),
     ("ox.greeter", include_str!("lib/greeter.lua")),
     ("ox.backlight", include_str!("lib/backlight.lua")),
+    ("ox.sysinfo", include_str!("lib/sysinfo.lua")),
     ("ox.session", include_str!("lib/session.lua")),
 ];
 
@@ -1291,6 +1292,24 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 .unwrap_or_default();
             v.sort();
             Ok(v)
+        })?,
+    )?;
+    // ox.statvfs(path) -> {total, free, avail} bytes | nil (disk usage; `avail` is what an unprivileged user may use)
+    ox.set(
+        "statvfs",
+        lua.create_function(|lua, p: String| {
+            let Ok(c) = std::ffi::CString::new(expand(&p).as_os_str().as_encoded_bytes()) else { return Ok(None) };
+            let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+            // SAFETY: c is a valid NUL-terminated path, st is a properly sized out-parameter
+            if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+                return Ok(None);
+            }
+            let f = st.f_frsize as f64;
+            let t = lua.create_table()?;
+            t.set("total", st.f_blocks as f64 * f)?;
+            t.set("free", st.f_bfree as f64 * f)?;
+            t.set("avail", st.f_bavail as f64 * f)?;
+            Ok(Some(t))
         })?,
     )?;
     ox.set("env", lua.create_function(|_, k: String| Ok(std::env::var(k).ok()))?)?;
@@ -4301,6 +4320,80 @@ mod tests {
                 ox.sparkline(ui, 0, 0, sz[1], sz[2], { 0 / 0, 1 })
             end
             assert(clips == 0, "push / pop balanced")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn sysinfo_module() {
+        let l = lua();
+        l.globals().set("SYSINFO", include_str!("lib/sysinfo.lua")).unwrap();
+        l.load(
+            r##"
+            local files = {
+                ["/proc/stat"] = "cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 50 0 50 400 0 0 0 0\ncpu1 50 0 50 400 0 0 0 0\nintr 1 2 3\n",
+                ["/proc/meminfo"] = "MemTotal:       16000000 kB\nMemFree:  1000 kB\nMemAvailable:    4000000 kB\nSwapTotal: 2000 kB\nSwapFree: 500 kB\n",
+                ["/proc/loadavg"] = "0.50 1.25 2.00 1/300 1234\n",
+                ["/proc/uptime"] = "12345.67 9999.0\n",
+                ["/proc/net/dev"] = "Inter-|   Receive\n face |bytes\n    lo: 999 1 0 0 0 0 0 0 999 1 0 0 0 0 0 0\n  wlan0: 1000 10 0 0 0 0 0 0 500 5 0 0 0 0 0 0\n",
+                ["/sys/class/hwmon/hwmon0/name"] = "k10temp\n",
+                ["/sys/class/hwmon/hwmon0/temp1_input"] = "54250\n",
+                ["/sys/class/hwmon/hwmon0/temp1_label"] = "Tctl\n",
+                ["/sys/class/hwmon/hwmon1/name"] = "nvme\n",
+                ["/sys/class/hwmon/hwmon1/temp1_input"] = "38000\n",
+            }
+            local dirs = { ["/sys/class/hwmon/"] = { "hwmon0", "hwmon1" },
+                           ["/sys/class/hwmon/hwmon0/"] = { "name", "temp1_input", "temp1_label" },
+                           ["/sys/class/hwmon/hwmon1/"] = { "name", "temp1_input" } }
+            function ox.read(p) return files[p] end
+            function ox.ls(p) return dirs[p] or {} end
+            function ox.trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+            function ox.statvfs(p) if p == "/" then return { total = 1000, free = 400, avail = 300 } end end
+            local now = 100
+            function ox.now() return now end
+            local events = 0
+            function ox.emit(name) if name == "sysinfo" then events = events + 1 end end
+            local reps = {}   -- repeating timers (the shared stub's are one-shot)
+            function ox.every(ms, f) ox._id = ox._id + 1; reps[ox._id] = f; return ox._id end
+            function ox.cancel(id) reps[id] = nil end
+            function flush() for _, f in pairs(reps) do f() end end
+            local S = load(SYSINFO, "sysinfo")()
+
+            -- pure parsers
+            local st = S.parse_stat(files["/proc/stat"])
+            assert(st.total.busy == 200 and st.total.all == 1000 and #st.cores == 2)
+            local m = S.parse_meminfo(files["/proc/meminfo"])
+            assert(m.mem.total == 16000000 * 1024 and m.mem.used == 12000000 * 1024 and math.abs(m.mem.percent - 75) < 1e-9)
+            assert(m.swap.used == 1500 * 1024 and math.abs(m.swap.percent - 75) < 1e-9)
+            assert(S.parse_meminfo("").mem.percent == 0, "empty meminfo")
+            local nd = S.parse_netdev(files["/proc/net/dev"]); assert(nd.wlan0.rx == 1000 and nd.wlan0.tx == 500 and nd.lo)
+            assert(S.parse_loadavg("garbage")[1] == 0)
+            assert(S.human(0) == "0 B" and S.human(1536) == "1.50 KiB" and S.human(5 * 1024 ^ 3) == "5.00 GiB" and S.rate(2048) == "2.00 KiB/s")
+
+            -- first sample: absolute values, no rates yet
+            S.start{ interval = 1000, history = 3 }
+            assert(events == 1 and S.mem.percent > 74 and S.load[2] == 1.25 and math.floor(S.uptime) == 12345)
+            assert(S.disks["/"].used == 600 and math.abs(S.disks["/"].percent - 600 / 900 * 100) < 1e-9)
+            assert(#S.temps == 2 and S.cpu_temp == 54.25, "k10temp Tctl wins: " .. tostring(S.cpu_temp))
+            assert(S.net.rx_rate == 0)
+            -- second sample, 2 s later: CPU 50 % busy in the interval, rx 1000 B/s, lo ignored
+            files["/proc/stat"] = "cpu  150 0 150 900 0 0 0 0\ncpu0 100 0 50 400 0 0 0 0\ncpu1 50 0 100 500 0 0 0 0\n"
+            files["/proc/net/dev"] = "  lo: 99999 1 0 0 0 0 0 0 99999 1 0 0 0 0 0 0\n  wlan0: 3000 10 0 0 0 0 0 0 400 5 0 0 0 0 0 0\n"
+            now = 102
+            flush()
+            assert(math.abs(S.cpu - 50) < 1e-9, "cpu " .. S.cpu)
+            assert(S.cores[1] == 100 and math.abs(S.cores[2] - 100 / 3) < 1e-9, "core 2: 50 busy of 150")
+            assert(S.net.rx_rate == 1000 and S.net.tx_rate == 0, "counter going down is not a negative rate")
+            assert(S.net.ifaces.lo == nil)
+            -- history is bounded
+            for _ = 1, 5 do now = now + 1; flush() end
+            assert(#S.history.cpu == 3 and #S.history.rx == 3)
+            S.stop(); local before = events; flush(); assert(events == before, "stopped")
+            -- sensor preference: Intel package over acpitz; nothing known -> nil
+            assert(S._cpu_temp({ { name = "acpitz", label = "acpitz", value = 40 }, { name = "coretemp", label = "Package id 0", value = 61 } }) == 61)
+            assert(S._cpu_temp({ { name = "nvme", label = "Composite", value = 30 } }) == nil)
             "##,
         )
         .exec()

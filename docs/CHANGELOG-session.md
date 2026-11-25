@@ -1109,3 +1109,5 @@ Shapes honour the clip. Before, `rrect` / `circle` / `polyline` / gradients igno
 
 `ox.chart` (line / area / bar, mixed series, grouped or stacked bars, nice ticks, thinned x labels, legend, hover guide + tooltip, nil gaps), `ox.sparkline`, `ox.nice_ticks`, `ox.alpha`. Pure Lua over `ui:path`; unit-tested incl. degenerate sizes and empty data, checked live (hover tooltip on a stacked bar). Tests: 84.
 
+`require("ox.sysinfo")`: CPU total + per core, memory, swap, load, uptime, network rates (counter resets never go negative), disk usage through the new `ox.statvfs`, hwmon temperatures with a CPU-package pick (k10temp Tctl / coretemp Package before acpitz), bounded history for charts. Pure parsers unit-tested against fake /proc and /sys; checked live as a small dashboard with real data. Tests: 85.
+

@@ -720,6 +720,13 @@ local net = require("ox.network")      -- net.available, net.state ("connected"|
                                         -- net.connect_wifi(ssid, password|nil, fn(ok, out)) (nmcli, password via stdin),
                                         -- net.disconnect()
                                         -- events: ox.on("network", fn(N))
+local S = require("ox.sysinfo").start{ interval = 2000, history = 60, disks = { "/", "~" } }
+                                        -- S.cpu %, S.cores {%...}, S.mem {total, used, available, percent}, S.swap,
+                                        -- S.load {1, 5, 15}, S.uptime, S.net {rx_rate, tx_rate, ifaces}, S.disks[path]
+                                        -- {total, used, avail, percent}, S.temps {{name, label, value}}, S.cpu_temp,
+                                        -- S.history {cpu, mem, rx, tx} (for ox.chart / ox.sparkline), S.human(bytes),
+                                        -- S.rate(bps), S.sample(), S.stop()      events: ox.on("sysinfo", fn(S))
+                                        -- (reads /proc and /sys; disk usage via ox.statvfs(path) -> {total, free, avail})
 ```
 
 `ox.bluetooth` and `ox.network` watch BlueZ / NetworkManager over the system

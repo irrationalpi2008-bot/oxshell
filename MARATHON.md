@@ -158,7 +158,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Shapes (rrect, circle, polyline, gradients) honour `push_clip` like text and images do
 - [x] `ui:path{...}` vector paths (move/line/quad/cubic/arc/close, fill + stroke, caps, joins, dashes) and `ui:arc` (QML Shape / Canvas)
 - [x] `ox.chart` line / area / bar charts + `ox.sparkline` (QtCharts-lite, for system monitors)
-- [ ] `require("ox.sysinfo")`: CPU (total + per core), memory, swap, load, uptime, network rates, disk usage, temperatures
+- [x] `require("ox.sysinfo")`: CPU (total + per core), memory, swap, load, uptime, network rates, disk usage, temperatures
 - [ ] `ox.notify(summary, body, opts)`: send desktop notifications over D-Bus (notify-send) with actions
 - [ ] `ox.sound(name | path)`: freedesktop sound theme lookup + playback (QtMultimedia SoundEffect)
 - [ ] `ox.markdown` / `ox.parse_markdown`: headings, emphasis, code, lists, links (Text.MarkdownText)

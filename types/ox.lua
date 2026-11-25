@@ -459,6 +459,8 @@ function ox.splitter(ui, x, y, w, h, st, o) end
 function ox.chart(ui, x, y, w, h, data, o) end
 ---@param values (number|nil)[] @param o? {color?: ox.Color, width?: number, fill?: boolean|ox.Paint, min?: number, max?: number, dot?: boolean}
 function ox.sparkline(ui, x, y, w, h, values, o) end
+---@return {total: number, free: number, avail: number}|nil
+function ox.statvfs(path) end
 ---@return number[] ticks, number lo, number hi
 function ox.nice_ticks(lo, hi, n) end
 ---@param c ox.Color @param a number 0..1 @return string

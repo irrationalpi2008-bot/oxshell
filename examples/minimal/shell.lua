@@ -116,7 +116,8 @@ bar = ox.panel{
       local col = bat.percent <= 15 and C.bad or bat.percent <= 30 and C.warn or C.fg
       right[#right + 1] = { text = (bat.state == "charging" and "⚡" or "▮") .. " " .. bat.percent .. "%", color = col }
     end
-    right[#right + 1] = { text = ox.time("%a %d  %H:%M"), bold = true, tooltip = ox.time("%A %d %B %Y\nweek %V, day %j") }
+    right[#right + 1] = { text = ox.time("%a %d  %H:%M"), bold = true, tooltip = ox.time("%A %d %B %Y\nweek %V, day %j"),
+                          on = { click = function(_, x) cal_open(x) end } }
     right[#right + 1] = { text = "⏻", color = C.dim, hover_color = C.bad, pad = 4,
                           on = { click = function(_, x) power_open(x) end } }
     local _, rw = ox.hbox(ui, right, { x = ui.w - 12, align = "right", h = ui.h, spacing = 12, color = C.fg,
@@ -128,6 +129,25 @@ bar = ox.panel{
       local tw = ui:measure(wm.title(), o)
       ox.textc(ui, (ui.w - tw) / 2, 0, ui.h, wm.title(), o)
     end
+  end,
+}
+
+-- calendar popup under the clock (click the clock)
+local cal = {}
+local cmenu
+function cal_open(x)
+  if cmenu.visible then cmenu:hide(); return end
+  cal = {}   -- back to the current month
+  cmenu:set{ rect = { x = math.floor(x) - 10, y = 0, w = 20, h = 30 } }
+  cmenu:show()
+end
+cmenu = ox.popup{
+  parent = bar, rect = { x = 0, y = 0, w = 20, h = 30 }, anchor = "bottom", gravity = "bottom left",
+  offset = { 0, 2 }, width = 252, height = 232,
+  draw = function(ui)
+    ui:rrect(0, 0, ui.w, ui.h, 6, "#1f2335")
+    ui:rrect(0, 0, ui.w, ui.h, 6, "#3b4261", 1)
+    ox.calendar(ui, 8, 8, ui.w - 16, ui.h - 16, cal, { accent = C.accent })
   end,
 }
 

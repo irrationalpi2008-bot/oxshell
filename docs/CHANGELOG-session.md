@@ -992,3 +992,4 @@ measures nothing; an edit measures < 40 substrings out of ~350). Tests: 51.
 - Tests: 52 (extended).
 
 `ox.calendar` + `ox.calendar_weeks` (month grid, week start, today outline, header arrows, focusable). Tests: 53.
+examples/minimal: clicking the clock opens an `ox.calendar` popup (checked live).

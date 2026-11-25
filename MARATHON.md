@@ -99,7 +99,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 
 - [x] `ox.calendar` / `ox.calendar_weeks` (month grid for clock popups; checked live in examples/settings)
 - [ ] Refresh docs/SUMMARY.md for the owner (controls, sway, perf numbers, what needs them)
-- [ ] Use `ox.calendar` in examples/minimal's clock popup
+- [x] `ox.calendar` in examples/minimal: click the clock
 - [ ] `ox.slider` range variant (two handles) — QML RangeSlider
 
 ## Next session — start here

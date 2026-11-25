@@ -311,7 +311,11 @@ function ox.spring(st, key, target, o)
   end
   e.t = now
   if not e.timer then
-    e.timer = ox.every(16, function() if o.redraw then o.redraw() end end)
+    e.timer = ox.every(16, function()
+      -- nobody has asked for the value lately (the panel closed, the state was dropped): stop
+      if not e.t or ox.now() - e.t > 0.25 then ox.cancel(e.timer); e.timer = nil; return end
+      if o.redraw then o.redraw() end
+    end)
   end
   return e.v
 end

@@ -1004,7 +1004,10 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
                 clipped(pix, sb, uclip, panel, (fx, fy), &mut |px, t| shape_into(px, path, &p, *stroke, style.as_deref(), t));
             }
             Op::Rounded { ops: inner, rect, radius } => {
-                let b = rounded_box(rect, s);   // absolute device px
+                // the group's box cut to the outer clip and the panel (absolute device px): never a scratch
+                // buffer for parts nobody can see. Both are the same in full and partial redraws.
+                let outer = uclip.map(|u| [u[0] + off.0, u[1] + off.1, u[2] + off.0, u[3] + off.1]).unwrap_or(panel_abs);
+                let Some(b) = isect(rounded_box(rect, s), outer) else { continue };
                 let (bw, bh) = ((b[2] - b[0]).max(0) as u32, (b[3] - b[1]).max(0) as u32);
                 let Some(mut tmp) = Pixmap::new(bw, bh) else { continue };
                 paint(inner, s, text, &mut tmp.as_mut(), (b[0], b[1]), panel_abs, None);
@@ -1196,7 +1199,17 @@ fn effect(img: &Rc<Pixmap>, fx: Effect) -> Rc<Pixmap> {
     EFFECTS.with(|c| {
         let mut c = c.borrow_mut();
         c.insert(0, (Rc::downgrade(img), fx, out.clone()));
-        c.truncate(32);
+        // at most 256 copies and 24 MB (most recent first); a launcher grid of tinted icons fits
+        let mut bytes = 0usize;
+        let keep = c
+            .iter()
+            .position(|e| {
+                bytes += e.2.data().len();
+                bytes > 24 << 20
+            })
+            .unwrap_or(c.len())
+            .clamp(1, 256);
+        c.truncate(keep);
     });
     out
 }
@@ -1870,6 +1883,13 @@ mod tests {
         // cached: the same source + effect is the same copy
         assert!(Rc::ptr_eq(&t, &effect(&src, fx(Some([255, 255, 255, 255]), 0, 0))));
         assert_eq!(src.data(), &[255, 128, 0, 255, 0, 0, 100, 128], "the source is untouched");
+        // the cache is bounded in bytes: 40 big copies don't stay alive
+        let big = Rc::new(Pixmap::new(512, 512).unwrap());   // 1 MB each
+        for i in 0..40 {
+            let _ = effect(&big, fx(Some([i as u8, 0, 0, 255]), 0, 0));
+        }
+        let held: usize = EFFECTS.with(|c| c.borrow().iter().map(|e| e.2.data().len()).sum());
+        assert!(held <= 25 << 20, "{held} bytes cached");
     }
 
     #[test]
@@ -1904,6 +1924,13 @@ mod tests {
         assert_eq!((*rect, *radius), ([10.0, 2.0, 60.0, 20.0], 8.0));
         assert!(matches!(ops[0], Op::Clip(Some(_))) && ops.len() == 5, "clip, rect, clip, text, clip back: {}", ops.len());
         assert_eq!([f.areas[0].x, f.areas[0].y, f.areas[0].w, f.areas[0].h], [10.0, 2.0, 60.0, 20.0]);
+        // a huge rounded clip only rasterises what the panel shows (no 40 GB buffer)
+        let mut g = frame(vec![], 1.0);
+        g.ops = vec![Op::Rounded { ops: vec![Op::Rect { x: 0.0, y: 0.0, w: 1e5, h: 1e5, c: [9, 9, 9, 255] }], rect: [0.0, -5e4, 1e5, 1e5], radius: 8.0 }];
+        let mut c2 = vec![0u8; 40 * 20 * 4];
+        let mut pm2 = PixmapMut::from_bytes(&mut c2, 40, 20).unwrap();
+        rasterize(&g, &mut pm2);
+        assert_eq!(&c2[..4], &[9, 9, 9, 255], "far from the rounded corners: filled");
         // the corners are cut: a pixel in the corner keeps the background, the centre is red
         let (pw, ph) = (100, 30);
         let mut c = vec![0u8; pw * ph * 4];

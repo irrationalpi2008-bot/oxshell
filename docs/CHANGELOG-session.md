@@ -1157,3 +1157,12 @@ Rounded clipping: `ui:push_clip(x, y, w, h, radius)`. Ops recorded until the mat
 
 `examples/gallery`: five tabs (charts on live sysinfo, Markdown + aligned text, grid / tree / swipe, drawing features, colours + palette), checked tab by tab. A false alarm while testing: the gallery "quit" when switching tabs because `wtype -k Tab` occasionally arrives as Escape (keymap race in the test tool: the key comes before the client switches to wtype's keymap, and keycode 9 is Escape in the default map) — `GALLERY_TAB=n` opens a tab directly for screenshots.
 
+### Review of round 4 (second subagent) — 7 findings, all fixed
+1. HIGH `ox.serve` deleted any existing file it couldn't connect to (a regular file refuses connections): now only stale sockets are replaced, anything else is an error. Checked live: the file survived.
+2. HIGH an abandoned `ox.spring` (popup closed mid-animation) kept its 16 ms timer forever, redrawing every panel at 60 Hz: the timer now stops itself 0.25 s after the last read (test).
+3. Image effects cache: no byte budget (a fading 4K wallpaper could pin ~1 GB) and 32 entries thrashed with many tinted icons: now ≤ 256 entries and 24 MB (test).
+4. `ox.send` to a server client blocked the shell when the client stopped reading: server connections now use `send(MSG_DONTWAIT)` and return ok + bytes written. Live: 20 × 64 KB to a client that never reads returns at once (3 fit).
+5. A rounded clip allocated a scratch buffer for its whole rect (a 10000 px scrolled card, or 40 GB for a huge rect): the box is cut to the outer clip and the panel first — both identical in full and partial redraws (test with a 1e5 px rect).
+6. The accept loop spun on persistent errors (EMFILE) and the wake-up connect in `ox.kill(server)` could block: back-off sleep, wake-up from a thread.
+7. Clients accepted just before `ox.kill(server)` were left hanging: pending streams are now shut down on kill.
+

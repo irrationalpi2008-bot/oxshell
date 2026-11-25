@@ -123,6 +123,17 @@ struct Proc {
     stdin: Option<std::process::ChildStdin>,
 }
 
+/// ox.serve connection ids start here (Host::id() never gets this far)
+const SERVE_CONN_BASE: u64 = 1 << 48;
+
+/// an ox.serve listener: socket path, stop flag, accept-callback id, accepted streams not yet handed to Lua
+type ServerEntry = (
+    PathBuf,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+    u64,
+    std::sync::Arc<std::sync::Mutex<HashMap<u64, std::os::unix::net::UnixStream>>>,
+);
+
 pub struct Host {
     pub handle: LoopHandle<'static, App>,
     pub tx: Sender<Msg>,
@@ -139,7 +150,7 @@ pub struct Host {
     callbacks: HashMap<u64, (RegistryKey, bool)>,
     sockets: HashMap<u64, std::os::unix::net::UnixStream>,
     /// ox.serve listeners: socket path, stop flag, accept-callback id
-    servers: HashMap<u64, (PathBuf, std::sync::Arc<std::sync::atomic::AtomicBool>, u64)>,
+    servers: HashMap<u64, ServerEntry>,
     /// mirror of App's render counters, for ox.stats()
     pub stats: crate::app::Stats,
     /// latest foreign-toplevel list (JSON array), and whether Lua asked for it
@@ -1028,12 +1039,21 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         "kill",
         lua.create_function(|lua, id: u64| {
             let mut h = host(lua);
-            if let Some((path, stop, cb)) = h.servers.remove(&id) {
-                // stop an ox.serve listener: flag it, wake its accept() with a connection, remove the socket
+            if let Some((path, stop, cb, pending)) = h.servers.remove(&id) {
+                // stop an ox.serve listener: flag it, wake its accept() with a connection (from a thread: a
+                // full backlog must not block the shell), remove the socket, close clients not yet handed over
                 stop.store(true, std::sync::atomic::Ordering::SeqCst);
-                let _ = std::os::unix::net::UnixStream::connect(&path);
+                let wake = path.clone();
+                thread(move || {
+                    let _ = std::os::unix::net::UnixStream::connect(&wake);
+                });
                 let _ = std::fs::remove_file(&path);
                 h.callbacks.remove(&cb);
+                if let Ok(mut p) = pending.lock() {
+                    for (_, s) in p.drain() {
+                        let _ = s.shutdown(std::net::Shutdown::Both);
+                    }
+                }
             } else if let Some(s) = h.sockets.remove(&id) {
                 let _ = s.shutdown(std::net::Shutdown::Both);
             } else if let Some(p) = h.procs.get(&id) {
@@ -1053,9 +1073,14 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
             use std::sync::{Arc, Mutex};
             // connection ids live far above Host::id() so they never collide
-            static NEXT_CONN: AtomicU64 = AtomicU64::new(1 << 48);
+            static NEXT_CONN: AtomicU64 = AtomicU64::new(SERVE_CONN_BASE);
             let path = expand(&path);
-            if path.exists() {
+            if let Ok(meta) = std::fs::symlink_metadata(&path) {
+                use std::os::unix::fs::FileTypeExt;
+                if !meta.file_type().is_socket() {
+                    // never delete a regular file (a typo in the path)
+                    return Err(mlua::Error::external(format!("{} exists and is not a socket", path.display())));
+                }
                 if std::os::unix::net::UnixStream::connect(&path).is_ok() {
                     return Err(mlua::Error::external(format!("{} is in use", path.display())));
                 }
@@ -1103,14 +1128,18 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             let stop = Arc::new(AtomicBool::new(false));
             let mut h = host(lua);
             let id = h.id();
-            h.servers.insert(id, (path, stop.clone(), cb));
+            h.servers.insert(id, (path, stop.clone(), cb, pending.clone()));
             let tx = h.tx.clone();
             thread(move || {
                 for s in listener.incoming() {
                     if stop.load(Ordering::SeqCst) {
                         break;
                     }
-                    let Ok(s) = s else { continue };
+                    let Ok(s) = s else {
+                        // e.g. out of file descriptors: back off instead of spinning on the backlog
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        continue;
+                    };
                     let conn = NEXT_CONN.fetch_add(1, Ordering::Relaxed);
                     if let Ok(mut p) = pending.lock() {
                         p.insert(conn, s);
@@ -1158,6 +1187,26 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             // ox.send(id, data): to an ox.socket, or to the stdin of ox.spawn(.., {stdin = true})
             use std::io::Write;
             let mut h = host(lua);
+            if id >= SERVE_CONN_BASE
+                && let Some(s) = h.sockets.get(&id) {
+                    // an ox.serve client: never wait for it. MSG_DONTWAIT makes this one send non-blocking
+                    // without touching the fd's flags (shared with the reader thread). Returns ok, bytes
+                    // written — resend the rest later, like the stdin pipe of ox.spawn.
+                    use std::os::fd::AsRawFd;
+                    let b = data.as_bytes();
+                    let mut n = 0usize;
+                    while n < b.len() {
+                        // SAFETY: valid fd owned by `s`, pointer/length from a live slice
+                        let r = unsafe {
+                            libc::send(s.as_raw_fd(), b[n..].as_ptr().cast(), b.len() - n, libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL)
+                        };
+                        if r <= 0 {
+                            break;
+                        }
+                        n += r as usize;
+                    }
+                    return Ok((n == b.len(), n));
+                }
             if let Some(s) = h.sockets.get_mut(&id) {
                 let b = data.as_bytes();
                 return Ok(if s.write_all(&b).is_ok() { (true, b.len()) } else { (false, 0) });
@@ -5113,6 +5162,14 @@ Sub
             now = now + 0.016
             local p_after = ox.spring(s2, "y", -50, { damping = 6 })
             assert(math.abs(p_after - p_before) < math.abs(v_before) * 0.016 + 5, "the position continues smoothly on retarget")
+            -- a spring nobody reads any more stops its timer by itself (a closed popup mid-animation)
+            local s3 = {}
+            ox.spring(s3, "z", 0); ox.spring(s3, "z", 100)
+            local n0 = 0; for _ in pairs(live) do n0 = n0 + 1 end
+            assert(n0 >= 1, "timer running")
+            now = now + 1
+            for _, f in pairs(live) do f() end
+            assert(s3._spring.z.timer == nil, "stopped after 0.25 s without calls")
             -- a long frame gap doesn't explode
             now = now + 5; local v = ox.spring(s2, "y", -50, { damping = 6 }); assert(v == v and math.abs(v) < 1000)
 

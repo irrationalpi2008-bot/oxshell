@@ -528,8 +528,11 @@ ox.download(url, path, function(ok, err) end, { timeout = 60, headers = {} })   
 local s = ox.socket(path, { line = fn(l), exit = fn() })   -- persistent unix socket
 local srv = ox.serve(path, { connect = fn(conn), line = fn(conn, l), close = fn(conn) })
                                                 -- unix socket server (Quickshell SocketServer): reply with
-                                                -- ox.send(conn, s), drop a client with ox.kill(conn),
-                                                -- stop with ox.kill(srv) (removes the socket file)
+                                                -- ox.send(conn, s) -> ok, bytes (never blocks: a client that
+                                                -- doesn't read gets a partial write; resend the rest),
+                                                -- drop a client with ox.kill(conn), stop with ox.kill(srv)
+                                                -- (removes the socket file; an existing non-socket file is
+                                                -- refused, never deleted)
 -- { i3 = true } reads i3/sway IPC frames instead: line("<type>\t<payload>"); send frames with ox.send (see ox.sway)
 ox.send(s, data) -> ok
 ox.request(path, data, function(reply, err) end)          -- connect, send, read to EOF

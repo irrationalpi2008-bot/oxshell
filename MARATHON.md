@@ -189,6 +189,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Keyboard layouts in `ox.niri` / `ox.hyprland`
 - [x] `ox.drawer` (slide-in side panels)
 - [x] `ox.pressable` (press and hold)
+- [x] `ox.place` / `ox.inset` / `ox.split_rect` (anchors), `ox.autocomplete`
 - [x] `ox.wallpaper` (transitions) + `ox.theme_from_image`
 - [x] Controls round 4: `ox.dial`, `ox.tumbler`, `ox.delaybutton`, `ox.groupbox`, `ox.menubar`, `ox.swipe_row`
 - [x] `ox.fuzzy` / `ox.fuzzy_spans` (fzf-style launcher matching)

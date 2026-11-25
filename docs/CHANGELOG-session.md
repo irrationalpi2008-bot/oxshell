@@ -1199,5 +1199,10 @@ Controls round 4 — the QtQuick Controls types that were still missing: `ox.dia
 
 `require("ox.wallpaper")`: one lazy background-layer panel per screen, transitions fade / wipe / grow (a growing rounded clip) / slide / none, cover or contain, remembered in a state file. The cover-image cache now keeps the two most recent copies (a crossfade draws two wallpapers per frame; one slot meant decoding one of them every frame). `ox.theme_from_image` makes a full dark or light theme from an image's palette. Checked live with two 1920×1080 wallpapers: the grow transition mid-way and the end state; RSS 25.7 MB with a full-screen wallpaper showing. Tests: 113.
 
-`ox.place` (QML anchors: edges, stretching pairs, centring with offsets, margins), `ox.inset`, `ox.split`. Tests: 114.
+`ox.place` (QML anchors: edges, stretching pairs, centring with offsets, margins), `ox.inset`, `ox.split_rect`. Tests: 114. (First committed as `ox.split`, which silently replaced the existing string `ox.split` and broke four tests — I had run only the new test; the round-6 reviewer caught it. Renamed.)
+
+`ox.autocomplete` + `ox.autocomplete_key` (editable combo box over `ox.fuzzy`, suggestions in a non-grabbing popup sized to the matches, click or keys to accept). Live: suggestions for "bn" showed Blender / Bluetooth Manager with highlights, Return picked Blender. Tests: 116.
+
+### Review of round 6 (fourth subagent) — 7 findings + 1 blocker, all fixed
+Blocker: the anchors commit defined a rect `ox.split`, replacing the string `ox.split` (4 tests failed; I had only run the new test before committing) — renamed `ox.split_rect`. Then: (1) an open `ox.swipe_row` registered its area 80 px to the left of what you see; (2) switching a panel from `input = "areas"` back to "all" never restored full input — the region is cleared now; (3) `ox.fuzzy` / `fuzzy_spans` raised on invalid UTF-8 (Latin-1 names) — tolerant char splitting; (4) a swipe row without actions swallowed the next tap; (5) a long drag on a wrapping tumbler glided the long way round; (6) `ox.dial_key(nil, …)` raised; (7) the input-region bare commit also ran in frames that commit a buffer anyway (could show a stale-size frame on resize) — it now rides on the frame's commit, with a bare commit only when nothing else is committed. Input mask re-checked live (overlay 1 / below 1).
 

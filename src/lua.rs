@@ -5536,6 +5536,8 @@ Sub
             local r = ox.fuzzy("alp", items, { limit = 1 }); assert(#r == 1 and r[1].item.name == "alpha")
             r = ox.fuzzy("b", items, { key = function(it) return it.name end }); assert(r[1].item.name == "beta")
             assert(ox.fuzzy_score("abc", "ab") == nil and ox.fuzzy_score("", "x") == 0)
+            -- invalid UTF-8 (a Latin-1 file name) never raises
+            assert(#ox.fuzzy("a", { "caf\xe9" }) == 1 and #ox.fuzzy_spans("caf\xe9", { 1 }) >= 1)
             "##,
         )
         .exec()
@@ -5664,6 +5666,21 @@ Sub
             areas[1].t.click(); assert(acted and not rs.open, "action runs and closes")
             rs.off = 0; reset(); ox.swipe_row(ui, 0, 0, 300, 40, rs, ro)
             areas[#areas].t.drag(100, 20); areas[#areas].t.release(); assert(clicked, "a tap is a click")
+            -- review fixes: the open row's area covers exactly its visible part; no actions = never stays open
+            rs.off, rs.open = -80, true; reset(); ox.swipe_row(ui, 0, 0, 300, 40, rs, ro)
+            local ra = areas[#areas]; assert(ra.x == 0 and ra.w == 220, "visible part: " .. ra.x .. "+" .. ra.w)
+            local ns, nclick = {}, 0
+            local no = { on_click = function() nclick = nclick + 1 end }
+            reset(); ox.swipe_row(ui, 0, 0, 300, 40, ns, no); areas[#areas].t.drag(200, 5); areas[#areas].t.drag(100, 5); areas[#areas].t.release()
+            flush(); reset(); ox.swipe_row(ui, 0, 0, 300, 40, ns, no); areas[#areas].t.drag(50, 5); areas[#areas].t.release()
+            assert(not ns.open and nclick == 1, "a row without actions never stays open")
+            assert(ox.dial_key(nil, "Up", {}) == 0.05, "nil value counts as min")
+            -- a long drag on a wrapping tumbler settles the short way round
+            local ws = { index = 1 }
+            reset(); ox.tumbler(ui, 0, 0, 60, 150, { "AM", "PM" }, ws, { wrap = true, visible = 3 })
+            areas[1].t.drag(0, 0); areas[1].t.drag(0, 350); areas[1].t.release()
+            local from = nil
+            assert(ws._anim ~= nil and math.abs((ws._pos or ws.index) - ws.index) <= 1, "short way: " .. tostring(ws._pos))
             "##,
         )
         .exec()
@@ -5748,9 +5765,67 @@ Sub
             local x, y, w, h = ox.place(P, { left = 150, right = 150 }); assert(w == 0, "never negative")
             local r = ox.inset(P, 10); assert(r.x == 20 and r.w == 180 and r.h == 80)
             local r2 = ox.inset(P, 1, 2); assert(r2.y == 22 and r2.h == 96 and r2.w == 198)
-            local a, b = ox.split(P, "h", 0.25); assert(a.w == 50 and b.x == 60 and b.w == 150)
-            local c, d = ox.split(P, "v", 30); assert(c.h == 30 and d.y == 50 and d.h == 70)
-            local e = ox.split(P, "v", 500); assert(e.h == 100, "clamped")
+            local a, b = ox.split_rect(P, "h", 0.25); assert(a.w == 50 and b.x == 60 and b.w == 150)
+            local c, d = ox.split_rect(P, "v", 30); assert(c.h == 30 and d.y == 50 and d.h == 70)
+            local e = ox.split_rect(P, "v", 500); assert(e.h == 100, "clamped")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn autocomplete() {
+        let l = lua();
+        l.load(
+            r##"
+            local pops = {}
+            function ox.popup(spec)
+                local p = { spec = spec, visible = false }
+                function p:set(t) for k, v in pairs(t) do self.spec[k] = v end end
+                function p:show() self.visible = true end
+                function p:hide() self.visible = false end
+                function p:redraw() end
+                pops[#pops + 1] = p
+                return p
+            end
+            local ui = { w = 400, h = 300 }
+            for _, k in ipairs({ "rect", "rrect", "text", "push_clip", "pop_clip", "area", "ime_cursor" }) do ui[k] = function() end end
+            function ui:measure(s) return #(s or "") * 6, 12 end
+            function ui:hover() return false end
+            local st, picked = {}, nil
+            local o = { parent = {}, items = { "wlan0", "wlp3s0", "eth0", "enp2s0", "lo" },
+                        on_select = function(item) picked = item end }
+            local function draw() ox.autocomplete(ui, 10, 10, 200, 28, st, o) end
+            draw(); assert(pops[1] and not pops[1].visible, "nothing typed: closed")
+            for _, c in ipairs({ "w", "l" }) do ox.autocomplete_key(st, c, c, {}, o) end
+            draw()
+            assert(st.text == "wl" and #st.matches == 2 and pops[1].visible, "two wl* matches shown")
+            assert(pops[1].spec.height == 2 * 26 + 6)
+            ox.autocomplete_key(st, "Down", nil, {}, o); assert(st.sel == 2)
+            ox.autocomplete_key(st, "Down", nil, {}, o); assert(st.sel == 1, "wraps")
+            ox.autocomplete_key(st, "Return", nil, {}, o)
+            assert(picked == st.text and st.text:sub(1, 2) == "wl" and not st.open and st.cursor == #st.text, "accepted")
+            draw(); assert(not pops[1].visible)
+            -- typing again reopens; Escape closes but keeps the text
+            ox.autocomplete_key(st, "BackSpace", nil, {}, o); draw(); assert(pops[1].visible)
+            ox.autocomplete_key(st, "Escape", nil, {}, o); draw(); assert(not pops[1].visible and #st.text > 0)
+            -- Down with the popup closed shows suggestions for the current text
+            ox.autocomplete_key(st, "Down", nil, {}, o); assert(st.open)
+            -- items as a function of the query; clicking a row in the popup accepts it
+            local st2 = {}
+            local o2 = { parent = {}, items = function(q) return { q .. "-one", q .. "-two" } end }
+            ox.autocomplete_key(st2, "x", "x", {}, o2)
+            ox.autocomplete(ui, 0, 0, 100, 20, st2, o2)
+            local clicks = {}
+            local pui = { w = 100, h = 60 }
+            for _, k in ipairs({ "rect", "rrect", "text", "push_clip", "pop_clip" }) do pui[k] = function() end end
+            function pui:measure(s) return #(s or "") * 6, 12 end
+            function pui:hover() return false end
+            function pui:area(x, y, w, h, t) clicks[#clicks + 1] = t end
+            pops[2].spec.draw(pui); clicks[2].click(); assert(st2.text == "x-two")
+            -- no parent: a plain text field, no error
+            ox.autocomplete(ui, 0, 0, 100, 20, {}, {})
             "##,
         )
         .exec()

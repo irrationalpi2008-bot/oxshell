@@ -65,7 +65,7 @@ function ox.save(data) return ox.write(store_paths[data], ox.json.encode(data)) 
 --   -> x, y, w, h    (QML anchors). parent is {x, y, w, h} (or x, y, w, h numbers via ox.place(x, y, w, h, o)).
 -- left / right / top / bottom are distances from that parent edge; giving both of a pair stretches; hcenter /
 -- vcenter (true or an offset) centre on that axis; center = true does both; fill = true is all four at `margin`.
--- ox.inset({x, y, w, h}, l, t?, r?, b?) -> rect;  ox.split(rect, "h" | "v", at) -> a, b (at: px or 0..1 fraction)
+-- ox.inset({x, y, w, h}, l, t?, r?, b?) -> rect;  ox.split_rect(rect, "h" | "v", at) -> a, b (at: px or 0..1 fraction)
 function ox.place(px, py, pw, ph, o)
   if type(px) == "table" then o, px, py, pw, ph = py, px.x or px[1], px.y or px[2], px.w or px[3], px.h or px[4] end
   o = o or {}
@@ -100,7 +100,7 @@ function ox.inset(r, l, t, rr, b)
   t, rr, b = t or l, rr or l, b or t or l
   return { x = r.x + l, y = r.y + t, w = math.max(0, r.w - l - rr), h = math.max(0, r.h - t - b) }
 end
-function ox.split(r, dir, at)
+function ox.split_rect(r, dir, at)
   local total = dir == "v" and r.h or r.w
   local a = (at > 0 and at < 1) and math.floor(total * at + 0.5) or math.max(0, math.min(total, at))
   if dir == "v" then return { x = r.x, y = r.y, w = r.w, h = a }, { x = r.x, y = r.y + a, w = r.w, h = r.h - a } end
@@ -3552,6 +3552,7 @@ end
 function ox.dial_key(value, name, o)
   o = o or {}
   local lo, hi = o.min or 0, o.max or 1
+  value = tonumber(value) or lo
   local step = o.step or (hi - lo) / 20
   if name == "Up" or name == "Right" then return snap(value + step, lo, hi, o.step) end
   if name == "Down" or name == "Left" then return snap(value - step, lo, hi, o.step) end
@@ -3596,7 +3597,7 @@ function ox.tumbler(ui, x, y, w, h, items, st, o)
     if o.wrap then target = (target - 1) % n + 1 else target = math.max(1, math.min(n, target)) end
     local from = st._pos or st.index
     -- glide the short way round on a wrapping tumbler
-    if o.wrap and math.abs(target - from) > n / 2 then from = from + (target > from and n or -n) end
+    if o.wrap then from = target + ((from - target + n / 2) % n) - n / 2 end
     if st._anim then st._anim() end
     st._anim = ox.animate(120, function(t) st._pos = from + (target - from) * t; if o.redraw then o.redraw() end end,
       { done = function() st._pos, st._anim = nil, nil end })
@@ -3791,7 +3792,7 @@ function ox.swipe_row(ui, x, y, w, h, st, o)
     st._anim = ox.animate(150, function(t) st.off = from + (to - from) * t; if o.redraw then o.redraw() end end,
       { done = function() st._anim = nil end })
   end
-  ui:area(x + off, y, w - (off < 0 and math.max(0, -off) or 0), h, {
+  ui:area(x, y, w + math.min(0, off), h, {   -- the visible part of the row
     drag = function(mx)
       local d = st._d
       if not d then d = { x = mx, off = st.off or 0, moved = false }; st._d = d end
@@ -3802,11 +3803,91 @@ function ox.swipe_row(ui, x, y, w, h, st, o)
       local d = st._d
       st._d = nil
       if not d then return end
-      if d.moved then settle((st._drag_off or 0) < -reveal / 2)
+      if d.moved then settle(reveal > 0 and (st._drag_off or 0) < -reveal / 2)
       elseif st.open then settle(false)
       elseif o.on_click then o.on_click() end
     end,
   })
+end
+
+-- ── autocomplete (editable combo box) ───────────────────────────────────────
+-- ox.autocomplete(ui, x, y, w, h, st, {parent = panel, items = {...} | fn(query) -> {...}, key = "name" | fn,
+--                 max = 8, row_h = 26, placeholder, on_select = fn(item, text), on_change = fn(text)})
+-- QML ComboBox { editable: true }: a text field whose suggestions (fuzzy-ranked, matches highlighted) drop down
+-- in a non-grabbing popup while you type. Feed keys with ox.autocomplete_key(st, name, text, mods, o): Up / Down
+-- move through the suggestions, Return / Tab accept, Escape closes; everything else edits the text.
+-- st = {text = "", cursor = 0} (st.sel / st.matches are the popup state).
+local function ac_matches(st, o)
+  local items = type(o.items) == "function" and o.items(st.text or "") or o.items or {}
+  local res = ox.fuzzy(st.text or "", items, { key = o.key, limit = o.max or 8 })
+  if (st.text or "") == "" and not o.show_empty then res = {} end
+  return res
+end
+local function ac_accept(st, o, r)
+  if not r then return end
+  st.text = r.text
+  st.cursor = utf8.len(r.text) or #r.text
+  st.sel_anchor = nil
+  st.open = false
+  if st._pop then st._pop:hide() end
+  if o.on_select then o.on_select(r.item, r.text) end
+end
+function ox.autocomplete(ui, x, y, w, h, st, o)
+  o = o or {}
+  st.text, st.cursor = st.text or "", st.cursor or 0
+  ox.textfield(ui, x, y, w, h, st, { placeholder = o.placeholder, focused = o.focused ~= false })
+  st._o = o
+  if not o.parent then return end
+  local rh = o.row_h or 26
+  local m = st.matches or {}
+  if not st._pop then
+    st._pop = ox.popup{ parent = o.parent, grab = false, visible = false, width = math.floor(w), height = rh,
+      anchor = "bottom left", gravity = "bottom right", offset = { 0, 2 },
+      draw = function(pui)
+        local mm = st.matches or {}
+        pui:rrect(0, 0, pui.w, pui.h, 6, o.bg or ox.theme.bg)
+        pui:rrect(0, 0, pui.w, pui.h, 6, ox.alpha(o.color or ox.theme.fg, 0.2), 1)
+        for i, r in ipairs(mm) do
+          local ry = 3 + (i - 1) * rh
+          local hov = pui:hover(0, ry, pui.w, rh)
+          if i == st.sel or hov then pui:rrect(3, ry, pui.w - 6, rh, 4, i == st.sel and ox.theme.pressed or ox.theme.hover) end
+          ox.spans(pui, 10, ry + (rh - 14) / 2, ox.fuzzy_spans(r.text, r.positions, { color = o.color or ox.theme.fg }), { maxw = pui.w - 20 })
+          pui:area(0, ry, pui.w, rh, { click = function() ac_accept(st, o, r) end })
+        end
+      end }
+  end
+  local want = st.open and #m > 0
+  if want then
+    st._pop:set{ rect = { x = math.floor(x), y = math.floor(y), w = math.floor(w), h = math.floor(h) },
+                 width = math.floor(w), height = #m * rh + 6 }
+    if not st._pop.visible then st._pop:show() end
+    st._pop:redraw()
+  elseif st._pop.visible then
+    st._pop:hide()
+  end
+end
+function ox.autocomplete_key(st, name, text, mods, o)
+  o = o or st._o or {}
+  mods = mods or {}
+  local m = st.matches or {}
+  if st.open and #m > 0 then
+    if name == "Down" then st.sel = (st.sel or 0) % #m + 1; return true end
+    if name == "Up" then st.sel = ((st.sel or 1) - 2) % #m + 1; return true end
+    if name == "Return" or name == "KP_Enter" or (name == "Tab" and not mods.shift) then
+      ac_accept(st, o, m[st.sel or 1]); return true
+    end
+    if name == "Escape" then st.open = false; if st._pop then st._pop:hide() end; return true end
+  elseif name == "Down" and not st.open then
+    st.matches = ac_matches(st, o); st.sel, st.open = 1, #st.matches > 0
+    return true
+  end
+  local before = st.text
+  local handled = ox.textedit(st, name, text, mods, { on_change = o.on_change })
+  if st.text ~= before then
+    st.matches = ac_matches(st, o)
+    st.sel, st.open = 1, #st.matches > 0
+  end
+  return handled ~= false
 end
 
 -- ── press and hold ──────────────────────────────────────────────────────────
@@ -3856,8 +3937,10 @@ end
 --   case-insensitive unless the query has capitals). An empty query keeps every item in its order.
 -- ox.fuzzy_spans(text, positions, {color, match_color, bold = true}) -> spans for ox.richtext / ox.spans.
 local function utf8_chars(s)
+  -- tolerant of invalid UTF-8 (Latin-1 file names, odd window titles): stray bytes become single "chars"
   local t = {}
-  for _, c in utf8.codes(s) do t[#t + 1] = utf8.char(c) end
+  for c in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do t[#t + 1] = c end
+  if table.concat(t) ~= s then t = {}; for i = 1, #s do t[i] = s:sub(i, i) end end
   return t
 end
 function ox.fuzzy_score(query, text)
@@ -3955,12 +4038,10 @@ function ox.fuzzy_spans(text, positions, o)
     end
     buf = ""
   end
-  local i = 0
-  for _, c in utf8.codes(tostring(text or "")) do
-    i = i + 1
+  for i, c in ipairs(utf8_chars(tostring(text or ""))) do
     local h = hit[i] or false
     if h ~= cur then flush(); cur = h end
-    buf = buf .. utf8.char(c)
+    buf = buf .. c
   end
   flush()
   return spans

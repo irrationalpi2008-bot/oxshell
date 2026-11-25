@@ -64,6 +64,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `CircularGauge`, circular `ProgressBar` | `ox.ring(ui, cx, cy, r, value, { label = true })` |
 | Snackbar / transient messages | `ox.toast(text, { action })` + `ox.toasts(ui, x, y, w)` |
 | `qsTr("…")` | `ox.tr("…", ...)` with `i18n/<lang>.lua` tables |
+| `ComboBox { editable: true }` / completer | `ox.autocomplete(ui, x, y, w, h, st, { parent, items })` + `ox.autocomplete_key` |
 | `Dial` | `ox.dial(ui, cx, cy, r, value, { min, max, step, on_change })` |
 | `Tumbler` (time / date pickers) | `ox.tumbler(ui, x, y, w, h, items, st, { wrap })` |
 | `DelayButton` | `ox.delaybutton(ui, x, y, w, h, st, { delay, on_activate })` |

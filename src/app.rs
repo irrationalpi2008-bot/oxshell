@@ -1020,7 +1020,9 @@ impl App {
         };
         self.ime_rect(i, frame.ime_cursor);
         let (pw, ph) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
-        // input = "areas": the input region is what takes input this frame (areas + ui:input rects)
+        // input = "areas": the input region is what takes input this frame (areas + ui:input rects). It rides
+        // along with this frame's commit; only an otherwise unchanged frame commits just for it.
+        let mut mask_changed = false;
         if self.panels[i].spec.opts.borrow().input_areas {
             let mut rects: Vec<[i32; 4]> = frame
                 .areas
@@ -1037,12 +1039,15 @@ impl App {
                     for r in &rects {
                         reg.add(r[0], r[1], r[2], r[3]);
                     }
-                    let surf = self.panels[i].layer.wl().clone();
-                    surf.set_input_region(Some(reg.wl_region()));
-                    // input regions are double-buffered: commit now (an unchanged frame commits nothing else)
-                    surf.commit();
+                    self.panels[i].layer.wl().set_input_region(Some(reg.wl_region()));
                     self.panels[i].mask = Some(rects);
+                    mask_changed = true;
                 }
+        } else if self.panels[i].mask.is_some() && !self.panels[i].spec.opts.borrow().passthrough {
+            // switched back to input = "all": the whole surface takes input again
+            self.panels[i].layer.wl().set_input_region(None);
+            self.panels[i].mask = None;
+            mask_changed = true;
         }
         let p = &mut self.panels[i];
         let alpha = (p.spec.opts.borrow().opacity * 255.0).round() as u32;
@@ -1053,6 +1058,9 @@ impl App {
             // closures, so the hit areas are still replaced.
             p.areas = frame.areas;
             p.dirty = false;
+            if mask_changed {
+                p.layer.wl().commit();   // the new input region, with no new buffer
+            }
             return;
         }
         let need = pw as usize * ph as usize * 4;
@@ -1073,6 +1081,9 @@ impl App {
             p.prev_ops = frame.ops;
             p.prev_bounds = bounds;
             p.dirty = false;
+            if mask_changed {
+                p.layer.wl().commit();
+            }
             return;
         }
         if !geom_same || lazy {

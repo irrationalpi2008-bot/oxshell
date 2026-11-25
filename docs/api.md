@@ -401,10 +401,16 @@ to the parent, space toggles, Return activates. `ox.tree_rows(roots, st)` gives 
 `MouseArea` with `onClicked` + `onPressAndHold`: a quick press clicks on release (inside the area), a still press
 of `hold_ms` holds instead, moving more than `slop` px cancels both. Returns `pressed, held` for visuals.
 
+**Autocomplete.** `ox.autocomplete(ui, x, y, w, h, st, { parent = panel, items = {…} | fn(query), key, max = 8,
+placeholder, on_select = fn(item, text), on_change })` is an editable combo box (QML `ComboBox { editable: true }`):
+fuzzy-ranked suggestions with highlighted matches drop down in a non-grabbing popup while typing; forward keys
+with `ox.autocomplete_key(st, name, text, mods, o)` (Up / Down choose, Return / Tab accept, Escape closes, Down
+reopens). `st = { text, cursor }`.
+
 **Anchors.** `ox.place(parent, { left, right, top, bottom, hcenter, vcenter, center, fill, w, h, margin,
 margins = {l, t, r, b} }) -> x, y, w, h` positions a rect the way QML `anchors` do (edge distances, both edges of a
 pair stretch, centring with an optional offset); `parent` is `{x, y, w, h}` or four numbers. `ox.inset(rect, l, t,
-r, b)` and `ox.split(rect, "h" | "v", px | fraction)` cut rects up.
+r, b)` and `ox.split_rect(rect, "h" | "v", px | fraction)` cut rects up.
 
 **Fuzzy matching.** `ox.fuzzy(query, items, { key = "name" | fn(item), limit })` ranks items fzf-style (word
 starts, camelCase humps and consecutive runs score higher; smart case) and returns `{ item, score, positions, text }`

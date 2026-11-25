@@ -658,7 +658,12 @@ function ox.place(parent_or_x, o_or_y, w, h, o) end
 ---@return {x: number, y: number, w: number, h: number}
 function ox.inset(rect, l, t, r, b) end
 ---@param dir "h"|"v" @return {x: number, y: number, w: number, h: number} a, {x: number, y: number, w: number, h: number} b
-function ox.split(rect, dir, at) end
+function ox.split_rect(rect, dir, at) end
+---@param st {text?: string, cursor?: integer}
+---@param o? {parent?: ox.Panel, items?: any[]|fun(query: string): any[], key?: string|fun(item: any): string, max?: integer, row_h?: number, placeholder?: string, on_select?: fun(item: any, text: string), on_change?: fun(text: string), show_empty?: boolean, color?: ox.Color, bg?: ox.Color}
+function ox.autocomplete(ui, x, y, w, h, st, o) end
+---@return boolean handled
+function ox.autocomplete_key(st, name, text, mods, o) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

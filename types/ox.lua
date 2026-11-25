@@ -398,6 +398,11 @@ function ox.dialog(ui, d) end
 ---@return boolean handled
 function ox.dialog_key(d, name, mods) end
 ---@param value number|nil nil = indeterminate
+---@param st {year?: integer, month?: integer, sel?: {y: integer, m: integer, d: integer}}
+---@param o? {week_start?: integer, on_select?: fun(y: integer, m: integer, d: integer), focus?: ox.Focus, id?: string, color?: ox.Color, accent?: ox.Color, size?: number, today?: table}
+function ox.calendar(ui, x, y, w, h, st, o) end
+---@return {y: integer, m: integer, d: integer, inmonth: boolean}[][]
+function ox.calendar_weeks(year, month, week_start) end
 function ox.progress(ui, x, y, w, h, value, o) end
 ---@param o? {color?: ox.Color, track?: ox.Color, width?: number, speed?: number}
 function ox.spinner(ui, x, y, size, o) end

@@ -11,7 +11,7 @@ local S = {
   tab = 1, volume = 0.6, bright = 80, dark = true, notify = true, lang = { value = "en" },
   user = { text = "arya", cursor = 4 }, bio = { text = "Notes about this machine.\nMulti-line, wrapped, with undo (Ctrl+Z).", cursor = 0 },
   chips = { "wayland", "rust", "lua", "niri", "no qt", "fast", "small" }, on = { rust = true, lua = true },
-  confirm = false,
+  confirm = false, cal = {},
 }
 local F = ox.focus()
 local keys = ox.shortcuts{ Escape = function() ox.quit() end, ["ctrl+r"] = function() S.confirm = true end }
@@ -48,6 +48,7 @@ local pages = {
       label("brightness"), ctl(24, function(ui, x, y, w, h) ox.spinbox(ui, x, y, 120, h, S.bright, { min = 5, max = 100, step = 5, focus = F, id = "bright", on_change = function(v) S.bright = v end }) end),
       label("dark mode"), ctl(24, function(ui, x, y, w, h) ox.toggle(ui, x, y + 3, 36, 18, S.dark, { focus = F, id = "dark", on_change = function(v) S.dark = v end }) end),
     }, { x = x, y = y, w = w, cols = 2, col_w = { 100 }, spacing = 8 })
+    ox.calendar(ui, x, y + 110, 250, 210, S.cal, { focus = F, id = "cal", week_start = 1 })
   end,
   function(ui, x, y, w, h)
     ox.markup(ui, x, y, "<b>oxshell</b> — a Rust + Lua shell toolkit\nno Qt, no GPU, ~15 MB", { color = C.fg })

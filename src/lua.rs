@@ -2869,6 +2869,55 @@ mod tests {
     }
 
     #[test]
+    fn calendar_widget() {
+        let l = lua();
+        l.load(
+            r##"
+            -- November 2026 starts on a Sunday
+            local w = ox.calendar_weeks(2026, 11, 1)
+            assert(#w == 6 and #w[1] == 7)
+            assert(w[1][7].d == 1 and w[1][7].inmonth and not w[1][1].inmonth, "Monday-first: the 1st is in the last column")
+            assert(w[1][1].m == 10 and w[1][1].d == 26)
+            local s = ox.calendar_weeks(2026, 11, 7)    -- Sunday-first
+            assert(s[1][1].d == 1 and s[1][1].inmonth)
+            -- February 2024 (leap): 29 days
+            local n = 0
+            for _, row in ipairs(ox.calendar_weeks(2024, 2, 1)) do for _, d in ipairs(row) do if d.inmonth then n = n + 1 end end end
+            assert(n == 29)
+            -- across a DST change the grid still has consecutive days
+            local prev
+            for _, row in ipairs(ox.calendar_weeks(2026, 3, 1)) do for _, d in ipairs(row) do
+                local key = d.y * 10000 + d.m * 100 + d.d
+                if prev then assert(key > prev, "increasing") end
+                prev = key
+            end end
+            -- widget: header buttons change the month, clicking a day selects it
+            local areas, texts = {}, {}
+            local ui = { w = 300, h = 300 }
+            function ui:measure(s) return #s * 7, 14 end
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local st = { year = 2026, month = 12 }
+            local picked
+            local function draw() areas, texts = {}, {}; ox.calendar(ui, 0, 0, 210, 200, st, { today = { y = 2026, m = 12, d = 25 }, on_select = function(y, m, d) picked = { y, m, d } end }) end
+            draw()
+            assert(texts[3] == "December 2026", tostring(texts[3]))
+            areas[2].click(); assert(st.month == 1 and st.year == 2027, "next wraps the year")   -- "›"
+            draw(); areas[1].click(); areas[1].click()
+            assert(st.month == 11 and st.year == 2026, "prev x2")
+            draw()
+            areas[3].click()                       -- first day cell (Oct 26)
+            assert(picked[1] == 2026 and picked[2] == 10 and picked[3] == 26 and st.month == 10, "out-of-month day switches month")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

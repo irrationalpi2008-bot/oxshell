@@ -97,6 +97,11 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.themes` presets (tokyonight, gruvbox, nord, light) + `ox.theme.apply(name)`
 - [x] Long-text perf: `ox.textarea_layout` caches the wrapping per logical line (an edit re-wraps only the touched line)
 
+- [x] `ox.calendar` / `ox.calendar_weeks` (month grid for clock popups; checked live in examples/settings)
+- [ ] Refresh docs/SUMMARY.md for the owner (controls, sway, perf numbers, what needs them)
+- [ ] Use `ox.calendar` in examples/minimal's clock popup
+- [ ] `ox.slider` range variant (two handles) — QML RangeSlider
+
 ## Next session — start here
 1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).
 2. `ox.dropdown` on top of `ox.menu` (selected value shown on the button, checkmark on current item).

@@ -289,6 +289,11 @@ each tab) and `ox.dialog(ui, { title, text, buttons = {{label, on_click,
 primary}}, on_cancel })` (QML `Dialog`: modal box on a dimmed backdrop, draw it
 last; forward keys with `ox.dialog_key(d, name, mods)`: Return = primary
 button, Escape = cancel, Tab/Left/Right move) are built the same way.
+`ox.calendar(ui, x, y, w, h, st, { week_start = 1, on_select = fn(y, m, d) })` is a month
+grid for clock popups (`st = { year, month, sel }`, header arrows change the month,
+today outlined, focusable: Left/Right change the month); `ox.calendar_weeks(y, m)` is
+the pure 6×7 day matrix behind it.
+
 `ox.shortcuts{ ["ctrl+q"] = fn, F5 = fn }` returns a key handler for a panel's `key`
 (QML `Shortcut`): exact modifiers, letters match either case, returning `false`
 from a handler lets the key through; `ox.shortcut_label("ctrl+q")` -> "Ctrl+Q"

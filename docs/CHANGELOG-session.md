@@ -990,3 +990,5 @@ measures nothing; an edit measures < 40 substrings out of ~350). Tests: 51.
   one step. Dropdown resize updates the menu instead of leaking popups; disabled
   widgets release keyboard focus; menu type-ahead ignores Ctrl/Alt/Super.
 - Tests: 52 (extended).
+
+`ox.calendar` + `ox.calendar_weeks` (month grid, week start, today outline, header arrows, focusable). Tests: 53.

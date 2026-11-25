@@ -1423,6 +1423,82 @@ function ox.dialog_key(d, name, mods)
   return true   -- modal: swallow everything else
 end
 
+-- ── calendar ────────────────────────────────────────────────────────────────
+-- ox.calendar_weeks(year, month, week_start = 1) -> 6 rows of 7 {y, m, d, inmonth}
+-- (week_start: 1 = Monday ... 7 = Sunday). Pure; uses os.time for the weekday.
+function ox.calendar_weeks(year, month, week_start)
+  week_start = week_start or 1
+  local first = os.time({ year = year, month = month, day = 1, hour = 12 })
+  local wd = tonumber(os.date("%w", first))          -- 0 = Sunday
+  local iso = wd == 0 and 7 or wd                    -- 1 = Monday ... 7 = Sunday
+  local lead = (iso - week_start) % 7
+  local rows = {}
+  local t = first - lead * 86400
+  for r = 1, 6 do
+    rows[r] = {}
+    for c = 1, 7 do
+      local d = os.date("*t", t + ((r - 1) * 7 + (c - 1)) * 86400 + 0)
+      rows[r][c] = { y = d.year, m = d.month, d = d.day, inmonth = d.month == month and d.year == year }
+    end
+  end
+  return rows
+end
+local MONTHS = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
+local DAYS = { "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" }
+-- ox.calendar(ui, x, y, w, h, st, {week_start = 1, on_select = fn(y, m, d), focus, id, color, accent, today})
+-- st = { year, month, sel = {y, m, d} } (year / month default to the current ones).
+-- Header arrows (and PageUp / PageDown via ox.calendar_key) change the month,
+-- clicking a day selects it, today is outlined. QML has no stock widget for
+-- this, but every clock popup wants one.
+function ox.calendar(ui, x, y, w, h, st, o)
+  o = o or {}
+  local now = os.date("*t")
+  st.year, st.month = st.year or now.year, st.month or now.month
+  local ws = o.week_start or 1
+  local head = 28
+  local cw, ch = w / 7, (h - head - 20) / 6
+  local color = o.color or ox.theme.fg
+  local function shift(d)
+    local m = st.month + d
+    st.year, st.month = st.year + math.floor((m - 1) / 12), (m - 1) % 12 + 1
+  end
+  ox.button(ui, x, y, 28, head - 4, { label = "‹", on_click = function() shift(-1) end, bg = ox.theme.bg })
+  ox.button(ui, x + w - 28, y, 28, head - 4, { label = "›", on_click = function() shift(1) end, bg = ox.theme.bg })
+  local title = MONTHS[st.month] .. " " .. st.year
+  ox.textc(ui, x + math.floor((w - ui:measure(title, { bold = true })) / 2), y, head - 4, title, { color = color, bold = true })
+  for c = 1, 7 do
+    local name = DAYS[(ws - 1 + c - 1) % 7 + 1]
+    ox.textc(ui, x + (c - 1) * cw + math.floor((cw - ui:measure(name)) / 2), y + head - 2, 18, name, { color = "#808080", size = o.size })
+  end
+  local today = o.today or { y = now.year, m = now.month, d = now.day }
+  local top = y + head + 18
+  for r, row in ipairs(ox.calendar_weeks(st.year, st.month, ws)) do
+    for c, day in ipairs(row) do
+      local dx, dy = x + (c - 1) * cw, top + (r - 1) * ch
+      local sel = st.sel and st.sel.y == day.y and st.sel.m == day.m and st.sel.d == day.d
+      local hov = ui:hover(dx, dy, cw, ch)
+      if sel then ui:rrect(dx + 1, dy + 1, cw - 2, ch - 2, ox.theme.radius, o.accent or ox.theme.accent)
+      elseif hov then ui:rrect(dx + 1, dy + 1, cw - 2, ch - 2, ox.theme.radius, ox.theme.hover) end
+      if day.y == today.y and day.m == today.m and day.d == today.d and not sel then
+        ui:rrect(dx + 1, dy + 1, cw - 2, ch - 2, ox.theme.radius, o.accent or ox.theme.accent, 1)
+      end
+      local label = tostring(day.d)
+      ox.textc(ui, dx + math.floor((cw - ui:measure(label)) / 2), dy, ch, label,
+        { color = sel and ox.theme.bg or (day.inmonth and color or "#606060"), size = o.size })
+      ui:area(dx, dy, cw, ch, { click = function()
+        st.sel = { y = day.y, m = day.m, d = day.d }
+        if not day.inmonth then st.year, st.month = day.y, day.m end
+        if o.on_select then o.on_select(day.y, day.m, day.d) end
+      end })
+    end
+  end
+  if o.focus then
+    local id = o.id or "calendar"
+    o.focus:item(id, nil, function(dir) shift(dir) end)
+    o.focus:ring(ui, id, x, y, w, h, ox.theme.radius)
+  end
+end
+
 -- ── text area ───────────────────────────────────────────────────────────────
 -- ox.textarea(ui, x, y, w, h, state, {focused, placeholder, color, bg, border, accent,
 --             sel_color, size, font, pad = 6, focus, id, on_click})

@@ -1893,4 +1893,36 @@ mod tests {
         assert_eq!(left.len(), 1, "{left:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn panel_option_parsing() {
+        let l = Lua::new();
+        let t: mlua::Table = l
+            .load(r#"return { anchor = "top right", width = 300, height = 40, exclusive = true,
+                              margin = { top = 4, left = 9 }, opacity = 7, blur = { {1, 2, 3, 4}, {x = 5, y = 6, w = 7, h = 8} },
+                              rect = { x = 1.6, y = 2, w = 0, h = 3 }, gravity = "bottom left", offset = { 2, -3 },
+                              grab = false, title = "T", app_id = "a.b", min_width = 10, min_height = 20,
+                              reactive = true, lazy = false, keyboard = "exclusive" }"#)
+            .eval()
+            .unwrap();
+        let o = super::parse_opts(&t, None).unwrap();
+        assert_eq!(o.anchor, "top right");
+        assert_eq!((o.width, o.height, o.exclusive), (300, 40, -2));
+        assert_eq!(o.margin, [4, 0, 0, 9]);
+        assert_eq!(o.opacity, 1.0, "clamped");
+        assert_eq!(o.blur, Some(vec![[1, 2, 3, 4], [5, 6, 7, 8]]));
+        assert_eq!(o.rect, [2, 2, 1, 3], "rounded, w at least 1");
+        assert_eq!((o.gravity.as_str(), o.offset, o.grab), ("bottom left", (2, -3), false));
+        assert_eq!((o.title.as_str(), o.app_id.as_str(), o.min_size), ("T", "a.b", Some((10, 20))));
+        assert!(o.reactive && !o.lazy && o.keyboard == "exclusive");
+        // set{} merges into the old options
+        let t2: mlua::Table = l.load(r#"return { blur = true, opacity = 0/0, height = 50 }"#).eval().unwrap();
+        let o2 = super::parse_opts(&t2, Some(o.clone())).unwrap();
+        assert_eq!(o2.blur, Some(vec![]), "true = whole surface");
+        assert_eq!(o2.opacity, 1.0, "NaN -> 1");
+        assert_eq!((o2.width, o2.height, o2.anchor.as_str()), (300, 50, "top right"));
+        let t3: mlua::Table = l.load(r#"return { blur = false, exclusive = 12 }"#).eval().unwrap();
+        let o3 = super::parse_opts(&t3, Some(o2)).unwrap();
+        assert_eq!((o3.blur, o3.exclusive), (None, 12));
+    }
 }

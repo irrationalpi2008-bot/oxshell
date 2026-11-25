@@ -11,18 +11,27 @@ cd "$ROOT"
 N=contrib/nested.sh
 SB=${OXSHELL_SANDBOX:-/tmp/oxshell-sb-$(id -u)}
 update=${1:-}
-# name | example | crop x0,y0,x1,y1
+# other shells in the sandbox (exclusive zones!) shift panels: refuse
+others=$(XDG_RUNTIME_DIR="$SB/run" target/release/oxshell list 2>/dev/null || true)
+if [ -n "$others" ]; then
+  echo "regress.sh: other oxshell instances are running in the sandbox ($others); stop them first" >&2
+  exit 2
+fi
+# name | example | crop x0,y0,x1,y1 | optional pointer action before the shot
 cases=(
-  "render|examples/render|40,40,560,370"
-  "widgets|examples/widgets|40,40,500,440"
+  "render|examples/render|40,40,560,370|"
+  "widgets|examples/widgets|40,40,500,440|"
+  "windows-menu|examples/windows|0,0,400,240|click 40 14"
 )
 fail=0
 for c in "${cases[@]}"; do
-  IFS='|' read -r name ex crop <<<"$c"
+  IFS='|' read -r name ex crop action <<<"$c"
   $N run -p "$ex" >/dev/null
-  sleep 2.5
+  for _ in $(seq 60); do $N msg -p "$ex" msg shell ping >/dev/null 2>&1 && break; sleep 0.5; done
+  sleep 1
+  if [ -n "$action" ]; then $N pointer $action >/dev/null; sleep 1; fi
   $N pointer move 900 1000 >/dev/null   # no hover effects
-  sleep 0.5
+  sleep 1
   $N shot "$SB/regress-$name.png" >/dev/null
   $N msg -p "$ex" msg shell quit >/dev/null 2>&1 || true
   sleep 0.5

@@ -803,3 +803,10 @@ now annotated; check passes.
 Binary-safe download via curl to `path.part`, renamed when complete; HTTP
 errors fail. Tested: 300 KB random file byte-identical; a 404 → (false,
 "curl exit 22") and no partial file left.
+
+## Option parsing test; regress guard
+
+Unit test for panel/window/popup option parsing and merging (`set{}`),
+including clamping (opacity, NaN), rect rounding, blur forms. regress.sh now
+refuses to run while other sandbox instances exist: a running termshell's
+exclusive zone shifted panels by 26 px and made two cases fail spuriously.

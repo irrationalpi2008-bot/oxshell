@@ -165,7 +165,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.gridview` virtualised grid + keyboard (QML GridView: app grids, wallpaper pickers)
 - [x] `ox.tree` + `ox.tree_key` (QML TreeView): expand / collapse, keyboard
 - [x] Horizontal + 2D scrolling: `ox.flick` (QML Flickable with contentWidth / contentHeight), horizontal `ox.list`
-- [ ] `ox.colorpicker` (QML ColorDialog): HSV square, hue + alpha bars, hex field
+- [x] `ox.colorpicker` (QML ColorDialog): HSV square, hue + alpha bars, hex field
 - [ ] File chooser: `ox.portal.open_file / save_file` (xdg-desktop-portal, like Qt's FileDialog) + `ox.filepicker` widget fallback
 - [ ] `ox.stack` page transitions (StackView / SwipeView: push / pop / slide)
 - [ ] Transforms: `ui:push_transform{rotate, scale, translate, origin}` for shapes, images and text

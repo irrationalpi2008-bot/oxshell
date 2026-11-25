@@ -1119,3 +1119,5 @@ Shapes honour the clip. Before, `rrect` / `circle` / `polyline` / gradients igno
 
 `ox.flick` (QML Flickable): 2D content, wheel / Shift+wheel / touchpad on both axes, background drag-to-pan with a kinetic fling (exponential decay, no fling when the pointer rested before release), two draggable bars, `ox.flick_to` / `ox.flick_stop`. Area `scroll` handlers now get the modifiers too. Checked live (wheel 3 notches + drag → exactly 200, 220). Tests: 91.
 
+`ox.colorpicker` (SV square from two alpha gradients over the hue, hue bar, checkerboard alpha bar, preview + hex, swatches) and `ox.hsv_to_hex` / `ox.hex_to_hsv` (round-trip tested). Checked live. Tests: 92.
+

@@ -326,6 +326,11 @@ on_link })` renders Markdown (`Text.MarkdownText`): ATX / setext headings, parag
 from the freedesktop sound theme (names fall back by dropping the last dash part) or a file, through
 `pw-play` / `paplay` / `aplay` (QtMultimedia `SoundEffect`); `ox.sound_file(name)` only looks it up.
 
+**Colour picker.** `ox.colorpicker(ui, x, y, w, h, st, { alpha, swatches = {"#hex", …}, on_change = fn(hex, st) })`
+(QML `ColorDialog`, inline): saturation / value square, hue bar, optional alpha bar over a checkerboard, a preview
+with the hex value and swatches. `st = { h, s, v, a }`; assign `st.color = "#rrggbb"` to load one. Helpers:
+`ox.hsv_to_hex(h, s, v, a?)`, `ox.hex_to_hsv(hex) -> h, s, v, a`.
+
 **Flickable.** `ox.flick(ui, x, y, w, h, content_w, content_h, st, draw(ui, cx, cy), { step, drag = true, kinetic =
 true, bars = true, redraw })` scrolls content larger than the view in both directions (QML `Flickable`): the wheel
 scrolls vertically, Shift+wheel or a horizontal wheel / touchpad sideways (with only horizontal overflow the plain

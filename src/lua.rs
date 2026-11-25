@@ -4697,6 +4697,54 @@ Sub
     }
 
     #[test]
+    fn colorpicker() {
+        let l = lua();
+        l.load(
+            r##"
+            -- conversions round-trip
+            assert(ox.hsv_to_hex(0, 1, 1) == "#ff0000" and ox.hsv_to_hex(120, 1, 1) == "#00ff00" and ox.hsv_to_hex(240, 1, 0.5) == "#000080")
+            assert(ox.hsv_to_hex(0, 0, 1) == "#ffffff" and ox.hsv_to_hex(360, 1, 1) == "#ff0000" and ox.hsv_to_hex(-60, 1, 1) == "#ff00ff")
+            assert(ox.hsv_to_hex(0, 1, 1, 0.5) == "#ff000080" and ox.hsv_to_hex(0, 2, -1) == "#000000", "clamped")
+            for _, c in ipairs({ "#7aa2f7", "#f7768e", "#1a1b26", "#ffffff", "#000000", "#808080", "#123456" }) do
+                local h, s, v = ox.hex_to_hsv(c)
+                assert(ox.hsv_to_hex(h, s, v) == c, c .. " -> " .. ox.hsv_to_hex(h, s, v))
+            end
+            local h, s, v, a = ox.hex_to_hsv("#f00")
+            assert(h == 0 and s == 1 and v == 1 and a == 1)
+            assert(select(4, ox.hex_to_hsv("#ff000040")) == 64 / 255)
+            assert(ox.hex_to_hsv("nope") == nil and ox.hex_to_hsv("#12345") == nil)
+
+            local areas = {}
+            local ui = { w = 300, h = 300 }
+            for _, f in ipairs({ "rect", "rrect", "circle", "text", "gradient", "push_clip", "pop_clip" }) do ui[f] = function() end end
+            function ui:measure(s) return #(s or "") * 6, 12 end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, y = y, w = w, h = h, t = t } end
+            local st = { color = "#ff0000" }
+            local got
+            local o = { alpha = true, swatches = { "#00ff00", "#0000ff80" }, on_change = function(hex) got = hex end }
+            local function draw() areas = {}; return ox.colorpicker(ui, 0, 0, 252, 200, st, o) end
+            assert(draw() == "#ff0000" and st.color == nil, "loaded once")
+            -- square: two bars of 18 + 8 gaps -> 200 px wide; 200 - preview 28 - swatches 26 - gap 8 = 138 high
+            local sq = areas[1]
+            assert(sq.w == 200 and sq.h == 138, sq.w .. "x" .. sq.h)
+            sq.t.drag(0, 138); assert(got == "#000000", got)
+            sq.t.drag(200, 0); assert(got == "#ff0000")
+            sq.t.drag(100, 0); assert(got == "#ff8080", got)
+            -- hue bar: halfway is cyan; alpha bar: halfway is 50 %
+            areas[2].t.drag(0, 69); assert(st.h == 180, st.h)
+            areas[3].t.drag(0, 69); assert(math.abs(st.a - 0.5) < 1e-9 and got:sub(8) == "80", got)
+            -- swatches load a colour (with its alpha)
+            draw(); areas[#areas].t.click(); assert(got == "#0000ff80", got)
+            areas[#areas - 1].t.click(); assert(got == "#00ff00", "opaque swatch resets alpha")
+            -- tiny sizes never error
+            ox.colorpicker(ui, 0, 0, 0, 0, {}, {}); ox.colorpicker(ui, 0, 0, 30, 30, {}, { alpha = true })
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

@@ -3509,6 +3509,120 @@ function ox.list_key(st, items, name, o, mods)
   return true
 end
 
+-- ── colours ─────────────────────────────────────────────────────────────────
+-- ox.hsv_to_hex(h 0..360, s 0..1, v 0..1, a = 1?) -> "#rrggbb" (or "#rrggbbaa" when a < 1)
+-- ox.hex_to_hsv("#rgb" | "#rrggbb" | "#rrggbbaa") -> h, s, v, a   (nil for garbage)
+function ox.hsv_to_hex(h, s, v, a)
+  h = ((h or 0) % 360 + 360) % 360
+  s = math.max(0, math.min(1, s or 0)); v = math.max(0, math.min(1, v or 0))
+  local c = v * s
+  local x = c * (1 - math.abs((h / 60) % 2 - 1))
+  local m = v - c
+  local r, g, b
+  if h < 60 then r, g, b = c, x, 0 elseif h < 120 then r, g, b = x, c, 0 elseif h < 180 then r, g, b = 0, c, x
+  elseif h < 240 then r, g, b = 0, x, c elseif h < 300 then r, g, b = x, 0, c else r, g, b = c, 0, x end
+  local function byte(f) return math.floor((f + m) * 255 + 0.5) end
+  local out = string.format("#%02x%02x%02x", byte(r), byte(g), byte(b))
+  if a and a < 1 then out = out .. string.format("%02x", math.floor(math.max(0, a) * 255 + 0.5)) end
+  return out
+end
+function ox.hex_to_hsv(hex)
+  hex = tostring(hex or ""):gsub("^#", "")
+  if not hex:match("^%x+$") then return nil end
+  if #hex == 3 then hex = hex:sub(1, 1):rep(2) .. hex:sub(2, 2):rep(2) .. hex:sub(3, 3):rep(2) end
+  if #hex ~= 6 and #hex ~= 8 then return nil end
+  local r, g, b = tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255
+  local a = #hex == 8 and tonumber(hex:sub(7, 8), 16) / 255 or 1
+  local mx, mn = math.max(r, g, b), math.min(r, g, b)
+  local d = mx - mn
+  local h = 0
+  if d > 0 then
+    if mx == r then h = 60 * (((g - b) / d) % 6) elseif mx == g then h = 60 * ((b - r) / d + 2) else h = 60 * ((r - g) / d + 4) end
+  end
+  return h, mx > 0 and d / mx or 0, mx, a
+end
+
+-- ox.colorpicker(ui, x, y, w, h, st, {alpha = false, swatches = {"#hex", ...}, on_change = fn(hex, st), bar = 18})
+--   -> hex   (QML ColorDialog, inline)
+-- st = {h, s, v, a} (HSV, 0..360 / 0..1); set st.color = "#hex" to load a colour (read once, then cleared).
+-- A saturation / value square, a hue bar, an alpha bar with `alpha`, a preview with the hex value and an
+-- optional row of swatches. Drag anywhere in the square or bars.
+function ox.colorpicker(ui, x, y, w, h, st, o)
+  o = o or {}
+  if st.color then
+    local hh, ss, vv, aa = ox.hex_to_hsv(st.color)
+    if hh then st.h, st.s, st.v, st.a = hh, ss, vv, aa end
+    st.color = nil
+  end
+  st.h, st.s, st.v, st.a = st.h or 0, st.s or 1, st.v or 1, st.a or 1
+  local bar, gap = o.bar or 18, 8
+  local foot = 28 + (o.swatches and 26 or 0)
+  local bars = 1 + (o.alpha and 1 or 0)
+  local sq_w = math.max(10, w - bars * (bar + gap))
+  local sq_h = math.max(10, h - foot - gap)
+  local function hex() return ox.hsv_to_hex(st.h, st.s, st.v, o.alpha and st.a or nil) end
+  local function changed() if o.on_change then o.on_change(hex(), st) end end
+  -- saturation / value square: hue, white → transparent across, transparent → black down
+  ui:rrect(x, y, sq_w, sq_h, 4, ox.hsv_to_hex(st.h, 1, 1))
+  ui:gradient(x, y, sq_w, sq_h, { "#ffffffff", "#ffffff00", angle = 0 }, 4)
+  ui:gradient(x, y, sq_w, sq_h, { "#00000000", "#000000ff", angle = 90 }, 4)
+  local px, py = x + st.s * sq_w, y + (1 - st.v) * sq_h
+  ui:circle(px, py, 6, "#000000", 3)
+  ui:circle(px, py, 6, "#ffffff", 1.5)
+  local function sv(mx, my)
+    st.s = math.max(0, math.min(1, (mx - x) / sq_w))
+    st.v = math.max(0, math.min(1, 1 - (my - y) / sq_h))
+    changed()
+  end
+  ui:area(x, y, sq_w, sq_h, { cursor = "crosshair", click = function(_, mx, my) sv(mx, my) end, drag = sv })
+  -- hue bar
+  local hx = x + sq_w + gap
+  local stops = {}
+  for i = 0, 6 do stops[#stops + 1] = { i / 6, ox.hsv_to_hex(i * 60, 1, 1) } end
+  ui:gradient(hx, y, bar, sq_h, { stops = stops, angle = 90 }, 4)
+  local hy = y + st.h / 360 * sq_h
+  ui:rrect(hx - 2, hy - 3, bar + 4, 6, 3, "#ffffff", 2)
+  local function hue(_, my) st.h = math.max(0, math.min(359.999, (my - y) / sq_h * 360)); changed() end
+  ui:area(hx - 2, y, bar + 4, sq_h, { click = function(_, mx, my) hue(mx, my) end, drag = hue })
+  -- alpha bar: checkerboard under a transparent → opaque gradient
+  if o.alpha then
+    local ax = hx + bar + gap
+    ui:push_clip(ax, y, bar, sq_h)
+    local cs = math.max(4, math.floor(bar / 3))
+    for cy = 0, math.ceil(sq_h / cs) do
+      for cx = 0, math.ceil(bar / cs) do
+        ui:rect(ax + cx * cs, y + cy * cs, cs, cs, (cx + cy) % 2 == 0 and "#cccccc" or "#ffffff")
+      end
+    end
+    ui:pop_clip()
+    local base = ox.hsv_to_hex(st.h, st.s, st.v)
+    ui:gradient(ax, y, bar, sq_h, { base .. "ff", base .. "00", angle = 90 }, 0)
+    local ay = y + (1 - st.a) * sq_h
+    ui:rrect(ax - 2, ay - 3, bar + 4, 6, 3, "#ffffff", 2)
+    local function alpha(_, my) st.a = math.max(0, math.min(1, 1 - (my - y) / sq_h)); changed() end
+    ui:area(ax - 2, y, bar + 4, sq_h, { click = function(_, mx, my) alpha(mx, my) end, drag = alpha })
+  end
+  -- preview + hex
+  local fy = y + sq_h + gap
+  local cur = hex()
+  ui:rrect(x, fy, 40, 24, 4, cur)
+  ui:rrect(x, fy, 40, 24, 4, ox.alpha(ox.theme.fg, 0.3), 1)
+  ox.textc(ui, x + 50, fy, 24, cur, { color = o.color or ox.theme.fg })
+  if o.swatches then
+    local sy = fy + 30
+    for i, c in ipairs(o.swatches) do
+      local sx = x + (i - 1) * 24
+      if sx + 20 > x + w then break end
+      ui:rrect(sx, sy, 20, 20, 4, c)
+      ui:area(sx, sy, 20, 20, { click = function()
+        local hh, ss, vv, aa = ox.hex_to_hsv(c)
+        if hh then st.h, st.s, st.v = hh, ss, vv; if o.alpha then st.a = aa end; changed() end
+      end })
+    end
+  end
+  return cur
+end
+
 -- ── grid view ───────────────────────────────────────────────────────────────
 -- ox.gridview(ui, x, y, w, h, items, st, {cell_w = 96, cell_h = 96, cols = auto, spacing = 6, fill = true,
 --             draw_cell = fn(ui, item, x, y, w, h, selected, hovered, i), on_activate = fn(item, i),

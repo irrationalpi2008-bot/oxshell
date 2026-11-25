@@ -502,6 +502,14 @@ function ox.tree_rows(roots, st, o) end
 function ox.flick(ui, x, y, w, h, content_w, content_h, st, draw, o) end
 function ox.flick_to(st, x, y) end
 function ox.flick_stop(st) end
+---@return string hex
+function ox.hsv_to_hex(h, s, v, a) end
+---@return number|nil h, number s, number v, number a
+function ox.hex_to_hsv(hex) end
+---@param st {h?: number, s?: number, v?: number, a?: number, color?: string}
+---@param o? {alpha?: boolean, swatches?: string[], on_change?: fun(hex: string, st: table), bar?: number, color?: ox.Color}
+---@return string hex
+function ox.colorpicker(ui, x, y, w, h, st, o) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

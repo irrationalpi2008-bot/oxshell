@@ -1548,4 +1548,52 @@ mod tests {
         .exec()
         .unwrap();
     }
+
+    #[test]
+    fn markup_spans_layout_edges() {
+        let l = lua();
+        l.load(
+            r##"
+            local L = ox.parse_markup("plain <b>bold <i>both</i></b> &amp; <span color='#ff0000' weight=\"bold\">red</span>\nline2<br/>line3 &lt;x&gt; &#9731;")
+            assert(#L == 3, "lines " .. #L)
+            local l1 = L[1]
+            assert(l1[1][1] == "plain " and not l1[1].bold)
+            assert(l1[2][1] == "bold " and l1[2].bold and not l1[2].italic)
+            assert(l1[3][1] == "both" and l1[3].bold and l1[3].italic)
+            assert(l1[4][1] == " & " and not l1[4].bold, "after </b>: " .. tostring(l1[4][1]))
+            assert(l1[5][1] == "red" and l1[5].color == "#ff0000" and l1[5].bold)
+            assert(L[2][1][1] == "line2")
+            assert(L[3][1][1] == "line3 <x> ☃", L[3][1][1])
+            -- unbalanced / unknown tags don't break parsing
+            local U = ox.parse_markup("</b>a<unknown>b</unknown><b>c")
+            assert(#U[1] == 3 and U[1][3].bold and U[1][1][1] == "a")
+            -- empty input -> one empty line
+            assert(#ox.parse_markup("") == 1 and #ox.parse_markup("")[1] == 0)
+
+            -- spans: widths add up, styles inherit
+            local drawn = {}
+            local ui = { w = 300, h = 30 }
+            function ui:measure(s, o) return #s * (o.bold and 8 or 7), (o.size or 10) end
+            function ui:text(x, y, s, o) drawn[#drawn + 1] = { x = x, y = y, s = s, o = o } end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            local w, h = ox.spans(ui, 10, 0, { "ab", { "cd", bold = true }, { "e", size = 20 } }, { color = "#fff" })
+            assert(w == 14 + 16 + 7 and h == 20, w .. "x" .. h)
+            assert(drawn[2].x == 24 and drawn[2].o.bold and drawn[2].o.color == "#fff")
+            assert(drawn[1].y == 10 and drawn[3].y == 0, "bottom-aligned")
+
+            -- layout: zero items, all-grow, negative leftovers, between with one item
+            local p, s, t = ox.layout({}, {}, 100, {})
+            assert(#p == 0 and t == 100 or t == 0)
+            p, s = ox.layout({0, 0}, {1, 1}, 101, { n = 2 })
+            assert(s[1] + s[2] == 101 and math.abs(s[1] - s[2]) <= 1)
+            p, s, t = ox.layout({80, 80}, {}, 100, {})
+            assert(t == 160 and p[2] == 80, "overflow keeps sizes")
+            p = ox.layout({10}, {}, 100, { align = "between" })
+            assert(p[1] == 0)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
 }

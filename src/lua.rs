@@ -4732,7 +4732,7 @@ Sub
             assert(h == 0 and s == 1 and v == 1 and a == 1)
             assert(select(4, ox.hex_to_hsv("#ff000040")) == 64 / 255)
             assert(ox.hex_to_hsv("nope") == nil and ox.hex_to_hsv("#12345") == nil)
-            assert(math.abs(ox.luminance("#ffffff") - 1) < 1e-9 and ox.luminance("#000000") == 0 and ox.luminance("bad") == 0)
+            assert(math.abs(ox.luminance("#ffffff") - 1) < 1e-9 and ox.luminance("#000000") == 0 and ox.luminance("nope") == 0)
             assert(ox.contrast_color("#1a1b26") == "#ffffff" and ox.contrast_color("#f0f0f0") == "#000000" and ox.contrast_color("#ffe000") == "#000000")
 
             local areas = {}

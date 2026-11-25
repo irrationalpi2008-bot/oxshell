@@ -121,7 +121,10 @@ Editing any `.lua` file in the config directory hot-reloads the shell.
 | `ScreencopyView` (stills)         | `ox.screenshot(output, {scale, blur})` → `ui:image(key)` |
 | `Pipewire`                        | `require("ox.audio")` (via pactl)                     |
 | `IconImage`, `Image`              | `ui:image` (icon themes, PNG/JPEG/WebP/SVG, cover)    |
-| `DesktopEntries`                  | plain Lua (see `examples/termshell/panels.lua`)       |
+| `DesktopEntries`                  | `require("ox.apps")` (`list`, `launch`)               |
+| `UPower`                          | `require("ox.upower")`                                |
+| `Bluetooth`, `Networking`         | `require("ox.bluetooth")`, `require("ox.network")` (read-only) |
+| brightness (brightnessctl)        | `require("ox.backlight")` (sysfs + logind)            |
 | `Hyprland`/`I3` IPC               | `ox.socket`, `ox.send`, `ox.request` (+ Lua module)   |
 | `Quickshell.Io` D-Bus bits        | `ox.dbus.call/get/get_all/watch` (session & system)   |
 | `NumberAnimation`, `Behavior`     | `ox.animate(ms, fn(t), {ease})`, `ox.mix`, `ox.lerp`  |

@@ -682,3 +682,121 @@ function ox.panel(spec)
   p = native_panel(spec)
   return p
 end
+
+-- ── rich text ───────────────────────────────────────────────────────────────
+-- ox.spans(ui, x, y, spans, opts) -> width, height
+-- spans: { "plain", { "bold", bold = true }, { " red", color = "#f00", italic = true, size = 14 } }
+-- Each span inherits opts (color, size, font, bold, italic). Drawn on one line,
+-- baselines aligned for mixed sizes. opts.maxw clips the line.
+function ox.spans(ui, x, y, spans, o)
+  o = o or {}
+  local items, h, asc = {}, 0, 0
+  for _, sp in ipairs(spans) do
+    if type(sp) == "string" then sp = { sp } end
+    local t = { color = sp.color or o.color, size = sp.size or o.size, font = sp.font or o.font,
+                bold = sp.bold == nil and o.bold or sp.bold, italic = sp.italic == nil and o.italic or sp.italic }
+    local s = sp[1] or sp.text or ""
+    local w, sh = ui:measure(s, t)
+    items[#items + 1] = { s = s, t = t, w = w, h = sh }
+    if sh > h then h = sh end
+  end
+  if o.maxw then ui:push_clip(x, y, o.maxw, h) end
+  local cx = x
+  for _, it in ipairs(items) do
+    -- line boxes scale with font size: align bottoms ≈ baselines
+    ui:text(cx, y + (h - it.h), it.s, it.t)
+    cx = cx + it.w
+  end
+  if o.maxw then ui:pop_clip() end
+  return cx - x, h
+end
+
+-- Minimal Pango-style markup (notification bodies): <b> <i> <u> (ignored),
+-- <span color|foreground="#rrggbb" size=... weight="bold" style="italic">,
+-- <a href=...> (accent coloured), &lt; &gt; &amp; &quot; &apos;. Newlines
+-- split lines. Returns a list of lines, each a list of spans for ox.spans.
+function ox.parse_markup(s, o)
+  o = o or {}
+  local function unesc(t)
+    return (t:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", '"'):gsub("&apos;", "'"):gsub("&#(%d+);", function(n)
+      return utf8.char(tonumber(n))
+    end):gsub("&amp;", "&"))
+  end
+  local lines, line = {}, {}
+  local stack = { {} }
+  local function cur()
+    local st = {}
+    for _, f in ipairs(stack) do for k, v in pairs(f) do st[k] = v end end
+    return st
+  end
+  local function emit(text)
+    local parts = ox.split(text, "\n")
+    for i, p in ipairs(parts) do
+      if i > 1 then lines[#lines + 1] = line; line = {} end
+      if p ~= "" then
+        local sp = cur()
+        sp[1] = unesc(p)
+        line[#line + 1] = sp
+      end
+    end
+  end
+  local i = 1
+  while i <= #s do
+    local a, b, close, tag, attrs = s:find("<(/?)(%a+)([^>]*)>", i)
+    if not a then emit(s:sub(i)); break end
+    if a > i then emit(s:sub(i, a - 1)) end
+    tag = tag:lower()
+    if close == "/" then
+      if #stack > 1 then table.remove(stack) end
+    elseif tag == "br" then
+      lines[#lines + 1] = line; line = {}
+    else
+      local f = {}
+      if tag == "b" or tag == "strong" then f.bold = true
+      elseif tag == "i" or tag == "em" then f.italic = true
+      elseif tag == "a" then f.color = o.link or "#7aa2f7"
+      elseif tag == "span" then
+        local c = attrs:match("color%s*=%s*[\"']([^\"']+)") or attrs:match("foreground%s*=%s*[\"']([^\"']+)")
+        if c then f.color = c end
+        if attrs:match("weight%s*=%s*[\"']bold") then f.bold = true end
+        if attrs:match("style%s*=%s*[\"']italic") then f.italic = true end
+        local sz = attrs:match("size%s*=%s*[\"'](%d+)")
+        if sz then f.size = tonumber(sz) / 1024 end   -- pango units
+      end
+      if not attrs:match("/%s*$") then stack[#stack + 1] = f end
+    end
+    i = b + 1
+  end
+  lines[#lines + 1] = line
+  return lines
+end
+
+-- ox.markup(ui, x, y, s, opts) -> width, height   (opts.line_gap = 2)
+function ox.markup(ui, x, y, s, o)
+  o = o or {}
+  local W, cy = 0, y
+  for _, l in ipairs(ox.parse_markup(s, o)) do
+    local w, h = ox.spans(ui, x, cy, l, o)
+    if #l == 0 then local _, lh = ui:measure("Ag", o); h = lh end
+    W = math.max(W, w)
+    cy = cy + h + (o.line_gap or 2)
+  end
+  return W, cy - y - (o.line_gap or 2)
+end
+
+-- ── shadows ─────────────────────────────────────────────────────────────────
+-- ox.shadow(ui, x, y, w, h, radius, {size = 8, color = "#000000", alpha = 0.35, dx = 0, dy = 2})
+-- Soft drop shadow drawn as `size` stacked rounded rects; draw it before the box.
+function ox.shadow(ui, x, y, w, h, r, o)
+  o = o or {}
+  local n = math.max(1, math.floor(o.size or 8))
+  local col = (o.color or "#000000"):sub(1, 7)
+  local a = (o.alpha or 0.35) / n * 2.2
+  local dx, dy = o.dx or 0, o.dy or 2
+  for i = n, 1, -1 do
+    local al = math.floor(math.min(1, a * (1 - (i - 1) / n)) * 255 + 0.5)
+    if al > 0 then
+      ui:rrect(x + dx - i, y + dy - i, w + 2 * i, h + 2 * i, (r or 0) + i, string.format("%s%02x", col, al))
+    end
+  end
+end

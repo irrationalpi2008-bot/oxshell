@@ -100,17 +100,22 @@ counts as a change.
 | `ui.mx`, `ui.my` | pointer position or nil |
 | `ui.down` | left button held (pressed on this panel) |
 | `ui:rect(x, y, w, h, color)` | filled rectangle |
-| `ui:rrect(x, y, w, h, radius, color, stroke?)` | rounded rectangle (filled, or stroked with width) |
-| `ui:circle(cx, cy, r, color, stroke?)` | circle |
+| `ui:rrect(x, y, w, h, radius, color, stroke?)` | rounded rectangle (filled, or stroked with width); `color` may be a gradient |
+| `ui:gradient(x, y, w, h, gradient, radius?)` | gradient-filled (rounded) rectangle |
+| `ui:circle(cx, cy, r, color, stroke?)` | circle (`color` may be a gradient) |
 | `ui:text(x, y, s, opts) -> w` | text at top-left `x,y`; returns width |
 | `ui:measure(s, opts) -> w, h` | size without drawing |
-| `ui:image(x, y, w, h, src, {cover, opacity, cache}) -> ok` | icon name, file path, `file://` URL, or `ox.argb` key; SVG/PNG/JPEG/WebP. Default fit is *contain*; `cover = true` crops to fill. Cover images are not cached (use them in `lazy` panels); `cache = true` keeps one, e.g. for a lock screen wallpaper |
+| `ui:image(x, y, w, h, src, {cover, opacity, cache}) -> ok` | icon name, file path, `file://` URL, or `ox.argb` key; SVG/PNG/JPEG/WebP. Default fit is *contain*; `cover = true` crops to fill; `radius = r` rounds the corners (r = w/2: circle avatar). Cover images are not cached (use them in `lazy` panels); `cache = true` keeps one, e.g. for a lock screen wallpaper |
 | `ui:clip(x, y, w, h)` / `ui:clip()` | set / clear the clip rectangle (absolute; areas are clipped too) |
 | `ui:push_clip(x, y, w, h)` / `ui:pop_clip()` | nested clipping: intersect with the current clip / restore the previous one |
 | `ui:area(x, y, w, h, handlers)` | pointer handlers, see below |
 | `ui:hover(x, y, w, h) -> bool` | pointer inside? (panels redraw on motion) |
 
-Text opts: `{ color, font, size, bold, maxw (ellipsize), wrap (wrap width) }`.
+Text opts: `{ color, font, size, bold, italic, maxw (ellipsize), wrap (wrap width) }`.
+
+Gradients: `{ "#from", "#via", "#to", angle = deg }` (evenly spaced) or
+`{ stops = { {0, "#a"}, {0.3, "#b"}, {1, "#c"} }, angle = deg }`; angle 0 =
+left → right, 90 = top → bottom, across the shape's box.
 Buttons are `"left" | "right" | "middle" | "back" | "forward"`; wheel dirs `"up" | "down"`.
 Areas added later win (per handler name: an area without `wheel` doesn't block
 the wheel for areas below it). Parts of an area outside the current `ui:clip`
@@ -146,6 +151,22 @@ Items: a string, or
 `{ group = {items...}, spacing, pad, bg, on = ... }`,
 `{ draw = function(ui, x, y, h) end, w = px }`. Falsy entries are skipped,
 so `cond and item` works inline.
+
+### Rich text and shadows
+
+```lua
+ox.spans(ui, x, y, { "plain ", { "bold", bold = true }, { " red", color = "#f00", italic = true, size = 14 } },
+         { color, size, font, maxw }) -> w, h        -- one line, mixed styles, bottoms aligned
+ox.markup(ui, x, y, "<b>bold</b> <i>it</i> <span color='#f00'>red</span>\nline 2",
+          { color, size, link = "#7aa2f7", line_gap = 2 }) -> w, h
+ox.parse_markup(s) -> lines of spans                 -- for your own layout
+ox.shadow(ui, x, y, w, h, radius, { size = 8, alpha = 0.35, color = "#000000", dx = 0, dy = 2 })
+```
+
+Markup understands `<b> <strong> <i> <em> <u> <a> <br>`, `<span color|foreground
+weight="bold" style="italic" size=pango-units>` and the XML entities — what
+notification bodies use. `ox.shadow` stacks translucent rounded rects; draw
+it before the box it belongs to. See `examples/render`.
 
 ### Flex layout
 

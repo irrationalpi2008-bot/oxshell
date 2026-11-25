@@ -321,3 +321,18 @@ now: one long-lived `pactl subscribe` and no periodic spawns. `ox.audio`
 only re-reads playback streams when `watch_streams = true` (stream events
 arrive ~1/s during playback). Checked nested with PULSE_SERVER pointed at the
 real PipeWire (read-only): vol 36 %, wlan connection name shown.
+
+## Rendering: gradients, rounded images, italics, spans/markup, shadows
+
+- Linear gradients for `ui:rrect` / `ui:circle` colours and `ui:gradient`
+  (colour list or explicit stops, angle). Op::Shape gained `grad`.
+- `ui:image(..., {radius = r})`: rounded corners via a Pattern-shaded rounded
+  rect; counted as an anti-aliased path for exact partial redraws.
+- `italic` text option (Key gained `italic`).
+- Prelude: `ox.spans`, `ox.parse_markup` / `ox.markup` (Pango subset used by
+  notifications), `ox.shadow` (stacked translucent rounded rects).
+- The fuzz test now generates gradient shapes and rounded images; 1000 pairs
+  × 4 seeds pass. examples/render shows everything (screenshot checked).
+- Note: an earlier build attempt was OOM-killed while another project's
+  memory-pressure benchmark held most of the RAM; later builds use
+  `nice -n 10 cargo build -j 2`.

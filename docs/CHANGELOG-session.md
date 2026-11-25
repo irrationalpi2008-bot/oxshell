@@ -685,3 +685,9 @@ partial redraws; an opacity change forces full damage and is never skipped as
 an identical frame. Unit test (partial at 128 == full at 128 at scales
 1/1.25); nested: red at 0.5 over #404040 → (160,32,32), animated to 1 →
 (255,0,0).
+
+## Notification stack tags
+
+`n.stack_tag` from x-canonical-private-synchronous / synchronous /
+x-dunst-stack-tag (OSD-style replace). Tested with notify-send on the
+sandbox bus.

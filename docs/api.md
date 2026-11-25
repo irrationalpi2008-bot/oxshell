@@ -430,7 +430,9 @@ A reply starting with `error:` makes `msg` exit 1.
 ox.services.notifications() -> bus_name    -- org.freedesktop.Notifications
 ox.on("notification", function(n) end)     -- n = {id, replaces, app, icon, summary, body,
                                            --      actions = {{key, text}}, urgency, timeout, desktop_entry, time,
-                                           --      image, category, transient, resident, value}
+                                           --      image, category, transient, resident, value, stack_tag}
+-- n.stack_tag: x-canonical-private-synchronous / x-dunst-stack-tag — replace the
+-- previous notification with the same tag (volume/brightness OSD notifications)
 -- n.image: an image-path, or "notif:<id>" for raw image-data (avatars; ≤128 px,
 -- freed by notification_closed) — draw with ui:image; n.value: progress hint 0..100
 -- n.body may contain markup: draw it with ox.markup

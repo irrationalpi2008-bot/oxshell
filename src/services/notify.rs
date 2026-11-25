@@ -102,6 +102,11 @@ impl Server {
         };
         let flag = |k: &str| hints.get(k).and_then(|v| bool::try_from(v.try_clone().ok()?).ok()).unwrap_or(false);
         let value = hints.get("value").and_then(|v| i32::try_from(v.try_clone().ok()?).ok());
+        // OSD-style stacking: notifications with the same tag replace each other
+        let stack_tag = ["x-canonical-private-synchronous", "synchronous", "x-dunst-stack-tag", "private-synchronous"]
+            .iter()
+            .find_map(|k| hint_str(&hints, k))
+            .unwrap_or_default();
         let ev = json!({
             "id": id,
             "replaces": replaces_id,
@@ -118,6 +123,7 @@ impl Server {
             "transient": flag("transient"),
             "resident": flag("resident"),
             "value": value,
+            "stack_tag": stack_tag,
             "time": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         });
         let _ = self.tx.lock().unwrap().send(Msg::Event("notification".into(), ev));

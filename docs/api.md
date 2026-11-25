@@ -270,6 +270,22 @@ since start (commits, bytes repainted and sent as damage, `draw()` calls;
 updated on each commit) and current RSS. `OXSHELL_STATS=1` prints the same
 counters to stderr every 10 s.
 
+## Screenshots
+
+```lua
+ox.screenshot(output_name | nil, { scale = 0.25, blur = 0, key = "screen:<name>" },
+              function(key, err) end)      -- then ui:image(x, y, w, h, key, {cover = true})
+ox.forget_image(key)                       -- free it again
+```
+
+Captures an output with wlr-screencopy, downscales it (box filter), applies
+the output's transform and an optional blur (3 × box ≈ gaussian, radius in
+pixels after scaling), and keeps it in memory under `key`. Typical use: a
+blurred desktop behind the lock screen — capture just before `ox.lock{}`,
+draw it with `cover = true`, `ox.forget_image` after unlocking. A 1080p
+capture at `scale = 0.25` keeps ~0.5 MB; the full-size shm copy is freed
+right away.
+
 ## Clipboard
 
 ```lua

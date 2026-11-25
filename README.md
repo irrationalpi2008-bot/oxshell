@@ -112,6 +112,7 @@ Editing any `.lua` file in the config directory hot-reloads the shell.
 | `ToplevelManager`                 | `ox.toplevels()`, `ox.toplevel(id, action)`           |
 | `IdleMonitor` / `IdleInhibitor`   | `ox.idle(ms, {idle, resume})`, `panel:inhibit_idle()` |
 | clipboard (`Quickshell.Io` + wl-clipboard) | `ox.clipboard.get/set/watch` (wlr-data-control) |
+| `ScreencopyView` (stills)         | `ox.screenshot(output, {scale, blur})` → `ui:image(key)` |
 | `Pipewire`                        | `require("ox.audio")` (via pactl)                     |
 | `IconImage`, `Image`              | `ui:image` (icon themes, PNG/JPEG/WebP/SVG, cover)    |
 | `DesktopEntries`                  | plain Lua (see `examples/termshell/panels.lua`)       |
@@ -153,7 +154,7 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 
 ## Not (yet) included
 
-Native PipeWire bindings (`ox.audio` drives `pactl`), blur, arbitrary transforms,
+Native PipeWire bindings (`ox.audio` drives `pactl`), live screencopy views, blur of live content, arbitrary transforms,
 Bluetooth/NetworkManager *control* (state is available read-only through
 `ox.bluetooth` / `ox.network`; actions via `ox.dbus` or CLIs),
 IME (text-input-v3), GPU rendering.

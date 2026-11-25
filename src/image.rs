@@ -145,6 +145,16 @@ impl Images {
     }
 
     /// Register raw ARGB32 (network byte order, as in StatusNotifierItem) pixels under a key.
+    /// Store a ready pixmap under a raw key (e.g. a screenshot).
+    pub fn insert_pixmap(&mut self, key: &str, pm: Pixmap) {
+        self.raw.insert(key.to_string(), Rc::new(pm));
+        self.cache.retain(|k, _| k.0 != key);
+    }
+
+    pub fn remove_raw(&mut self, key: &str) {
+        self.raw.remove(key);
+    }
+
     pub fn insert_argb(&mut self, key: &str, w: u32, h: u32, argb: &[u8]) {
         if let Some(mut pm) = Pixmap::new(w, h) {
             let d = pm.data_mut();
@@ -172,8 +182,13 @@ impl Images {
                 }
             }
         }
-        let path = crate::lua::expand(src.strip_prefix("file://").unwrap_or(src));
-        let img = load_cover(&path, w, h).map(Rc::new);
+        let img = if let Some(r) = self.raw.get(src) {
+            // in-memory images (screenshots, ox.argb): scale + crop to cover w x h
+            cover_pixmap(r, w, h).map(Rc::new)
+        } else {
+            let path = crate::lua::expand(src.strip_prefix("file://").unwrap_or(src));
+            load_cover(&path, w, h).map(Rc::new)
+        };
         if cache {
             self.cover = img.clone().map(|i| ((src.to_string(), w, h), i));
         }
@@ -258,4 +273,21 @@ fn load_cover(p: &Path, w: u32, h: u32) -> Option<Pixmap> {
     let img = image::open(p).ok()?;
     let img = img.resize_to_fill(w.max(1), h.max(1), image::imageops::FilterType::Triangle);
     to_pixmap(img)
+}
+
+/// Scale `src` to cover a `w`×`h` box (centre crop).
+fn cover_pixmap(src: &Pixmap, w: u32, h: u32) -> Option<Pixmap> {
+    let (w, h) = (w.max(1), h.max(1));
+    let k = (w as f32 / src.width() as f32).max(h as f32 / src.height() as f32);
+    let (dx, dy) = ((w as f32 - src.width() as f32 * k) / 2.0, (h as f32 - src.height() as f32 * k) / 2.0);
+    let mut out = Pixmap::new(w, h)?;
+    out.draw_pixmap(
+        0,
+        0,
+        src.as_ref(),
+        &tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() },
+        tiny_skia::Transform::from_scale(k, k).post_translate(dx, dy),
+        None,
+    );
+    Some(out)
 }

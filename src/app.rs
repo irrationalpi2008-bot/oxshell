@@ -28,7 +28,7 @@ use smithay_client_toolkit::{
             window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
         },
     },
-    shm::{slot::SlotPool, Shm, ShmHandler},
+    shm::{raw::RawPool, slot::SlotPool, Shm, ShmHandler},
     session_lock::{SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface, SessionLockSurfaceConfigure},
     reexports::calloop::LoopHandle,
     reexports::client::{
@@ -52,6 +52,7 @@ use smithay_client_toolkit::reexports::protocols::wp::idle_inhibit::zv1::client:
     zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
 };
 use smithay_client_toolkit::reexports::protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
+use smithay_client_toolkit::reexports::protocols_wlr::screencopy::v1::client::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -216,6 +217,9 @@ pub struct App {
     pub toplevels: crate::extras::Toplevels,
     pub clip: crate::clipboard::Clip,
     pub workspaces: crate::extras::Workspaces,
+    screencopy: Option<ZwlrScreencopyManagerV1>,
+    captures: Vec<crate::screencopy::Capture>,
+    next_capture: u64,
     idle_mgr: Option<ExtIdleNotifierV1>,
     idles: HashMap<u64, ExtIdleNotification>,
     inhibit_mgr: Option<ZwpIdleInhibitManagerV1>,
@@ -282,6 +286,9 @@ impl App {
                 mgr: globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(qh, 1..=3, crate::extras::TopMgr).ok(),
                 list: vec![],
             },
+            screencopy: globals.bind(qh, 1..=3, NoEvents).ok(),
+            captures: vec![],
+            next_capture: 1,
             workspaces: crate::extras::Workspaces {
                 mgr: globals.bind(qh, 1..=1, crate::extras::WsMgr).ok(),
                 ..Default::default()
@@ -691,6 +698,7 @@ impl App {
                             }
                         }
                     }
+                    Cmd::Screenshot { cb, output, key, scale, blur } => self.screenshot(cb, output, key, scale, blur),
                     Cmd::ClipWatch => {
                         self.clip.watching = true;
                         self.ensure_clip();
@@ -1167,6 +1175,83 @@ impl LayerShellHandler for App {
 }
 
 impl App {
+    fn screenshot(&mut self, cb: u64, output: Option<String>, key: String, scale: f32, blur: u32) {
+        let fail = |app: &App, e: &str| {
+            if let Some(tx) = app.lua.app_data_ref::<Host>().map(|h| h.tx.clone()) {
+                let _ = tx.send(Msg::Callback(cb, serde_json::json!([null, e])));
+            }
+        };
+        let Some(mgr) = self.screencopy.as_ref() else { return fail(self, "compositor has no wlr-screencopy") };
+        let out = self.output_state.outputs().find(|o| output.as_deref().is_none_or(|n| self.output_name(o) == n));
+        let Some(out) = out else { return fail(self, "no such output") };
+        let id = self.next_capture;
+        self.next_capture += 1;
+        let transform = self.output_state.info(&out).map(|i| i.transform).unwrap_or(wl_output::Transform::Normal);
+        let frame = mgr.capture_output(0, &out, &self.qh, crate::screencopy::FrameData(id));
+        self.captures.push(crate::screencopy::Capture {
+            id, cb, key, scale, blur, frame, fmt: None, y_invert: false, transform, pool: None, buffer: None,
+        });
+    }
+
+    pub fn capture(&mut self, id: u64) -> Option<&mut crate::screencopy::Capture> {
+        self.captures.iter_mut().find(|c| c.id == id)
+    }
+
+    /// The compositor described the buffer: allocate it and ask for the copy.
+    pub fn capture_copy(&mut self, id: u64) {
+        let shm = &self.shm;
+        let Some(c) = self.captures.iter_mut().find(|c| c.id == id) else { return };
+        let Some((fmt, w, h, stride)) = c.fmt else { return };
+        if c.buffer.is_some() {
+            return;
+        }
+        let Ok(mut pool) = RawPool::new((stride * h) as usize, shm) else { return };
+        let buf = pool.create_buffer(0, w as i32, h as i32, stride as i32, fmt, NoEvents, &self.qh);
+        c.frame.copy(&buf);
+        c.pool = Some(pool);
+        c.buffer = Some(buf);
+    }
+
+    pub fn capture_done(&mut self, id: u64, ok: bool) {
+        let Some(i) = self.captures.iter().position(|c| c.id == id) else { return };
+        let mut c = self.captures.remove(i);
+        let cb = c.cb;
+        c.frame.destroy();
+        let tx = self.lua.app_data_ref::<Host>().map(|h| h.tx.clone());
+        let mut result = Err("capture failed".to_string());
+        if ok {
+            if let (Some((fmt, w, h, stride)), Some(pool)) = (c.fmt, c.pool.as_mut()) {
+                {
+                    let data: &[u8] = &pool.mmap()[..];
+                    let opaque = fmt == wl_shm::Format::Xrgb8888;
+                    if let Some(pm) = crate::screencopy::to_pixmap(data, w, h, stride, opaque, c.y_invert, c.scale) {
+                        let mut pm = crate::screencopy::apply_transform(pm, c.transform);
+                        crate::screencopy::blur(&mut pm, c.blur);
+                        if let Ok(p) = std::env::var("OXSHELL_DEBUG_SCREENCOPY") {
+                            if p.ends_with(".png") {
+                                let _ = pm.save_png(&p);
+                            }
+                        }
+                        self.images.borrow_mut().insert_pixmap(&c.key, pm);
+                        result = Ok(c.key.clone());
+                    }
+                }
+            }
+        }
+        if let Some(b) = c.buffer.take() {
+            b.destroy();
+        }
+        drop(c);
+        trim();
+        if let Some(tx) = tx {
+            let args = match result {
+                Ok(k) => serde_json::json!([k, null]),
+                Err(e) => serde_json::json!([null, e]),
+            };
+            let _ = tx.send(Msg::Callback(cb, args));
+        }
+    }
+
     fn ensure_clip(&mut self) {
         if self.clip.dev.is_none() {
             if let (Some(m), Some(seat)) = (self.clip.mgr.as_ref(), self.seat.as_ref()) {

@@ -7,6 +7,7 @@ mod image;
 mod ipc;
 mod lua;
 mod pam;
+mod screencopy;
 mod services;
 mod text;
 

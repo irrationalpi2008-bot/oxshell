@@ -31,6 +31,7 @@ pub enum Cmd {
     IdleCancel(u64),
     WatchWorkspaces,
     WorkspaceAction(u64, String),
+    Screenshot { cb: u64, output: Option<String>, key: String, scale: f32, blur: u32 },
     ClipWatch,
     ClipGet(u64, bool, Option<String>),
     ClipSet(Vec<u8>, Vec<String>, bool),
@@ -652,6 +653,31 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         Ok(PanelRef(spec))
     }
     ox.set("window", lua.create_function(|lua, t: Table| make(lua, t, Kind::Window))?)?;
+    // ox.screenshot(output|nil, {scale = 0.25, blur = 0, key = "screen:<output>"}, fn(key, err))
+    // -> captures the output (wlr-screencopy), stores it for ui:image(key)
+    ox.set(
+        "screenshot",
+        lua.create_function(|lua, (output, o, f): (Option<String>, Option<Table>, Function)| {
+            let g = |k: &str| o.as_ref().and_then(|o| o.get::<Option<f32>>(k).ok().flatten());
+            let scale = g("scale").unwrap_or(0.25).clamp(0.01, 1.0);
+            let blur = g("blur").unwrap_or(0.0).max(0.0) as u32;
+            let key = o
+                .as_ref()
+                .and_then(|o| o.get::<Option<String>>("key").ok().flatten())
+                .unwrap_or_else(|| format!("screen:{}", output.clone().unwrap_or_default()));
+            let cb = register_callback(lua, Some(f), false)?;
+            host(lua).cmds.push(Cmd::Screenshot { cb, output, key, scale, blur });
+            Ok(())
+        })?,
+    )?;
+    // ox.forget_image(key): drop a screenshot / raw image from memory
+    ox.set(
+        "forget_image",
+        lua.create_function(|lua, key: String| {
+            host(lua).images.borrow_mut().remove_raw(&key);
+            Ok(())
+        })?,
+    )?;
     // ox.clipboard.get(fn(text, mime_or_err), {primary = false, mime = nil})
     // ox.clipboard.set(text, {primary = false, mimes = {...}})   ox.clipboard.watch()
     // ox.clipboard.mimes -> set by events: ox.on("clipboard", fn{primary, mimes})

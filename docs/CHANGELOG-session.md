@@ -359,3 +359,19 @@ examples/minimal uses it when neither niri nor Hyprland IPC is present;
 `OXSHELL_NESTED_NO_NIRI=1 contrib/nested.sh run …` hides niri's socket to
 test that path. Tested: list, events on niri focus changes, activate from Lua
 and by clicking the generic bar.
+
+## Screenshots + blur
+
+`ox.screenshot(output, {scale, blur, key}, fn(key, err))` (wlr-screencopy):
+shm capture → box-filter downscale → output transform → 3-pass box blur →
+stored as an in-memory image; `ui:image(key, {cover = true})` now also
+covers in-memory images; `ox.forget_image(key)`.
+Two things found while testing nested:
+- niri rejects screencopy buffers from a pool larger than stride × height
+  ("invalid buffer" protocol error), so captures use an exact-size RawPool
+  instead of a SlotPool (which rounds slots up and grows).
+- Captures came out upside down: screencopy buffers are in the output's
+  native orientation and the nested winit output is `flipped-180`; grim
+  applies the wl_output transform, now oxshell does too (all 8 transforms).
+Unit test for conversion, blur, y-invert and transforms; nested capture of
+another client's surfaces checked upright.

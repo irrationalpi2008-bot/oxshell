@@ -216,8 +216,8 @@ ox.textedit(field, name, text, mods, { on_submit = fn(text), on_cancel = fn(),
 ```
 
 Keys: Left/Right (Ctrl = by word), Home/End, Shift + movement selects,
-BackSpace/Delete (Ctrl = word), Ctrl+A, Ctrl+C/X/V (`wl-copy` / `wl-paste`;
-paste is asynchronous and calls `on_change`), Return, Escape, printable text
+BackSpace/Delete (Ctrl = word), Ctrl+A, Ctrl+C/X/V (`ox.clipboard`, falling
+back to `wl-copy` / `wl-paste`; paste is asynchronous and calls `on_change`), Return, Escape, printable text
 replaces the selection. Click places the cursor, drag selects. The field
 scrolls horizontally to keep the cursor visible (`field.scroll`). Helpers for
 your own editors: `ox.te.len/sub/insert/range/selected/word_left/word_right`.
@@ -269,6 +269,21 @@ ox.popup_margin{ x, w, screen_w, bar_h, bottom, gap } -> { anchor, margin }
 since start (commits, bytes repainted and sent as damage, `draw()` calls;
 updated on each commit) and current RSS. `OXSHELL_STATS=1` prints the same
 counters to stderr every 10 s.
+
+## Clipboard
+
+```lua
+ox.clipboard.get(function(text, mime_or_err) end, { primary = false, mime = nil })
+ox.clipboard.set(text, { primary = false, mimes = { "text/plain;charset=utf-8", ... } })
+ox.clipboard.watch()                       -- then:
+ox.on("clipboard", function(e) end)        -- e = {primary, mimes} on every selection change
+```
+
+Uses wlr-data-control (niri, Hyprland, sway, labwc…): works without focus and
+without spawning wl-copy / wl-paste; good enough for a clipboard history.
+`get` picks the best text type unless `mime` is given; data set with `set`
+is served by oxshell until something else takes the selection. Text fields
+use it for Ctrl+C/X/V (falling back to wl-copy / wl-paste).
 
 ## Windows of other apps, idle
 

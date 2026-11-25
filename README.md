@@ -110,6 +110,7 @@ Editing any `.lua` file in the config directory hot-reloads the shell.
 | `Greetd`                          | `ox.greetd`, `require("ox.greeter")`, `examples/greeter` |
 | `ToplevelManager`                 | `ox.toplevels()`, `ox.toplevel(id, action)`           |
 | `IdleMonitor` / `IdleInhibitor`   | `ox.idle(ms, {idle, resume})`, `panel:inhibit_idle()` |
+| clipboard (`Quickshell.Io` + wl-clipboard) | `ox.clipboard.get/set/watch` (wlr-data-control) |
 | `Pipewire`                        | `require("ox.audio")` (via pactl)                     |
 | `IconImage`, `Image`              | `ui:image` (icon themes, PNG/JPEG/WebP/SVG, cover)    |
 | `DesktopEntries`                  | plain Lua (see `examples/termshell/panels.lua`)       |

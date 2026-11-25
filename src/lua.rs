@@ -29,6 +29,9 @@ pub enum Cmd {
     ToplevelAction(u64, String),
     Idle(u64, u32),
     IdleCancel(u64),
+    ClipWatch,
+    ClipGet(u64, bool, Option<String>),
+    ClipSet(Vec<u8>, Vec<String>, bool),
 }
 
 pub enum Msg {
@@ -643,6 +646,40 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         Ok(PanelRef(spec))
     }
     ox.set("window", lua.create_function(|lua, t: Table| make(lua, t, Kind::Window))?)?;
+    // ox.clipboard.get(fn(text, mime_or_err), {primary = false, mime = nil})
+    // ox.clipboard.set(text, {primary = false, mimes = {...}})   ox.clipboard.watch()
+    // ox.clipboard.mimes -> set by events: ox.on("clipboard", fn{primary, mimes})
+    let clip = lua.create_table()?;
+    clip.set(
+        "get",
+        lua.create_function(|lua, (f, o): (Function, Option<Table>)| {
+            let primary = o.as_ref().and_then(|o| o.get::<Option<bool>>("primary").ok().flatten()).unwrap_or(false);
+            let mime = o.as_ref().and_then(|o| o.get::<Option<String>>("mime").ok().flatten());
+            let id = register_callback(lua, Some(f), false)?;
+            host(lua).cmds.push(Cmd::ClipGet(id, primary, mime));
+            Ok(())
+        })?,
+    )?;
+    clip.set(
+        "set",
+        lua.create_function(|lua, (data, o): (mlua::LuaString, Option<Table>)| {
+            let primary = o.as_ref().and_then(|o| o.get::<Option<bool>>("primary").ok().flatten()).unwrap_or(false);
+            let mimes: Vec<String> = o
+                .as_ref()
+                .and_then(|o| o.get::<Option<Vec<String>>>("mimes").ok().flatten())
+                .unwrap_or_else(|| crate::clipboard::TEXT_MIMES.iter().map(|s| s.to_string()).collect());
+            host(lua).cmds.push(Cmd::ClipSet(data.as_bytes().to_vec(), mimes, primary));
+            Ok(())
+        })?,
+    )?;
+    clip.set(
+        "watch",
+        lua.create_function(|lua, ()| {
+            host(lua).cmds.push(Cmd::ClipWatch);
+            Ok(())
+        })?,
+    )?;
+    ox.set("clipboard", clip)?;
     // ox.toplevels() -> {{id, title, app_id, activated, maximized, minimized, fullscreen,
     //                     outputs, parent}...}; also enables ox.on("toplevels", fn(list))
     ox.set(

@@ -214,6 +214,7 @@ pub struct App {
     /// surface that received the latest pointer button press
     last_input: Option<wl_surface::WlSurface>,
     pub toplevels: crate::extras::Toplevels,
+    pub clip: crate::clipboard::Clip,
     idle_mgr: Option<ExtIdleNotifierV1>,
     idles: HashMap<u64, ExtIdleNotification>,
     inhibit_mgr: Option<ZwpIdleInhibitManagerV1>,
@@ -280,6 +281,7 @@ impl App {
                 mgr: globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(qh, 1..=3, crate::extras::TopMgr).ok(),
                 list: vec![],
             },
+            clip: crate::clipboard::Clip::new(globals.bind(qh, 1..=2, NoEvents).ok()),
             idle_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
             idles: HashMap::new(),
             inhibit_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
@@ -668,6 +670,25 @@ impl App {
                         } else {
                             eprintln!("oxshell: ox.idle: compositor has no ext-idle-notify (or no seat yet)");
                         }
+                    }
+                    Cmd::ClipWatch => {
+                        self.clip.watching = true;
+                        self.ensure_clip();
+                    }
+                    Cmd::ClipGet(id, primary, mime) => {
+                        self.ensure_clip();
+                        if let Some(tx) = self.lua.app_data_ref::<Host>().map(|h| h.tx.clone()) {
+                            if self.clip.dev.is_none() {
+                                let _ = tx.send(Msg::Callback(id, serde_json::json!([null, "no wlr-data-control support"])));
+                            } else {
+                                self.clip.get(primary, mime, id, tx);
+                            }
+                        }
+                    }
+                    Cmd::ClipSet(data, mimes, primary) => {
+                        self.ensure_clip();
+                        let qh = self.qh.clone();
+                        self.clip.set(data, &mimes, primary, &qh);
                     }
                     Cmd::IdleCancel(id) => {
                         if let Some(n) = self.idles.remove(&id) {
@@ -1126,6 +1147,21 @@ impl LayerShellHandler for App {
 }
 
 impl App {
+    fn ensure_clip(&mut self) {
+        if self.clip.dev.is_none() {
+            if let (Some(m), Some(seat)) = (self.clip.mgr.as_ref(), self.seat.as_ref()) {
+                self.clip.dev = Some(m.get_data_device(seat, &self.qh, crate::clipboard::DevData));
+            }
+        }
+    }
+
+    pub fn clipboard_changed(&mut self, primary: bool) {
+        if self.clip.watching {
+            let mimes = self.clip.mimes(primary);
+            self.emit("clipboard", serde_json::json!({ "primary": primary, "mimes": mimes }));
+        }
+    }
+
     /// Report the toplevel list to Lua (if it asked) after a `done` / close.
     pub fn toplevels_changed(&mut self) {
         let list: Vec<serde_json::Value> = self
@@ -1333,6 +1369,9 @@ impl SeatHandler for App {
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
         if self.seat.is_none() {
             self.seat = Some(seat.clone());
+            // the clipboard device needs a roundtrip before it knows the
+            // current selection: create it up front, not on first use
+            self.ensure_clip();
         }
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = self

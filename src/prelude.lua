@@ -490,9 +490,20 @@ end
 --             on_submit = fn(text), on_cancel = fn()}) -> "edit" | "move" | "submit" | "cancel" | nil
 -- Feed it the panel's key(name, text, mods) arguments. Clipboard defaults to
 -- wl-copy / wl-paste (paste is asynchronous).
+-- native clipboard (wlr-data-control) first, wl-copy / wl-paste as fallback
 local default_clip = {
-  copy = function(s) ox.exec({ "wl-copy", "--", s }) end,
-  paste = function(cb) ox.run({ "wl-paste", "-n" }, function(out, code) if code == 0 then cb(out) end end) end,
+  copy = function(s)
+    if ox.clipboard then ox.clipboard.set(s) else ox.exec({ "wl-copy", "--", s }) end
+  end,
+  paste = function(cb)
+    local function fallback()
+      ox.run({ "wl-paste", "-n" }, function(out, code) if code == 0 then cb(out) end end)
+    end
+    if not ox.clipboard then return fallback() end
+    ox.clipboard.get(function(text, err)
+      if text then cb(text) elseif err ~= "clipboard is empty" then fallback() end
+    end)
+  end,
 }
 function ox.textedit(st, name, text, mods, o)
   o = o or {}

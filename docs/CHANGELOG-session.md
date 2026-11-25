@@ -336,3 +336,14 @@ real PipeWire (read-only): vol 36 %, wlan connection name shown.
 - Note: an earlier build attempt was OOM-killed while another project's
   memory-pressure benchmark held most of the RAM; later builds use
   `nice -n 10 cargo build -j 2`.
+
+## Clipboard
+
+`ox.clipboard.get/set/watch` over wlr-data-control (`src/clipboard.rs`):
+offers tracked per data-control offer, reads through a pipe on a worker
+thread (3 s timeout, 64 MB cap), sources served from memory until cancelled.
+The device is created as soon as the seat appears (a device created on first
+use doesn't know the selection yet — found by the paste test). Text fields
+now use it for Ctrl+C/X/V with wl-copy/wl-paste as fallback. Tested nested:
+wl-copy → watch event + get (UTF-8), set → wl-paste, Ctrl+A/C and Ctrl+V in
+the widgets text field.

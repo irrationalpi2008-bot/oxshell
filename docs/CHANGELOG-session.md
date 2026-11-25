@@ -1080,3 +1080,5 @@ Tab reorder checked live in the nested niri: dragging `main.lua` from the first 
 clippy --fix pass (style only: collapsible ifs and similar, 8 files): 74 tests incl. the damage fuzz, the screenshot regression and the minimal / termshell examples are unchanged.
 
 `ox.splitter(ui, x, y, w, h, st{pos}, {vertical, min, handle})` (QML SplitView): draggable divider, returns the two pane rects, clamps so both panes keep their minimum (unit-tested; not tried live). Tests: 75.
+
+Splitter checked live in the nested niri: starts at the middle (pos 197 of 400), dragging the handle 100 px left gave pos 97.

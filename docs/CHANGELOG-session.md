@@ -1086,3 +1086,5 @@ Splitter checked live in the nested niri: starts at the middle (pos 197 of 400),
 `ox.menu` items with `radio = true` show a dot instead of a tick when `checked` (the caller keeps one checked per group). Tests: 75.
 
 `ox.list_key(st, items, name, {on_reorder}, mods)`: Alt+Up / Alt+Down move the selected row (never onto a header / disabled row, clamped at the ends). Tests: 76.
+
+`ox.tabbar_key`: Ctrl+Left / Right move the active tab, Ctrl+W closes it, Ctrl+PageUp / PageDown select neighbours (unit-tested). Tests: 77.

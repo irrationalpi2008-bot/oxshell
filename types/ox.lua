@@ -412,6 +412,8 @@ function ox.rangeslider(ui, x, y, w, h, st, o) end
 ---@param o? {vertical?: boolean, min?: number, handle?: number, color?: ox.Color, hot_color?: ox.Color}
 ---@return {x: number, y: number, w: number, h: number} a, {x: number, y: number, w: number, h: number} b
 function ox.splitter(ui, x, y, w, h, st, o) end
+---@param o? {on_reorder?: fun(from: integer, to: integer), on_select?: fun(i: integer, tab: any), on_close?: fun(i: integer, tab: any)} @return boolean handled
+function ox.tabbar_key(tabs, active, name, mods, o) end
 function ox.progress(ui, x, y, w, h, value, o) end
 ---@param o? {color?: ox.Color, track?: ox.Color, width?: number, speed?: number}
 function ox.spinner(ui, x, y, size, o) end

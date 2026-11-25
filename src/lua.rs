@@ -4059,6 +4059,28 @@ mod tests {
     }
 
     #[test]
+    fn tabbar_keys() {
+        let l = lua();
+        l.load(
+            r##"
+            local tabs = { "a", "b", "c" }
+            local log = {}
+            local o = { on_reorder = function(f, t) log[#log + 1] = "mv" .. f .. ">" .. t end, on_close = function(i) log[#log + 1] = "close" .. i end,
+                        on_select = function(i) log[#log + 1] = "sel" .. i end }
+            assert(ox.tabbar_key(tabs, 2, "Right", { ctrl = true }, o) and log[1] == "mv2>3")
+            assert(ox.tabbar_key(tabs, 1, "Left", { ctrl = true }, o) and #log == 1, "no move past the first tab")
+            assert(ox.tabbar_key(tabs, 2, "w", { ctrl = true }, o) and log[2] == "close2")
+            assert(ox.tabbar_key(tabs, 2, "Next", { ctrl = true }, o) and log[3] == "sel3")
+            assert(ox.tabbar_key(tabs, 3, "Page_Down", { ctrl = true }, o) and #log == 3, "no tab after the last")
+            assert(not ox.tabbar_key(tabs, 2, "Right", {}, o), "plain arrows are left to ox.focus")
+            assert(not ox.tabbar_key(tabs, nil, "Right", { ctrl = true }, o) and not ox.tabbar_key(tabs, 9, "w", { ctrl = true }, o))
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

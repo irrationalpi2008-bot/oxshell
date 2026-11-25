@@ -1527,6 +1527,27 @@ end
 --           closable = false | true (or {label, closable = true} per tab), on_close = fn(i, tab) (× button, middle click),
 --           focus, id})   tabs: strings or {label}; the active one is underlined
 -- returns the x ranges {{x0, x1}, ...} so a caller can place content under them
+-- ox.tabbar_key(tabs, active, name, mods, {on_reorder = fn(from, to), on_select = fn(i, tab), on_close = fn(i, tab)}) -> handled
+-- Keyboard for a focused tab bar: Ctrl+Left / Ctrl+Right move the active tab (on_reorder), Ctrl+W closes it,
+-- Ctrl+Page_Up / Ctrl+Page_Down select the previous / next tab. Plain Left / Right already work through ox.focus.
+function ox.tabbar_key(tabs, active, name, mods, o)
+  o = o or {}
+  mods = mods or {}
+  if not mods.ctrl or not active or not tabs[active] then return false end
+  if (name == "Left" or name == "Right") and o.on_reorder then
+    local to = active + (name == "Right" and 1 or -1)
+    if to >= 1 and to <= #tabs then o.on_reorder(active, to) end
+    return true
+  elseif (name == "w" or name == "W") and o.on_close then
+    o.on_close(active, tabs[active])
+    return true
+  elseif (name == "Prior" or name == "Page_Up" or name == "Next" or name == "Page_Down") and o.on_select then
+    local to = active + ((name == "Prior" or name == "Page_Up") and -1 or 1)
+    if to >= 1 and to <= #tabs then o.on_select(to, tabs[to]) end
+    return true
+  end
+  return false
+end
 local tab_drag = {}   -- drag state of tab bars with on_reorder, by id
 function ox.tabbar(ui, x, y, w, h, tabs, active, o)
   o = o or {}

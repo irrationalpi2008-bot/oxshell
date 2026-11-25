@@ -394,6 +394,8 @@ impl UserData for Frame {
     }
 }
 
+// A hot-path glyph blitter: the nine scalars are the whole job; a params struct would only add copies.
+#[allow(clippy::too_many_arguments)]
 fn blend(data: &mut [u8], pw: i32, ph: i32, clip: [i32; 4], x: i32, y: i32, w: u32, h: u32, c: Color) {
     let a = c.a() as u32;
     if a == 0 {
@@ -467,7 +469,7 @@ pub fn op_bounds(ops: &[Op], s: f32, text: &mut Text, pw: i32, ph: i32) -> Vec<O
                 Op::Text { x, y, key, .. } => {
                     let (ox, oy) = ((x * s).round() as i32, (y * s).round() as i32);
                     // exact glyph coverage (+1 px slack), not a padded line box
-                    let Some(i) = text.ink(key) else { return None };
+                    let i = text.ink(key)?;
                     [ox + i[0] - 1, oy + i[1] - 1, ox + i[2] + 1, oy + i[3] + 1]
                 }
                 Op::Image { x, y, w, h, .. } => [
@@ -700,15 +702,17 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
                     // rounded corners: fill the image's rounded rect with the image as a pattern
                     let (iw, ih) = (src.width() as f32, src.height() as f32);
                     if let Some(path) = rrect_path(ix, iy, iw, ih, radius * s) {
-                        let mut p = Paint::default();
-                        p.anti_alias = true;
-                        p.shader = tiny_skia::Pattern::new(
-                            src.as_ref().as_ref(),
-                            tiny_skia::SpreadMode::Pad,
-                            tiny_skia::FilterQuality::Nearest,
-                            *opacity,
-                            Transform::from_translate(ix, iy),
-                        );
+                        let p = Paint {
+                            anti_alias: true,
+                            shader: tiny_skia::Pattern::new(
+                                src.as_ref().as_ref(),
+                                tiny_skia::SpreadMode::Pad,
+                                tiny_skia::FilterQuality::Nearest,
+                                *opacity,
+                                Transform::from_translate(ix, iy),
+                            ),
+                            ..Default::default()
+                        };
                         pix.fill_path(&path, &p, tiny_skia::FillRule::Winding, Transform::identity(), mask.as_ref());
                     }
                 } else {
@@ -726,9 +730,11 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
     }
 }
 
+/// (source, target w, target h, scaled copy) of the last scaled images drawn
+type ScaledEntry = (std::rc::Weak<Pixmap>, u32, u32, Rc<Pixmap>);
 thread_local! {
     /// scaled copies of images: (source, sx bits, sy bits, copy), most recent first
-    static SCALED: RefCell<Vec<(std::rc::Weak<Pixmap>, u32, u32, Rc<Pixmap>)>> = const { RefCell::new(Vec::new()) };
+    static SCALED: RefCell<Vec<ScaledEntry>> = const { RefCell::new(Vec::new()) };
 }
 
 /// `img` scaled by (sx, sy), cached while the source lives (≤ 16 entries,
@@ -857,7 +863,7 @@ pub fn render_with_opacity(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut
             let d0 = ((r[1] as usize + y) * pw as usize + r[0] as usize) * 4;
             let s0 = (sy + y) * srow + sx * 4;
             let dst = &mut canvas[d0..d0 + w * 4];
-            for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src[s0..s0 + w * 4].chunks_exact(4)) {
+            for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src[s0..s0 + w * 4].as_chunks::<4>().0) {
                 d[0] = fade(s[2], alpha);
                 d[1] = fade(s[1], alpha);
                 d[2] = fade(s[0], alpha);

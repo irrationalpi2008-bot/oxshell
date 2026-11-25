@@ -11,9 +11,12 @@ struct Theme {
     inherits: Vec<String>,
 }
 
+/// decoded images by (source, px): the image (None = failed to load) and its last-use tick
+type ImageCache = HashMap<(String, u32), (Option<Rc<Pixmap>>, u64)>;
+
 pub struct Images {
     /// decoded icons/images by (source, px): image and last-use tick
-    cache: HashMap<(String, u32), (Option<Rc<Pixmap>>, u64)>,
+    cache: ImageCache,
     tick: u64,
     /// tick at the start of the previous frame: entries used since then are
     /// never evicted (a frame drawing more than the budget must not thrash)
@@ -23,6 +26,7 @@ pub struct Images {
     themes: HashMap<String, Option<Theme>>,
     icon_paths: HashMap<String, Option<PathBuf>>,
     cover: Option<((String, u32, u32), Rc<Pixmap>)>,
+    sizes: HashMap<String, Option<(u32, u32)>>,
     pub theme: String,
 }
 
@@ -64,6 +68,7 @@ impl Images {
             themes: HashMap::new(),
             icon_paths: HashMap::new(),
             cover: None,
+            sizes: HashMap::new(),
             theme: gtk_theme(),
         }
     }
@@ -229,6 +234,36 @@ impl Images {
         self.cover = None;
     }
 
+    /// Natural size in pixels of a raw image, file or icon, without decoding the whole picture (headers only).
+    pub fn size(&mut self, src: &str) -> Option<(u32, u32)> {
+        if let Some(r) = self.raw.get(src) {
+            return Some((r.width(), r.height()));
+        }
+        if let Some(v) = self.sizes.get(src) {
+            return *v;
+        }
+        let path = if src.starts_with('/') || src.starts_with('~') || src.starts_with("file://") {
+            Some(crate::lua::expand(src.strip_prefix("file://").unwrap_or(src)))
+        } else {
+            self.lookup_icon(src)
+        };
+        let dims = path.and_then(|p| {
+            let svg = p.extension().is_some_and(|e| e == "svg" || e == "svgz");
+            if svg {
+                let data = std::fs::read(&p).ok()?;
+                let tree = resvg::usvg::Tree::from_data(&data, &resvg::usvg::Options::default()).ok()?;
+                Some((tree.size().width().ceil() as u32, tree.size().height().ceil() as u32))
+            } else {
+                image::image_dimensions(&p).ok()
+            }
+        });
+        if self.sizes.len() >= 256 {
+            self.sizes.clear();
+        }
+        self.sizes.insert(src.to_string(), dims);
+        dims
+    }
+
     /// Get an image by path, `raw:` key, or icon name, rendered at `px` pixels.
     pub fn get(&mut self, src: &str, px: u32) -> Option<Rc<Pixmap>> {
         let px = px.clamp(1, 1024);
@@ -272,7 +307,7 @@ impl Images {
     fn trim_cache(&mut self) {
         const BUDGET: usize = 16 << 20;
         const MAX_ENTRIES: usize = 1024;
-        let bytes = |c: &HashMap<(String, u32), (Option<Rc<Pixmap>>, u64)>| -> usize {
+        let bytes = |c: &ImageCache| -> usize {
             c.values().map(|(p, _)| p.as_ref().map_or(0, |p| p.data().len())).sum()
         };
         let mut total = bytes(&self.cache);
@@ -327,7 +362,7 @@ fn to_pixmap(img: image::DynamicImage) -> Option<Pixmap> {
     let rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
     let mut pm = Pixmap::new(w, h)?;
-    for (d, s) in pm.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(rgba.as_raw().chunks_exact(4)) {
+    for (d, s) in pm.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(rgba.as_raw().as_chunks::<4>().0) {
         let a = s[3] as u32;
         d[0] = (s[0] as u32 * a / 255) as u8;
         d[1] = (s[1] as u32 * a / 255) as u8;

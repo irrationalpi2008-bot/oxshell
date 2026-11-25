@@ -60,7 +60,7 @@ fn resolve(name: Option<String>, path: Option<String>) -> Config {
     Config { entry: dir.join("shell.lua"), dir, id: name }
 }
 
-fn lua_mtime(dir: &PathBuf) -> SystemTime {
+fn lua_mtime(dir: &std::path::Path) -> SystemTime {
     fn walk(d: &std::path::Path, depth: u32, best: &mut SystemTime) {
         let Ok(rd) = std::fs::read_dir(d) else { return };
         for e in rd.flatten() {

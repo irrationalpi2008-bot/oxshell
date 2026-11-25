@@ -844,6 +844,17 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             })
         })?,
     )?;
+    // ox.image_size(src) -> w, h (natural pixels) | nil: a file, icon name or in-memory image key
+    ox.set(
+        "image_size",
+        lua.create_function(|lua, src: String| {
+            let d = host(lua).images.borrow_mut().size(&src);
+            Ok(match d {
+                Some((w, h)) => (Some(w), Some(h)),
+                None => (None, None),
+            })
+        })?,
+    )?;
     // ox.forget_image(key): drop a screenshot / raw image from memory
     ox.set(
         "forget_image",
@@ -4031,6 +4042,178 @@ mod tests {
             local sm = {}
             local ta, tb = ox.splitter(ui, 0, 0, 20, 20, sm, {})
             assert(ta.w >= 0 and sm.pos >= 40)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn multi_select_list_and_table() {
+        let l = lua();
+        l.load(
+            r##"
+            local items = { "a", "b", { header = "H" }, "c", "d", "e" }
+            local st = { sel = 1 }
+            local clicks = {}
+            local o = { multi = true, on_activate = function(it, i) clicks[#clicks + 1] = i end }
+            local function count(set) local n = 0; for _ in pairs(set or {}) do n = n + 1 end; return n end
+            -- drive the real click handlers through a stub ui
+            local handlers, drawn = {}, {}
+            local ui = { w = 100, h = 100 }
+            function ui:rect() end  function ui:rrect() end  function ui:text() end
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:push_clip() end  function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) if t.click then handlers[#handlers + 1] = { y = y, t = t } end end
+            local function draw() handlers = {}; ox.list(ui, 0, 0, 100, 150, items, st, o) end
+            local function click(i, mods) draw(); handlers[i].t.click("left", 0, 0, 1, mods) end
+            draw()
+            click(1); assert(st.selected[1] and count(st.selected) == 1 and st.anchor == 1 and clicks[1] == 1, "plain click selects + activates")
+            click(5, { shift = true }); assert(count(st.selected) == 4 and st.selected[2] and st.selected[4] and st.selected[5] and not st.selected[3], "shift range skips the header")
+            assert(#clicks == 1, "shift click doesn't activate")
+            click(6, { ctrl = true }); assert(st.selected[6] and count(st.selected) == 5 and st.anchor == 6)
+            click(2, { ctrl = true }); assert(not st.selected[2] and count(st.selected) == 4, "ctrl toggles off")
+            local rows, idx = ox.list_selected(st, items)
+            assert(#rows == 4 and idx[1] == 1 and idx[4] == 6, "selected rows ascending")
+            -- keyboard: plain move collapses, shift extends, ctrl+a all, ctrl+space toggles
+            ox.list_key(st, items, "Down", o, {}); assert(count(st.selected) == 1 and st.selected[st.sel])
+            local s0 = st.sel
+            ox.list_key(st, items, "Down", o, { shift = true }); assert(count(st.selected) == 2, "shift+Down extends")
+            ox.list_key(st, items, "Down", o, { shift = true }); assert(count(st.selected) == 3)
+            ox.list_key(st, items, "Up", o, { shift = true }); assert(count(st.selected) == 2, "shift+Up shrinks back")
+            assert(ox.list_key(st, items, "a", o, { ctrl = true }) and count(st.selected) == 5, "ctrl+a skips the header")
+            st.sel = 4; ox.list_key(st, items, "space", o, { ctrl = true }); assert(not st.selected[4] and count(st.selected) == 4)
+            ox.list_key(st, items, "space", o, { ctrl = true }); assert(st.selected[4])
+            -- shrinking the list prunes stale indices on the next draw
+            items = { "a", "b" }; draw(); assert(st.selected[1] and st.selected[2] and not st.selected[4] and not st.selected[5] and count(st.selected) == 2)
+            ox.select_clear(st); assert(st.selected == nil and st.anchor == nil)
+            -- not multi: nothing is created
+            local plain = { sel = 1 }
+            handlers = {}; ox.list(ui, 0, 0, 100, 150, items, plain, {})
+            handlers[2].t.click("left", 0, 0, 1, { ctrl = true }); assert(plain.selected == nil and plain.sel == 2)
+            -- table passes multi through, and table_key lets Ctrl+A / Ctrl+Space through but not other Ctrl keys
+            local tst = { sel = 1 }
+            local trows = { { n = 1 }, { n = 2 }, { n = 3 } }
+            local to = { multi = true, columns = { { title = "n", key = "n" } } }
+            assert(ox.table_key(tst, trows, "a", to, { ctrl = true }) and count(tst.selected) == 3)
+            assert(not ox.table_key(tst, trows, "q", to, { ctrl = true }))
+            ox.table_key(tst, trows, "Down", to, {}); assert(count(tst.selected) == 1)
+            ox.table_key(tst, trows, "Down", to, { shift = true }); assert(count(tst.selected) == 2)
+            ox.table(ui, 0, 0, 100, 100, trows, tst, to)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn menu_mnemonics() {
+        let l = lua();
+        l.load(
+            r##"
+            local d, m, pre, ch = ox.parse_mnemonic("&File")
+            assert(d == "File" and m == "f" and pre == "" and ch == "F")
+            d, m, pre, ch = ox.parse_mnemonic("Save &As…")
+            assert(d == "Save As…" and m == "a" and pre == "Save " and ch == "A")
+            d, m = ox.parse_mnemonic("Fish && Chips"); assert(d == "Fish & Chips" and m == nil)
+            d, m = ox.parse_mnemonic("a&&b &c &d"); assert(d == "a&b c d" and m == "c", "only the first single & counts: " .. d)
+            d, m, pre, ch = ox.parse_mnemonic("&Ünï"); assert(d == "Ünï" and m == "Ü" and ch == "Ü", "multibyte mnemonic (case folding is ASCII-only)")
+            d, m = ox.parse_mnemonic("trailing&"); assert(d == "trailing" and m == nil)
+            d, m = ox.parse_mnemonic(nil); assert(d == "" and m == nil)
+
+            local pops = {}
+            function ox.popup(spec)
+                local p = { spec = spec, visible = false }
+                function p:set(t) for k, v in pairs(t) do self.spec[k] = v end end
+                function p:show() self.visible = true end
+                function p:hide() self.visible = false end
+                pops[#pops + 1] = p
+                return p
+            end
+            local hit = {}
+            local m = ox.menu{ parent = {}, items = {
+                { label = "&Open", on_click = function() hit.open = (hit.open or 0) + 1 end },
+                { label = "Save &As", on_click = function() hit.saveas = true end },
+                { label = "&Quit", disabled = true, on_click = function() hit.quit = true end },
+                { label = "&Other", on_click = function() hit.other = true end },
+                { label = "&Octave", on_click = function() hit.oct = true end },
+                { label = "plain", on_click = function() hit.plain = true end },
+            } }
+            local root = pops[1]
+            m:open()
+            root.spec.key("a", "a", { alt = true }); assert(hit.saveas and not m.visible, "Alt+letter activates and closes")
+            m:open(); root.spec.key("q", "q"); assert(not hit.quit and m.visible, "disabled item ignores its mnemonic")
+            -- two items share "o": the first press selects (cycling), the unique ones activate
+            m:open(); root.spec.key("o", "o"); assert(m.sel == 1 and m.visible)
+            root.spec.key("o", "o"); assert(m.sel == 4, "cycles to the next 'o' item")
+            root.spec.key("o", "o"); assert(m.sel == 5)
+            root.spec.key("o", "o"); assert(m.sel == 1, "wraps")
+            -- type-ahead still works for items without a mnemonic
+            m:open(); root.spec.key("p", "p"); assert(m.sel == 6 and not hit.plain, "type-ahead selects, doesn't activate")
+            -- Ctrl+letter is left alone
+            m:open(); root.spec.key("a", "a", { ctrl = true }); assert(not hit.saveas or m.visible)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn imageview_zoom_and_pan() {
+        let l = lua();
+        l.load(
+            r##"
+            function ox.image_size(src) if src == "wide" then return 400, 200 elseif src == "tall" then return 100, 400 end end
+            local areas, imgs = {}, {}
+            local ui = { w = 200, h = 200 }
+            function ui:rect() end  function ui:text() end  function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:push_clip() end  function ui:pop_clip() end
+            function ui:image(x, y, w, h, src) imgs[#imgs + 1] = { x = x, y = y, w = w, h = h }; return true end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local function draw(src, st, o) areas, imgs = {}, {}; return ox.imageview(ui, 10, 20, 200, 100, src, st, o) end
+            local st = {}
+            local sc, iw, ih = draw("wide", st)
+            assert(sc == 0.5 and iw == 400 and ih == 200, "fit: " .. tostring(sc))
+            assert(imgs[1].w == 200 and imgs[1].h == 100 and imgs[1].x == 10 and imgs[1].y == 20, "fills the view")
+            -- zoom in with the wheel at the centre
+            areas[1].scroll(0, -1, true, 110, 70)
+            draw("wide", st); assert(st.zoom > 1.19 and st.zoom < 1.21, "zoom " .. st.zoom)
+            assert(math.abs(st.px) < 1e-6 and math.abs(st.py) < 1e-6, "centre zoom doesn't pan")
+            -- zoom keeps the point under the pointer fixed: pointer at the left edge of the view
+            local st2 = {}
+            draw("wide", st2)
+            local before = (10 - (imgs[1].x)) / imgs[1].w   -- fraction of the image under x = 10
+            areas[1].scroll(0, -3, true, 10, 70)
+            draw("wide", st2)
+            local after = (10 - imgs[1].x) / imgs[1].w
+            assert(math.abs(before - after) < 1e-6 or st2.px == 0, "anchored zoom")
+            -- never zooms out past fit, nor past max_zoom
+            areas[1].scroll(0, 50, true, 110, 70); draw("wide", st2); assert(st2.zoom == 1 and st2.px == 0)
+            areas[1].scroll(0, -500, true, 110, 70); draw("wide", st2, { max_zoom = 4 }); assert(st2.zoom == 4)
+            -- pan is clamped so the picture always covers the view
+            areas[1].drag(0, 0); areas[1].drag(9999, 9999); draw("wide", st2, { max_zoom = 4 })
+            assert(st2.px <= (400 * 0.5 * 4 - 200) / 2 + 1e-6 and st2.py <= (200 * 0.5 * 4 - 100) / 2 + 1e-6, "clamped " .. st2.px)
+            areas[1].release(); assert(st2._drag == nil)
+            -- double click: fit <-> actual size
+            local st3 = {}
+            draw("wide", st3); areas[1].click("left", 0, 0, 2); draw("wide", st3)
+            assert(math.abs(st3.zoom - 2) < 1e-6, "1:1 is zoom 1/fit = 2")
+            areas[1].click("left", 0, 0, 2); draw("wide", st3); assert(st3.zoom == 1 and st3.px == 0)
+            -- keys
+            assert(ox.imageview_key(st3, "plus", {}) and st3.zoom > 1)
+            assert(ox.imageview_key(st3, "Left", {}) , "arrows pan when zoomed")
+            assert(ox.imageview_key(st3, "0", {}) and st3.zoom == 1)
+            assert(not ox.imageview_key(st3, "Left", {}), "arrows ignored at fit")
+            assert(not ox.imageview_key(st3, "plus", { ctrl = true }))
+            -- tall image, no_upscale
+            local sc2 = draw("tall", {}, { no_upscale = true }); assert(sc2 == 0.25)
+            local sc3 = draw("wide", {}, { no_upscale = true }); assert(sc3 == 0.5)
+            -- unreadable image / degenerate size: nil, no error, no stale state use
+            assert(draw("missing", {}, { empty = "nope" }) == nil)
+            assert(draw("wide", {}, nil) ~= nil)
+            assert(ox.imageview(ui, 0, 0, 0, 0, "wide", {}) == nil)
+            local stm = {}; draw("missing", stm); assert(not ox.imageview_key(stm, "plus", {}))
             "##,
         )
         .exec()

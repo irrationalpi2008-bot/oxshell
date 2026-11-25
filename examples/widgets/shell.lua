@@ -106,13 +106,13 @@ panel = ox.panel{
           { w = 70, draw = function(ui, x, y, w, h)
             ox.button(ui, x, y, w, h, { label = "menu ▾", focus = F, id = "menu", on_click = function()
               st.menu = st.menu or ox.menu{ parent = panel, width = 140, items = {
-                { label = "Copy", shortcut = "Ctrl+C" }, { label = "Paste", shortcut = "Ctrl+V" }, "-",
-                { label = "Wrap lines", checked = true },
-                { label = "More", items = { { label = "Sub one" }, { label = "Sub two" } } },
+                { label = "&Copy", shortcut = "Ctrl+C" }, { label = "&Paste", shortcut = "Ctrl+V" }, "-",
+                { label = "&Wrap lines", checked = true },
+                { label = "&More", items = { { label = "Sub one" }, { label = "Sub two" } } },
                 { label = "Disabled", disabled = true } } }
               st.menu:toggle({ x = x, y = y, w = w, h = h })
             end })
-            ox.tooltip(ui, x, y, w, h, "ox.menu: separators, checks, submenus", { parent = panel })
+            ox.tooltip(ui, x, y, w, h, "ox.menu: separators, checks, submenus, &mnemonics", { parent = panel })
           end },
         }, { x = x, y = y, w = w, h = h, spacing = 8 })
       end },

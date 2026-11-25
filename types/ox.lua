@@ -26,7 +26,7 @@
 ---@field radius? number   rounded corners
 
 ---@class ox.AreaHandlers
----@field click? fun(button: ox.Button, x: number, y: number, count: integer)   count 2 = double click
+---@field click? fun(button: ox.Button, x: number, y: number, count: integer, mods: ox.Mods)   count 2 = double click; mods = Ctrl/Shift/Alt/Super held
 ---@field wheel? fun(dir: "up"|"down"|"left"|"right", x: number, y: number)
 ---@field scroll? fun(dx: number, dy: number, notched: boolean, x: number, y: number)   pixels (touchpad) or notches (wheel)
 ---@field drag? fun(x: number, y: number)            left press, then motion until release
@@ -423,18 +423,34 @@ function ox.shortcuts(map) end
 function ox.shortcut_label(spec) end
 ---@param state {offset?: number} @param draw fun(ui: ox.UI, x: number, y: number)
 function ox.scroll(ui, x, y, w, h, content_h, state, draw, o) end
----@param st {sel?: integer, offset?: number, colw?: number[]}
----@param o {columns: {title?: string, key?: any, get?: fun(row: any): any, w?: number, grow?: number, align?: "left"|"right"|"center", format?: fun(v: any, row: any): any}[], row_h?: number, header_h?: number, sort?: {col: integer, desc: boolean}, resizable?: boolean, min_col_w?: number, on_sort?: fun(col: integer), on_activate?: fun(row: any, i: integer), smooth?: boolean, redraw?: fun(), color?: ox.Color, header_color?: ox.Color}
+---@param st {sel?: integer, offset?: number, colw?: number[], selected?: table<integer, boolean>, anchor?: integer}
+---@param o {columns: {title?: string, key?: any, get?: fun(row: any): any, w?: number, grow?: number, align?: "left"|"right"|"center", format?: fun(v: any, row: any): any}[], row_h?: number, header_h?: number, sort?: {col: integer, desc: boolean}, resizable?: boolean, min_col_w?: number, on_sort?: fun(col: integer), on_activate?: fun(row: any, i: integer), multi?: boolean, smooth?: boolean, redraw?: fun(), color?: ox.Color, header_color?: ox.Color}
 function ox.table(ui, x, y, w, h, rows, st, o) end
----@param o? {columns?: integer|table, on_sort?: fun(col: integer), on_activate?: fun(row: any, i: integer), page?: integer} @return boolean handled
-function ox.table_key(st, rows, name, o) end
+---@param o? {columns?: integer|table, on_sort?: fun(col: integer), on_activate?: fun(row: any, i: integer), page?: integer, multi?: boolean} @return boolean handled
+function ox.table_key(st, rows, name, o, mods) end
 ---@param key any|fun(row: any): any @return any[]
 function ox.table_sorted(rows, key, desc) end
----@param st {sel?: integer, offset?: number}
----@param o? {row_h?: number, label?: fun(item: any): string, on_activate?: fun(item: any, i: integer), draw_row?: fun(ui: ox.UI, item: any, x: number, y: number, w: number, h: number, selected: boolean, hovered: boolean), empty?: string, empty_color?: ox.Color, double_click?: boolean, on_reorder?: fun(from: integer, to: integer), color?: ox.Color, sel_color?: ox.Color}
+---@param st {sel?: integer, offset?: number, selected?: table<integer, boolean>, anchor?: integer}
+---@param o? {multi?: boolean, row_h?: number, label?: fun(item: any): string, on_activate?: fun(item: any, i: integer), draw_row?: fun(ui: ox.UI, item: any, x: number, y: number, w: number, h: number, selected: boolean, hovered: boolean, index: integer, cursor: boolean), empty?: string, empty_color?: ox.Color, double_click?: boolean, on_reorder?: fun(from: integer, to: integer), color?: ox.Color, sel_color?: ox.Color}
 function ox.list(ui, x, y, w, h, items, st, o) end
 ---@return boolean handled
-function ox.list_key(st, items, name, o) end
+function ox.list_key(st, items, name, o, mods) end
+--- Clear a multi-selection (after re-sorting or replacing the rows).
+function ox.select_clear(st) end
+function ox.select_all(st, items, o) end
+---@return any[] rows, integer[] indices
+function ox.list_selected(st, items) end
+---@param label string "&File" -> "File", "f" (mnemonic), "" (text before it), "F"
+---@return string display, string|nil mnemonic, string|nil before, string|nil char
+function ox.parse_mnemonic(label) end
+---@param src string @return integer|nil w, integer|nil h natural pixels
+function ox.image_size(src) end
+---@param st {zoom?: number, px?: number, py?: number}
+---@param o? {max_zoom?: number, no_upscale?: boolean, empty?: string, bg?: ox.Color, radius?: number, opacity?: number}
+---@return number|nil scale, integer|nil iw, integer|nil ih
+function ox.imageview(ui, x, y, w, h, src, st, o) end
+---@param mods? ox.Mods @return boolean handled
+function ox.imageview_key(st, name, mods) end
 ---@param o? {parent?: ox.Panel, delay?: number, size?: number, color?: ox.Color, bg?: ox.Color, border?: ox.Color}
 ---@return boolean shown
 function ox.tooltip(ui, x, y, w, h, text, o) end

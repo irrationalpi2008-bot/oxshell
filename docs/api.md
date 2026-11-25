@@ -309,6 +309,25 @@ the pure 6×7 day matrix behind it.
 `ox.splitter(ui, x, y, w, h, st, { vertical, min = 40, handle = 6 })` (QML `SplitView`) draws a draggable divider
 (`st.pos` = size of the first pane) and returns the two pane rects.
 
+**Multi-select.** `ox.list` and `ox.table` take `multi = true`: click selects one row, Ctrl+click toggles, Shift+click
+selects the range from the anchor (the click handler's 5th argument is the modifier table `{ctrl, shift, alt, super}`);
+the set is `st.selected = { [index] = true }` (`st.anchor` = range start, `st.sel` = keyboard cursor).
+`ox.list_key` / `ox.table_key` (pass `mods`) add Shift+Up/Down to extend, Ctrl+A to select all and Ctrl+Space to
+toggle the cursor row. `ox.list_selected(st, rows)` returns the selected rows and their indices; the set is by
+index, so call `ox.select_clear(st)` after re-sorting or replacing the rows. Ctrl/Shift clicks only select (they
+don't fire `on_activate`).
+
+**Menu mnemonics.** An `ox.menu` item label may contain `&`: `"&File"` shows *File* with the F underlined; Alt+F (or
+just F while the menu is open) activates it — one match activates, several cycle the selection; `&&` is a literal
+ampersand. Items without a mnemonic keep the first-letter type-ahead.
+
+`ox.imageview(ui, x, y, w, h, src, st, { max_zoom = 16, no_upscale, empty = "No image" })` is a picture viewer
+(QML `Flickable` + `Image`): `st.zoom` 1 fits the view, the wheel / touchpad zooms around the pointer, dragging pans,
+double-click toggles fit and actual size. It returns the on-screen scale (or nil if the file can't be read);
+`ox.imageview_key(st, name, mods)` handles `+` `-` `0` (fit) `1` (actual size) and arrows. `ox.image_size(src)` gives
+the natural pixel size of a file, icon or in-memory image. Pictures are decoded to ~1024 px on the long side, so
+very deep zooms of large photos look soft.
+
 `ox.shortcuts{ ["ctrl+q"] = fn, F5 = fn }` returns a key handler for a panel's `key`
 (QML `Shortcut`): exact modifiers, letters match either case, returning `false`
 from a handler lets the key through; `ox.shortcut_label("ctrl+q")` -> "Ctrl+Q"

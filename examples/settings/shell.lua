@@ -34,6 +34,7 @@ local function resort(col)
   local t = S.table
   if t.sort.col == col then t.sort.desc = not t.sort.desc else t.sort.col, t.sort.desc = col, false end
   t.rows = ox.table_sorted(procs, ({ "name", "cpu", "mem" })[col], t.sort.desc)
+  ox.select_clear(t.st)   -- the multi-selection is by row index
 end
 local tabs = { "General", "Display", "Data", "About" }
 local pages = {
@@ -63,7 +64,7 @@ local pages = {
       columns = { { title = "process", key = "name", grow = 2 },
                   { title = "cpu %", key = "cpu", w = 70, align = "right", format = function(v) return string.format("%.1f", v) end },
                   { title = "mem MB", key = "mem", w = 80, align = "right" } },
-      sort = S.table.sort, on_sort = resort, smooth = true, resizable = true, redraw = function() win:redraw() end })
+      sort = S.table.sort, on_sort = resort, multi = true, smooth = true, resizable = true, redraw = function() win:redraw() end })
   end,
   function(ui, x, y, w, h)
     ox.markup(ui, x, y, "<b>oxshell</b> — a Rust + Lua shell toolkit\nno Qt, no GPU, ~15 MB", { color = C.fg })
@@ -91,7 +92,8 @@ win = ox.window{
     local opts = { on_change = function() win:redraw() end }
     if F:is("user") then ox.textedit(S.user, name, text, mods, opts)
     elseif F:is("bio") then opts.multiline = true; ox.textedit(S.bio, name, text, mods, opts)
-    elseif F:is("cal") then ox.calendar_key(S.cal, name, {}) end
+    elseif F:is("cal") then ox.calendar_key(S.cal, name, {})
+    elseif S.tab == 3 then ox.table_key(S.table.st, S.table.rows, name, { columns = 3, on_sort = resort, multi = true }, mods) end
   end,
   close = function() ox.quit() end,
   draw = function(ui)

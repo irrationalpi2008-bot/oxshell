@@ -30,9 +30,10 @@ text editors take `readonly`, `maxlength`, `filter` (see `ox.textedit` in api.md
 | `ox.textarea(ui,x,y,w,h,st)` | `st = {text, cursor, sel, offset}` | keys → `ox.textedit(…,{multiline=true})` | wraps, scrolls, undo |
 | `ox.list(ui,x,y,w,h,items,st,{row_h,draw_row})` | `st = {sel, offset}` | `on_activate(item, i)`, `on_reorder(from, to)` | keys → `ox.list_key` |
 | `ox.table(ui,x,y,w,h,rows,st,{columns})` | `st = {sel, offset}`, `sort`, `rows` | `on_sort(col)`, `on_activate` | `ox.table_sorted` |
+| `ox.imageview(ui,x,y,w,h,src,st)` | `st = {zoom, px, py}` | – | wheel zoom, drag pan, double-click fit/1:1; keys → `ox.imageview_key` |
 | `ox.scroll(ui,x,y,w,h,content_h,st,draw)` | `st = {offset}` | – | wheel, bar drag, `smooth` |
 | `ox.calendar(ui,x,y,w,h,st)` | `st = {year, month, sel}` | `on_select(y, m, d)` | keys → `ox.calendar_key` |
-| `ox.menu{parent,items}` | the menu object | item `on_click` | `m:open(rect)`, submenus, type-ahead, `checked` / `radio` / `icon` items |
+| `ox.menu{parent,items}` | the menu object | item `on_click` | `m:open(rect)`, submenus, type-ahead, `&File` mnemonics, `checked` / `radio` / `icon` items |
 | `ox.tooltip(ui,x,y,w,h,text,{parent})` | – | – | hover delay |
 | `ox.dialog(ui,{title,text,buttons})` | `{sel}` inside the dialog table | button `on_click`, `on_cancel` | draw last; keys → `ox.dialog_key` |
 

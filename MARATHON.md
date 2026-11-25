@@ -94,7 +94,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.menu` (so `ox.dropdown`) type-ahead: a letter jumps to the next item starting with it
 
 - [x] `disabled = true` on widgets (QML `enabled: false`): button, toggle, slider, checkbox, radio, dropdown, spinbox, textfield — dimmed, no input, skipped by ox.focus
-- [ ] `ox.smooth(st, key, target, ms)`: QML `Behavior on` — a value that eases toward its target between draws, schedules its own redraws
+- [x] `ox.smooth(st, key, target, ms)`: QML `Behavior on` — a value that eases toward its target between draws, schedules its own redraws
 - [x] `tooltip = text` option on ox.button / checkbox / radio (QML ToolTip.text on controls)
 - [x] `ox.themes` presets (tokyonight, gruvbox, nord, light) + `ox.theme.apply(name)`
 - [x] Long-text perf: `ox.textarea_layout` caches the wrapping per logical line (an edit re-wraps only the touched line)
@@ -106,7 +106,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 
 - [x] Third review pass fixed (rangeslider, table, shortcuts, calendar keys, spinner ticks)
 - [x] Tutorial launcher (4-launcher) on `ox.list` + `ox.list_key`
-- [ ] `ox.table_key` helper: Up/Down/Page/Home/End/Return plus sort-column keys
+- [x] `ox.table_key` helper: Up/Down/Page/Home/End/Return plus sort-column keys
 - [x] Column resizing by dragging header edges in `ox.table` (`resizable = true`)
 - [x] `ox.toggle` knob slide and `ox.tabbar` underline glide through `ox.smooth` (opt-in `animate = true`)
 - [x] docs/widgets.md: one-page widget reference with state shapes
@@ -143,24 +143,23 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 
 - [x] Sixth review pass fixed (secret textedit, prompt redraw, menu icon + check, dropdown disabled, table_key clamp, tab clamp)
 - [x] `ox.tabbar{on_reorder}` drag-to-reorder tabs (one call per tab crossed; needs an id; checked live)
-- [ ] `ox.table` multi-select (Ctrl/Shift click, `st.selected` set) for file-manager style lists
+- [x] `ox.table` / `ox.list` multi-select (Ctrl/Shift click + keys, `st.selected` set); click handlers now get `mods`
 - [x] `ox.textarea{line_numbers = true}` gutter (checked live: numbers only on the first row of wrapped lines, clicks map correctly)
-- [ ] `ox.menu` keyboard mnemonics (`&File` style underline + Alt+letter)
+- [x] `ox.menu` keyboard mnemonics (`&File` underline + Alt+letter / plain letter; Alt keypress unit-tested only)
 - [x] clippy `--fix` pass (collapsible ifs etc., 53+/78- lines in 8 files): tests, damage fuzz, regress and examples unchanged
 
-- [ ] Remaining clippy lints (11: too-many-arguments, complex types) — refactor only where it clarifies
+- [x] Remaining clippy lints: 0 warnings (aliases, small rewrites, two justified `allow(too_many_arguments)`)
 - [x] `ox.list_key` Alt+Up/Down reorder and `ox.tabbar_key` (Ctrl+Left/Right move, Ctrl+W close, Ctrl+PgUp/PgDn select)
 - [x] `ox.menu` radio items (`radio = true` + `checked`: a dot; exclusivity is the caller's `checked` bookkeeping)
 - [x] `ox.splitter` draggable divider (unit-tested, checked live)
-- [ ] `ox.image` viewer helper: fit / zoom / pan with wheel and drag
+- [x] `ox.imageview` helper: fit / zoom / pan with wheel and drag (+ `ox.image_size`)
 
 ## Next session — start here
-1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.
-2. Use `ox.list` / `ox.table` in the termshell launcher and the tutorial launcher (replaces hand-rolled scrolling).
-3. Keyboard handling for `ox.table` (Up/Down/Return through `ox.list_key`, sort with the keyboard) and column resizing by dragging header edges.
-4. Wayland drag-and-drop on panels (deferred: needs a fake drag source with its own surface + pointer grab to test).
-5. Animate `ox.toggle` knob / `ox.tabbar` underline with `ox.smooth` (needs per-widget state ids).
-6. More compositor modules? (labwc / river / dwl via ext-workspace already work through `ox.workspaces()`.)
+The backlog is empty except the deferred item above. Everything below needs a real machine or the owner:
+1. Run the "Needs human" checks on the real session (polkit, Hyprland / sway, touch, multi-monitor, backlight, Wi-Fi).
+2. Check popup keyboard handling (menu type-ahead, Alt+mnemonics) with a real mouse click: the nested sandbox's virtual pointer does not give popups a keyboard grab.
+3. Wayland drag-and-drop on panels (deferred: needs a fake drag source with its own surface + pointer grab to test).
+4. More compositor modules? (labwc / river / dwl via ext-workspace already work through `ox.workspaces()`.)
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

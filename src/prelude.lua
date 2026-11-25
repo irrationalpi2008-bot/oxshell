@@ -1847,6 +1847,94 @@ function ox.splitter(ui, x, y, w, h, st, o)
   return a, b
 end
 
+-- ── image viewer ────────────────────────────────────────────────────────────
+-- ox.imageview(ui, x, y, w, h, src, st, {max_zoom = 16, no_upscale = false, empty = "No image", bg, radius, opacity}) -> scale, iw, ih
+-- Fit / zoom / pan for a picture (QML Flickable + Image). st = { zoom = 1 } where 1 is "fit the view" and
+-- higher magnifies, st.px / st.py the pan in pixels. The wheel (or touchpad) zooms around the pointer, dragging
+-- pans, double-click toggles fit <-> actual size. Returns the on-screen scale (1 = one image pixel per
+-- logical pixel), or nil when the image can't be read. Sources are decoded at most ~1024 px on the long side,
+-- so deep zooms of big photos get soft rather than sharp.
+-- ox.imageview_key(st, name, mods) -> handled: + / - zoom, 0 fits, 1 actual size, arrows pan when zoomed.
+local function iv_clamp(st)
+  local w, h, iw, ih, fit = st._w, st._h, st._iw, st._ih, st._fit
+  if not (w and iw and fit) then return end
+  st.zoom = math.max(1, math.min(st._max or 16, st.zoom or 1))
+  local s = fit * st.zoom
+  local mx, my = math.max(0, (iw * s - w) / 2), math.max(0, (ih * s - h) / 2)
+  st.px = math.max(-mx, math.min(mx, st.px or 0))
+  st.py = math.max(-my, math.min(my, st.py or 0))
+end
+local function iv_zoom(st, factor, cx, cy)   -- cx, cy: the point to keep still, relative to the view centre
+  if not st._fit then return end
+  local z0, p0x, p0y = st.zoom or 1, st.px or 0, st.py or 0
+  st.zoom = z0 * factor
+  iv_clamp(st)
+  local k = st.zoom / z0
+  st.px = cx - (cx - p0x) * k
+  st.py = cy - (cy - p0y) * k
+  iv_clamp(st)
+end
+function ox.imageview(ui, x, y, w, h, src, st, o)
+  o = o or {}
+  st.zoom, st.px, st.py = st.zoom or 1, st.px or 0, st.py or 0
+  local iw, ih = ox.image_size(src)
+  if o.bg then ui:rect(x, y, w, h, o.bg) end
+  if not iw or iw < 1 or ih < 1 or w < 1 or h < 1 then
+    st._fit = nil
+    if o.empty then ox.textc(ui, x + 8, y, math.min(h, 24), tostring(o.empty), { color = "#808080", maxw = w - 16 }) end
+    return nil
+  end
+  local fit = math.min(w / iw, h / ih)
+  if o.no_upscale then fit = math.min(1, fit) end
+  st._w, st._h, st._iw, st._ih, st._fit, st._max = w, h, iw, ih, fit, o.max_zoom or 16
+  if o.no_upscale and fit >= 1 then st._max = math.max(st._max, 1) end
+  iv_clamp(st)
+  local sc = fit * st.zoom
+  local dw, dh = iw * sc, ih * sc
+  local ix, iy = x + (w - dw) / 2 + st.px, y + (h - dh) / 2 + st.py
+  ui:push_clip(x, y, w, h)
+  ui:image(ix, iy, dw, dh, src, { radius = o.radius, opacity = o.opacity })
+  ui:pop_clip()
+  ui:area(x, y, w, h, {
+    cursor = st.zoom > 1 and "grab" or "default",
+    scroll = function(_, dy, notched, mx, my)
+      if dy == 0 then return end
+      local steps = notched and -dy or -dy / 40
+      iv_zoom(st, 1.2 ^ steps, (mx or x + w / 2) - (x + w / 2), (my or y + h / 2) - (y + h / 2))
+    end,
+    click = function(_, _, _, count)
+      if (count or 1) >= 2 then
+        if st.zoom > 1.0001 then st.zoom, st.px, st.py = 1, 0, 0
+        else st.zoom = math.min(st._max, math.max(1, 1 / st._fit)); iv_clamp(st) end
+      end
+    end,
+    drag = function(mx, my)
+      local d = st._drag
+      if not d then d = { mx = mx, my = my, px = st.px, py = st.py }; st._drag = d end
+      st.px, st.py = d.px + (mx - d.mx), d.py + (my - d.my)
+      iv_clamp(st)
+    end,
+    release = function() st._drag = nil end,
+  })
+  return sc, iw, ih
+end
+function ox.imageview_key(st, name, mods)
+  if mods and (mods.ctrl or mods.alt or mods.super) then return false end
+  if not st._fit then return false end
+  if name == "plus" or name == "equal" or name == "+" or name == "=" or name == "KP_Add" then iv_zoom(st, 1.25, 0, 0)
+  elseif name == "minus" or name == "-" or name == "KP_Subtract" then iv_zoom(st, 1 / 1.25, 0, 0)
+  elseif name == "0" or name == "KP_0" then st.zoom, st.px, st.py = 1, 0, 0
+  elseif name == "1" or name == "KP_1" then st.zoom, st.px, st.py = math.min(st._max, math.max(1, 1 / st._fit)), 0, 0; iv_clamp(st)
+  elseif name == "Left" or name == "Right" or name == "Up" or name == "Down" then
+    if st.zoom <= 1 then return false end
+    local d = 40
+    if name == "Left" then st.px = (st.px or 0) + d elseif name == "Right" then st.px = (st.px or 0) - d
+    elseif name == "Up" then st.py = (st.py or 0) + d else st.py = (st.py or 0) - d end
+    iv_clamp(st)
+  else return false end
+  return true
+end
+
 -- ── text area ───────────────────────────────────────────────────────────────
 -- ox.textarea(ui, x, y, w, h, state, {line_numbers = false, gutter_color, focused, placeholder, color, bg, border, accent,
 --             sel_color, size, font, pad = 6, focus, id, on_click})
@@ -2438,8 +2526,49 @@ local function settle(items, s, dir, o)   -- nearest selectable index from s, lo
   end
   return s   -- nothing selectable
 end
+-- multi-select (o.multi = true on ox.list / ox.table): st.selected = { [index] = true }, st.anchor = index.
+-- Click selects one, Ctrl+click toggles, Shift+click selects the range from the anchor; Shift+Up/Down extend it,
+-- Ctrl+A selects all, Ctrl+Space toggles the cursor row (ox.list_key / ox.table_key). The set is by index:
+-- call ox.select_clear(st) after re-sorting or replacing the rows.
+local function select_range(st, a, b, items, o)
+  local set = {}
+  for k = math.min(a, b), math.max(a, b) do
+    if not skippable(items[k], o) then set[k] = true end
+  end
+  st.selected = set
+end
+local function multi_click(st, i, mods, items, o)
+  mods = mods or {}
+  if mods.shift then
+    select_range(st, st.anchor or i, i, items, o)
+  elseif mods.ctrl then
+    st.selected = st.selected or {}
+    st.selected[i] = (not st.selected[i]) or nil
+    st.anchor = i
+  else
+    st.selected = { [i] = true }
+    st.anchor = i
+  end
+  return mods.shift or mods.ctrl
+end
+function ox.select_clear(st) st.selected, st.anchor = nil, nil end
+function ox.select_all(st, items, o)
+  select_range(st, 1, #items, items, o or {})
+  st.anchor = 1
+end
+-- ox.list_selected(st, items) -> rows, indices (ascending) of the multi-selection
+function ox.list_selected(st, items)
+  local rows, idx = {}, {}
+  for i = 1, #items do
+    if st.selected and st.selected[i] then rows[#rows + 1] = items[i]; idx[#idx + 1] = i end
+  end
+  return rows, idx
+end
 local function list_clamp(st, n, rows, rh, items, o)
   st.sel = math.max(n > 0 and 1 or 0, math.min(n, st.sel or 1))
+  if o and o.multi and st.selected then
+    for k in pairs(st.selected) do if type(k) ~= "number" or k > n or k < 1 then st.selected[k] = nil end end
+  end
   if items and n > 0 and skippable(items[st.sel], o) then st.sel = settle(items, st.sel, 1, o) end
   st.offset = st.offset or 0
   if st._follow and st.sel > 0 then
@@ -2474,10 +2603,13 @@ function ox.list(ui, x, y, w, h, items, st, o)
     local last = math.min(#items, math.ceil((st.offset + h) / rh))
     for i = first, last do
       local ry = cy + (i - 1) * rh
-      draw_row(ui, items[i], cx, ry, w - 6, rh, i == st.sel, ui:hover(cx, ry, w - 6, rh))
-      local handlers = { click = function(_, _, _, count)
+      local on = i == st.sel
+      if o.multi and not o.on_reorder then on = st.selected ~= nil and st.selected[i] == true end
+      draw_row(ui, items[i], cx, ry, w - 6, rh, on, ui:hover(cx, ry, w - 6, rh), i, i == st.sel)
+      local handlers = { click = function(_, _, _, count, mods)
         if skippable(items[i], o) then return end   -- headers / disabled rows ignore clicks
         st.sel = i
+        if o.multi and not o.on_reorder and multi_click(st, i, mods, items, o) then return end   -- Ctrl / Shift click only selects
         if o.on_reorder then st._pending = { i = i, count = count or 1 }; return end   -- decided on release
         if o.on_activate and (not o.double_click or count >= 2) then o.on_activate(items[i], i) end
       end }
@@ -2523,6 +2655,15 @@ function ox.list_key(st, items, name, o, mods)
     end
     return true
   end
+  if o.multi and mods and mods.ctrl and not mods.alt then
+    if name == "a" or name == "A" then ox.select_all(st, items, o); return true end
+    if name == "space" and n > 0 and (st.sel or 0) >= 1 and not skippable(items[st.sel], o) then
+      st.selected = st.selected or {}
+      st.selected[st.sel] = (not st.selected[st.sel]) or nil
+      st.anchor = st.sel
+      return true
+    end
+  end
   local page = o.page or st._rows or 10
   local s = st.sel or 1
   local s_old = s
@@ -2545,6 +2686,10 @@ function ox.list_key(st, items, name, o, mods)
     if not skippable(items[t], o) then st.sel = t else st.sel = s_old or st.sel end
   end
   st._follow = true   -- next draw scrolls the selection into view
+  if o.multi and n > 0 then
+    if mods and mods.shift then select_range(st, st.anchor or s_old, st.sel, items, o)   -- extend from the anchor
+    else st.selected = { [st.sel] = true }; st.anchor = st.sel end
+  end
   return true
 end
 
@@ -2553,6 +2698,7 @@ end
 --          align = "left" | "right" | "center", format = fn(value, row)}, ...}, row_h = 24,
 --          header_h = 26, sort = {col = 1, desc = false}, on_sort = fn(col_index), on_activate = fn(row, i),
 --          resizable = false (drag the gap right of a header; widths kept in st.colw), min_col_w = 30,
+--          multi = false (Ctrl / Shift click + keys select several: st.selected, see ox.list_selected),
 --          color, header_color})                                          (QML TableView)
 -- A header with click-to-sort (the callback decides what to do; the current `sort`
 -- is shown as an arrow), then a virtualised ox.list of rows (st = {sel, offset}).
@@ -2616,9 +2762,10 @@ function ox.table(ui, x, y, w, h, rows, st, o)
   ui:pop_clip()
   ox.list(ui, x, y + header_h, w, h - header_h, rows, st, {
     row_h = rh, on_activate = o.on_activate, double_click = o.double_click, smooth = o.smooth, redraw = o.redraw, sections = false,
-    step = o.step,
-    draw_row = function(ui, row, rx, ry, rw, rhh, selected, hovered)
+    step = o.step, multi = o.multi,
+    draw_row = function(ui, row, rx, ry, rw, rhh, selected, hovered, _, cursor)
       if selected or hovered then ui:rect(rx, ry, rw, rhh, selected and ox.theme.pressed or ox.theme.hover) end
+      if o.multi and cursor and not selected then ui:rrect(rx, ry, rw, rhh, 2, ox.theme.accent, 1) end   -- keyboard cursor outside the selection
       for i, c in ipairs(cols) do
         local s = value(c, row)
         ox.textc(ui, text_x(ui, c, i, s, x + pos[i]), ry, rhh, s, { color = o.color or ox.theme.fg, maxw = size[i] })
@@ -2631,6 +2778,9 @@ end
 -- header column (st.col, shown by the caller if it wants), Space (or "s") sorts by it through on_sort(col).
 function ox.table_key(st, rows, name, o, mods)
   o = o or {}
+  if o.multi and mods and mods.ctrl and not mods.alt and not mods.super then   -- Ctrl+A / Ctrl+Space only
+    return ox.list_key(st, rows, name, { multi = true, sections = false, page = o.page }, mods)
+  end
   if mods and (mods.ctrl or mods.alt or mods.super) then return false end   -- leave shortcuts alone
   local ncols = type(o.columns) == "table" and #o.columns or (o.columns or 1)
   if st.col then st.col = math.max(1, math.min(math.max(ncols, 1), st.col)) end
@@ -2643,7 +2793,7 @@ function ox.table_key(st, rows, name, o, mods)
     o.on_sort(st.col or 1)
     return true
   end
-  return ox.list_key(st, rows, name, { on_activate = o.on_activate, page = o.page, sections = false })
+  return ox.list_key(st, rows, name, { on_activate = o.on_activate, page = o.page, sections = false, multi = o.multi }, mods)
 end
 
 function ox.table_sorted(rows, key, desc)
@@ -2751,6 +2901,26 @@ end
 -- typing a letter jumps to the next item starting with it.
 -- Submenus open on hover and close after the pointer rests on another item.
 local menu_pad, menu_sep = 4, 9
+-- "&File" -> display "File", mnemonic "f", text before it "", the char "F"; "&&" is a literal ampersand
+local function parse_mnemonic(label)
+  label = label or ""
+  local buf, mn, pre, ch, i, n = "", nil, nil, nil, 1, #label
+  while i <= n do
+    local c = label:sub(i, i)
+    if c == "&" and label:sub(i + 1, i + 1) == "&" then buf = buf .. "&"; i = i + 2
+    elseif c == "&" and i < n and not mn then
+      ch = label:match("^[%z\1-\127\194-\253][\128-\191]*", i + 1) or label:sub(i + 1, i + 1)
+      pre = buf
+      buf = buf .. ch
+      mn = ch:lower()
+      i = i + 1 + #ch
+    elseif c == "&" then i = i + 1   -- a stray or second & is dropped
+    else buf = buf .. c; i = i + 1 end
+  end
+  return buf, mn, pre, ch
+end
+ox.parse_mnemonic = parse_mnemonic
+
 function ox.menu(o)
   local M = { o = o, sel = nil, subs = {}, items = {}, w = o.width or 160 }
   M.root = o._root or M
@@ -2792,6 +2962,28 @@ function ox.menu(o)
     M.root:close()
     if it.on_click then it.on_click(it) end
   end
+  local function enter()   -- Return / space on the selected item (opens a submenu with its first item selected)
+    if not M.sel then return end
+    activate(M.sel)
+    local s = M.subs[M.sel]
+    if s and s.visible and not s.sel then s.sel = nil; s:_move(1) end
+  end
+  -- Alt+letter, or a plain letter that is some item's mnemonic: one match activates, several cycle the selection
+  local function mnemonic(c)
+    local hits = {}
+    for i, it in ipairs(M.items) do
+      if usable(it) then
+        local _, mn = parse_mnemonic(it.label)
+        if mn == c then hits[#hits + 1] = i end
+      end
+    end
+    if #hits == 0 then return false end
+    if #hits == 1 then M.sel = hits[1]; enter(); return true end
+    local nxt = hits[1]
+    for _, i in ipairs(hits) do if i > (M.sel or 0) then nxt = i; break end end
+    M.sel = nxt
+    return true
+  end
   local function move(d)
     local n = #M.items
     if n == 0 then return end
@@ -2812,13 +3004,17 @@ function ox.menu(o)
       if M.root == M and o.on_close then o.on_close() end
     end,
     key = function(name, text, mods)
+      mods = mods or {}
+      local letter = (#name == 1 and name or (text and text ~= "" and #text <= 4 and text)) or nil
+      if letter and mods.alt and not mods.ctrl and not mods.super and mnemonic(letter:lower()) then return end
+      if letter and not (mods.alt or mods.ctrl or mods.super) and text and text:match("^%S+$") and mnemonic(letter:lower()) then return end
       if text and text ~= "" and #text <= 4 and not (mods and (mods.ctrl or mods.alt or mods.super)) and text:match("^%S+$") and not name:match("^[A-Z][a-z]") and name ~= "Return" and name ~= "Escape" then
         -- type-ahead: jump to the next usable item whose label starts with the letter
         local n, c = #M.items, text:lower()
         for k = 1, n do
           local i = ((M.sel or 0) + k - 1) % n + 1
           local it = M.items[i]
-          if usable(it) and (it.label or ""):lower():sub(1, #c) == c then M.sel = i; break end
+          if usable(it) and (parse_mnemonic(it.label)):lower():sub(1, #c) == c then M.sel = i; break end
         end
         return
       end
@@ -2827,11 +3023,7 @@ function ox.menu(o)
       elseif name == "Home" then M.sel = nil; move(1)
       elseif name == "End" then M.sel = nil; move(-1)
       elseif name == "Return" or name == "KP_Enter" or name == "space" then
-        if M.sel then
-          activate(M.sel)
-          local s = M.subs[M.sel]
-          if s and s.visible and not s.sel then s.sel = nil; s:_move(1) end
-        end
+        enter()
       elseif name == "Right" then
         if M.sel and usable(M.items[M.sel]) and M.items[M.sel].items then
           local s = open_sub(M.sel); s.sel = nil; s:_move(1)
@@ -2851,7 +3043,7 @@ function ox.menu(o)
       local need = M.w
       for _, it in ipairs(items) do
         if it ~= "-" then
-          local w = 2 * menu_pad + 16 + gutter + ui:measure(it.label or "")
+          local w = 2 * menu_pad + 16 + gutter + ui:measure((parse_mnemonic(it.label)))
           if it.shortcut then w = w + 24 + ui:measure(it.shortcut) end
           if it.items then w = w + 18 end
           need = math.max(need, math.ceil(w))
@@ -2884,7 +3076,12 @@ function ox.menu(o)
             local cx = drew_icon and (x + w - 14 - (it.items and 18 or 0)) or (x + 6)
             ox.textc(ui, cx, y, rh, it.radio and "●" or "✓", { color = col("accent", ox.theme.accent) })   -- radio items: a dot
           end
-          ox.textc(ui, x + 8 + gutter, y, rh, it.label or "", { color = fg })
+          local shown, _, pre, mch = parse_mnemonic(it.label)
+          ox.textc(ui, x + 8 + gutter, y, rh, shown, { color = fg })
+          if mch and not it.disabled then   -- the mnemonic letter is underlined
+            local ux = x + 8 + gutter + ui:measure(pre)
+            ui:rect(ux, y + rh - 6, math.max(1, math.floor(ui:measure(mch))), 1, fg)
+          end
           if it.shortcut then
             local sw = ui:measure(it.shortcut)
             ox.textc(ui, x + w - 8 - sw - (it.items and 18 or 0), y, rh, it.shortcut, { color = col("dim", "#808080") })

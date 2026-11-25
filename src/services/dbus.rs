@@ -201,6 +201,8 @@ fn s(t: &Table, k: &str) -> mlua::Result<Option<String>> {
     t.get::<Option<String>>(k)
 }
 
+// one call = one set of D-Bus coordinates; the three call sites each pass them all
+#[allow(clippy::too_many_arguments)]
 fn call_async(tx: Sender<Msg>, id: u64, bus: String, dest: String, path: String, iface: Option<String>, method: String, args: Vec<Value<'static>>, unwrap_one: bool) {
     let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
         let Some(c) = conn(&bus) else {

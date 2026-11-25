@@ -1088,3 +1088,16 @@ Splitter checked live in the nested niri: starts at the middle (pos 197 of 400),
 `ox.list_key(st, items, name, {on_reorder}, mods)`: Alt+Up / Alt+Down move the selected row (never onto a header / disabled row, clamped at the ends). Tests: 76.
 
 `ox.tabbar_key`: Ctrl+Left / Right move the active tab, Ctrl+W closes it, Ctrl+PageUp / PageDown select neighbours (unit-tested). Tests: 77.
+
+## Backlog cleared (final pass)
+
+Click handlers get the keyboard modifiers as a 5th argument (`ox.Mods`), which makes Ctrl / Shift clicks possible in pure Lua.
+
+`ox.list{multi = true}` / `ox.table{multi = true}`: click selects, Ctrl+click toggles, Shift+click selects the range from the anchor (headers and disabled rows are skipped); `st.selected = {[index] = true}`. `ox.list_key` / `ox.table_key` (with `mods`): Shift+Up/Down extend, Ctrl+A selects all, Ctrl+Space toggles the cursor row. Helpers: `ox.list_selected`, `ox.select_all`, `ox.select_clear`; stale indices are pruned when the rows shrink. The settings example's Data tab uses it (a keyboard cursor outline shows when the cursor row is outside the selection). Checked live: click row 3, Shift+Down twice gave rows 3-5. Tests: 78.
+
+`ox.menu` mnemonics: `"&File"` underlines F, Alt+F or a plain F while the menu is open activates it (one match activates, several cycle), `&&` is a literal ampersand, `ox.parse_mnemonic(label)` is the pure parser. Underlines checked live; the Alt+letter keypress itself is only unit-tested, because the nested sandbox's virtual pointer click does not give the popup a keyboard grab (keys went to the window below, same as the existing menu keys). Tests: 79.
+
+`ox.imageview` + `ox.imageview_key` + `ox.image_size`: fit / zoom / pan picture viewer (wheel zooms around the pointer, drag pans, double-click toggles fit and 1:1, `+ - 0 1` and arrows). `ox.image_size(src)` reads only file headers (cached, bounded). Checked live: wheel zoom, drag pan, `0` to refit. Decoding is capped at ~1024 px on the long side (an existing `Images::get` limit), so deep zooms of large photos are soft. Tests: 80.
+
+clippy: 0 warnings (was 12). Type aliases for the image / scaled caches, `checked_div`, `as_chunks`, struct-literal Paint, `&Path`; the two hot-path / D-Bus functions with 9 arguments carry a justified `#[allow(clippy::too_many_arguments)]` instead of a params struct. Release build, 80 tests, check-api and regress (4 goldens) all pass.
+

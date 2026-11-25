@@ -1166,6 +1166,15 @@ impl App {
         }
     }
 
+    fn mods_table(&self) -> Option<mlua::Table> {
+        let m = self.lua.create_table().ok()?;
+        let _ = m.set("ctrl", self.mods.ctrl);
+        let _ = m.set("alt", self.mods.alt);
+        let _ = m.set("shift", self.mods.shift);
+        let _ = m.set("super", self.mods.logo);
+        Some(m)
+    }
+
     fn fire(&mut self, i: usize, name: &str, arg: Value) -> bool {
         let count = if name == "click" || name == "background" { self.last_click.map(|c| c.3).unwrap_or(1) } else { 1 };
         let Some((mx, my)) = self.panels[i].mouse else { return false };
@@ -1178,7 +1187,9 @@ impl App {
         if let Some(f) = f {
             // input always redraws the panel it hit (reactive/lazy panels too)
             self.panels[i].dirty = true;
-            self.call(&f, (arg, mx, my, count));
+            // click handlers get the keyboard modifiers as a 5th argument (multi-select: Ctrl / Shift click)
+            let mods = if name == "click" { self.mods_table() } else { None };
+            self.call(&f, (arg, mx, my, count, mods));
             true
         } else {
             false
@@ -1237,7 +1248,7 @@ impl App {
                     let s = self.stats;
                     serde_json::json!({
                         "frames": s.frames, "bytes_damaged": s.bytes_damaged, "draws": s.draws,
-                        "draw_avg_us": if s.frames > 0 { s.draw_us / s.frames } else { 0 }, "draw_max_us": s.draw_max_us, "first_frame_ms": s.first_frame_ms,
+                        "draw_avg_us": s.draw_us.checked_div(s.frames).unwrap_or(0), "draw_max_us": s.draw_max_us, "first_frame_ms": s.first_frame_ms,
                         "rss_kb": rss, "panels": self.panels.len(),
                         "lua_kb": self.lua.used_memory() / 1024,
                     })

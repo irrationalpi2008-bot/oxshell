@@ -781,3 +781,13 @@ HYPRLAND_INSTANCE_SIGNATURE=…`): workspaces 1–3 with the active one, title
 from j/activewindow, title update from an `activewindow>>` event, click →
 `dispatch workspace 2` → event → highlight moves. No changes were needed.
 A real Hyprland is still untested.
+
+## Blocking-call warning, per-instance sandbox logs
+
+`os.execute` / `io.popen` still work but print a one-time warning that they
+freeze the shell (pointing at ox.exec / ox.run / ox.spawn). nested.sh writes
+one log per config (`$SB/log-NAME.log`, `oxshell.log` → latest) so
+concurrent instances don't clobber each other. Note: around 12:55 the nested
+niri became very slow (bare wayland-info 6.3 s, grim 9 s) — its host window
+was probably occluded (GL swaps block); tests still pass, just slowly, and
+startup timings from then on are not meaningful.

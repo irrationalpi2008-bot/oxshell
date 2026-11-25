@@ -55,7 +55,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] README feature list: focus, opacity, blur, pick_color, fetch, session, mirror
 - [x] Hyprland module: test against a fake Hyprland (socket + socket2 in the sandbox runtime dir) and fix what breaks
 - [ ] 20-minute soak run of termshell under stress: RSS / anon trend
-- [ ] Warn once when a config calls blocking `os.execute` / `io.popen` (they freeze the shell)
+- [x] Warn once when a config calls blocking `os.execute` / `io.popen` (they freeze the shell)
 - [ ] docs/SUMMARY.md: short what's-new for the owner (the changelog is long)
 
 ## Needs human

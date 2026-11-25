@@ -70,12 +70,17 @@ EOF
 run)
   shift; load
   # dbus-run-session gives the shell a private bus; exec keeps the PID useful
+  # one log per config (concurrent instances don't clobber each other);
+  # $SB/oxshell.log points at the latest run
+  cfgname=$(printf '%s' "$*" | sed 's/.*-[cp] *//; s/ .*//; s|/*$||; s|.*/||')
+  log="$SB/log-${cfgname:-default}.log"
+  ln -sfn "$log" "$SB/oxshell.log"
   # OXSHELL_NESTED_NO_NIRI=1 hides niri's IPC (tests the generic protocol paths)
   niri_sock=$NESTED_NIRI
   [ -n "${OXSHELL_NESTED_NO_NIRI:-}" ] && niri_sock=""
   env XDG_RUNTIME_DIR="$SB/run" WAYLAND_DISPLAY="$NESTED_WL" NIRI_SOCKET="$niri_sock" HOME="$SB/home" \
     XDG_CONFIG_HOME="$SB/home/.config" XDG_STATE_HOME="$SB/home/.local/state" \
-    dbus-run-session -- "$BIN" "$@" >"$SB/oxshell.log" 2>&1 &
+    dbus-run-session -- "$BIN" "$@" >"$log" 2>&1 &
   sleep 0.3
   # the oxshell process is the child of dbus-run-session
   pid=$(pgrep -P $! -x oxshell || true)

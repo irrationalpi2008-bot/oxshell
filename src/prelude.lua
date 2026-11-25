@@ -1069,3 +1069,18 @@ function ox.pick_color(output, x, y, cb)
       cb(hex)
     end)
 end
+-- os.execute / io.popen block the whole shell until the command finishes
+-- (no redraws, no input). Keep them working, but say so once.
+do
+  local warned = {}
+  local function warn(name, alt)
+    if warned[name] then return end
+    warned[name] = true
+    io.stderr:write("oxshell: " .. name .. " blocks the shell until the command exits; use " .. alt .. " instead\n")
+  end
+  local execute, popen = os.execute, io.popen
+  if ox.run then
+    os.execute = function(...) warn("os.execute", "ox.exec / ox.run"); return execute(...) end
+    io.popen = function(...) warn("io.popen", "ox.run / ox.spawn"); return popen(...) end
+  end
+end

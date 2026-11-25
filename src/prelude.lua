@@ -557,12 +557,13 @@ end
 -- local keys = ox.shortcuts{ ["ctrl+q"] = ox.quit, ["ctrl+shift+s"] = save, F5 = reload }
 -- key = function(name, text, mods) if keys(name, text, mods) then return end ... end
 -- Modifiers: ctrl shift alt super (any order, case-insensitive); the key is the
--- key name from the `key` handler ("a", "Left", "F5", "Escape"; letters match
--- either case). A handler runs only when exactly those modifiers are held;
+-- key name from the `key` handler ("a", "Left", "F5", "Escape"; names match in any
+-- case; "shift+Tab" works; shifted symbols arrive as their own key names, e.g. "exclam"). A handler runs only when exactly those modifiers are held;
 -- returning false from it lets the key through. QML `Shortcut { sequence }`.
 local function parse_shortcut(spec)
   local want = { ctrl = false, shift = false, alt = false, super = false }
   local key
+  if #spec > 1 and spec:sub(-1) == "+" then key, spec = "+", spec:sub(1, -2) end   -- "ctrl++"
   for part in spec:gmatch("[^+]+") do
     local lp = part:lower()
     if want[lp] ~= nil then want[lp] = true
@@ -573,17 +574,30 @@ local function parse_shortcut(spec)
   return want, key
 end
 function ox.shortcuts(map)
-  local list = {}
-  for spec, fn in pairs(map) do
+  local list, seen = {}, {}
+  local specs = {}
+  for spec in pairs(map) do specs[#specs + 1] = spec end
+  table.sort(specs)   -- deterministic when two specs normalise to the same shortcut: the first wins
+  for _, spec in ipairs(specs) do
     local want, key = parse_shortcut(spec)
-    if key then list[#list + 1] = { want = want, key = key, lkey = key:lower(), fn = fn } end
+    if key then
+      local norm = (want.ctrl and "c" or "-") .. (want.shift and "s" or "-") .. (want.alt and "a" or "-")
+        .. (want.super and "m" or "-") .. key:lower()
+      if not seen[norm] then
+        seen[norm] = true
+        list[#list + 1] = { want = want, lkey = key:lower(), fn = map[spec] }
+      end
+    end
   end
   return function(name, _, mods)
     mods = mods or {}
+    local lname = name:lower()
+    local shift = mods.shift or false
+    if name == "ISO_Left_Tab" then lname, shift = "tab", true end   -- Shift+Tab arrives as ISO_Left_Tab
     for _, sc in ipairs(list) do
-      if sc.want.ctrl == (mods.ctrl or false) and sc.want.shift == (mods.shift or false)
+      if sc.want.ctrl == (mods.ctrl or false) and sc.want.shift == shift
          and sc.want.alt == (mods.alt or false) and sc.want.super == (mods.super or false)
-         and (name == sc.key or (#name == 1 and name:lower() == sc.lkey)) then
+         and lname == sc.lkey then
         if sc.fn() ~= false then return true end
       end
     end
@@ -705,6 +719,7 @@ function ox.rangeslider(ui, x, y, w, h, st, o)
   st.lo = math.max(lo_b, math.min(hi_b, st.lo or lo_b))
   st.hi = math.max(st.lo, math.min(hi_b, st.hi or hi_b))
   local off = o.disabled
+  if off then unfocus(o, o.id or "rangeslider") end
   local tc = function(k) return off and dim(th(o, k)) or th(o, k) end
   local th_ = math.max(2, math.floor(h / 4))
   local ty = y + math.floor((h - th_) / 2)
@@ -716,7 +731,10 @@ function ox.rangeslider(ui, x, y, w, h, st, o)
   ui:circle(pos(st.lo), y + h / 2, kr, tc("knob"))
   ui:circle(pos(st.hi), y + h / 2, kr, tc("knob"))
   if off then return end
-  local function snap(v) return lo_b + math.floor((v - lo_b) / step + 0.5) * step end
+  local function snap(v)
+    if v >= hi_b - 1e-9 then return hi_b end
+    return math.min(hi_b, lo_b + math.floor((v - lo_b) / step + 0.5) * step)
+  end
   local function set(which, v)
     v = math.max(lo_b, math.min(hi_b, v))
     if which == "lo" then v = math.min(v, st.hi - gap) else v = math.max(v, st.lo + gap) end
@@ -726,11 +744,15 @@ function ox.rangeslider(ui, x, y, w, h, st, o)
     drag = function(mx)
       local v = lo_b + clamp01((mx - tx) / tw) * (hi_b - lo_b)
       if not st._grab then
-        -- nearer handle; when both are at the same spot, the side the pointer is on decides
+        -- nearer handle; with both on one spot the first movement decides which one it is
         local dl, dh = math.abs(v - st.lo), math.abs(v - st.hi)
-        st._grab = (dl < dh or (dl == dh and v <= st.lo)) and "lo" or "hi"
+        if st.lo == st.hi then
+          if v > st.lo then st._grab = "hi" elseif v < st.lo then st._grab = "lo" else return end
+        else
+          st._grab = dl <= dh and "lo" or "hi"
+        end
       end
-      set(st._grab, v)
+      set(st._grab, snap(v))
     end,
     release = function() st._grab = nil end,
     wheel = function(d) set(st._grab or "hi", st[st._grab or "hi"] + (d == "up" and step or -step)) end,
@@ -883,6 +905,11 @@ function ox.dropdown(ui, x, y, w, h, st, o)
   end
 end
 
+local busy_tick
+local function keep_frames(o)   -- one pending 33 ms tick keeps animated widgets redrawing
+  if busy_tick then return end
+  busy_tick = ox.timer(33, function() busy_tick = nil; if o and o.redraw then o.redraw() end end)
+end
 -- ox.progress(ui, x, y, w, h, value 0..1 | nil, {accent, track, radius, speed})  (nil = indeterminate)
 function ox.progress(ui, x, y, w, h, value, o)
   o = o or {}
@@ -897,7 +924,7 @@ function ox.progress(ui, x, y, w, h, value, o)
     ui:push_clip(x, y, w, h)
     ui:rrect(x + (w - seg) * f, y, seg, h, r, th(o, "accent"))
     ui:pop_clip()
-    ox.timer(33, function() end)   -- keep frames coming while it is on screen
+    keep_frames(o)   -- keep frames coming while it is on screen (o.redraw for reactive panels)
     return
   end
   local f = clamp01(value or 0)
@@ -919,7 +946,7 @@ function ox.spinner(ui, x, y, size, o)
     pts[#pts + 1], pts[#pts + 2] = cx + r * math.cos(a), cy + r * math.sin(a)
   end
   ui:polyline(pts, o.color or th(o, "accent"), wdt)
-  ox.timer(33, function() end)
+  keep_frames(o)
 end
 
 -- ox.scroll(ui, x, y, w, h, content_h, state, draw(ui, x, y_shifted), {step=40, bar=true,
@@ -1505,6 +1532,9 @@ function ox.calendar(ui, x, y, w, h, st, o)
   o = o or {}
   local now = os.date("*t")
   st.year, st.month = st.year or now.year, st.month or now.month
+  if st.month < 1 or st.month > 12 then   -- normalise e.g. month 13
+    st.year, st.month = st.year + math.floor((st.month - 1) / 12), (st.month - 1) % 12 + 1
+  end
   local ws = o.week_start or 1
   local head = 28
   local cw, ch = w / 7, (h - head - 20) / 6
@@ -1519,7 +1549,7 @@ function ox.calendar(ui, x, y, w, h, st, o)
   ox.textc(ui, x + math.floor((w - ui:measure(title, { bold = true })) / 2), y, head - 4, title, { color = color, bold = true })
   for c = 1, 7 do
     local name = DAYS[(ws - 1 + c - 1) % 7 + 1]
-    ox.textc(ui, x + (c - 1) * cw + math.floor((cw - ui:measure(name)) / 2), y + head - 2, 18, name, { color = "#808080", size = o.size })
+    ox.textc(ui, x + (c - 1) * cw + math.floor((cw - ui:measure(name, { size = o.size })) / 2), y + head - 2, 18, name, { color = "#808080", size = o.size })
   end
   local today = o.today or { y = now.year, m = now.month, d = now.day }
   local top = y + head + 18
@@ -1557,7 +1587,14 @@ end
 function ox.calendar_key(st, name, o)
   o = o or {}
   local now = os.date("*t")
-  local cur = st.sel or { y = now.year, m = now.month, d = now.day }
+  local function days_in(y, m) return os.date("*t", os.time({ year = y, month = m + 1, day = 0, hour = 12 })).day end
+  local cur = st.sel
+  if not cur or (st.year and (cur.y ~= st.year or cur.m ~= st.month)) then
+    -- no selection, or the view was paged away from it: start in the month being shown
+    local vy, vm = st.year or now.year, st.month or now.month
+    local d = (cur and cur.d) or ((vy == now.year and vm == now.month) and now.day or 1)
+    cur = { y = vy, m = vm, d = math.min(d, days_in(vy, vm)) }
+  end
   local function day_shift(n)
     local t = os.time({ year = cur.y, month = cur.m, day = cur.d + n, hour = 12 })
     local d = os.date("*t", t)
@@ -1576,7 +1613,7 @@ function ox.calendar_key(st, name, o)
     to = { y = y, m = m, d = math.min(cur.d, dim_) }
   elseif name == "Home" then to = { y = now.year, m = now.month, d = now.day }
   elseif name == "Return" or name == "KP_Enter" then
-    if not st.sel then st.sel = cur end
+    st.sel, st.year, st.month = cur, cur.y, cur.m
     if o.on_select then o.on_select(cur.y, cur.m, cur.d) end
     return true
   else
@@ -2244,13 +2281,16 @@ function ox.table(ui, x, y, w, h, rows, st, o)
   local bar_w = w - 6                                  -- the list keeps room for its scroll bar
   local pos, size = ox.layout(sizes, grows, bar_w, { spacing = 8, padding = 8, n = #cols })
   local function value(c, row)
-    local v = c.get and c.get(row) or (c.key ~= nil and row[c.key]) or ""
-    if c.format then return c.format(v, row) end
+    local v
+    if c.get then v = c.get(row) elseif c.key ~= nil then v = row[c.key] end
+    if c.format then v = c.format(v, row) end
+    if v == nil then return "" end
     return tostring(v)
   end
-  local function text_x(ui, c, i, s, cx)
-    if c.align == "right" then return cx + size[i] - ui:measure(s) end
-    if c.align == "center" then return cx + math.floor((size[i] - ui:measure(s)) / 2) end
+  local function text_x(ui, c, i, s, cx, bold)
+    local tw = ui:measure(s, { maxw = size[i], bold = bold })   -- the width actually drawn (elided)
+    if c.align == "right" then return math.max(cx, cx + size[i] - tw) end
+    if c.align == "center" then return math.max(cx, cx + math.floor((size[i] - tw) / 2)) end
     return cx
   end
   -- header
@@ -2258,14 +2298,15 @@ function ox.table(ui, x, y, w, h, rows, st, o)
   for i, c in ipairs(cols) do
     local title = c.title or ""
     if o.sort and o.sort.col == i then title = title .. (o.sort.desc and " ▼" or " ▲") end
-    ox.textc(ui, text_x(ui, c, i, title, x + pos[i]), y, header_h, title,
+    ox.textc(ui, text_x(ui, c, i, title, x + pos[i], true), y, header_h, title,
       { color = o.header_color or ox.theme.fg, bold = true, maxw = size[i] })
     if o.on_sort then
       ui:area(x + pos[i] - 4, y, size[i] + 8, header_h, { click = function() o.on_sort(i) end })
     end
   end
   ox.list(ui, x, y + header_h, w, h - header_h, rows, st, {
-    row_h = rh, on_activate = o.on_activate, double_click = o.double_click, smooth = o.smooth,
+    row_h = rh, on_activate = o.on_activate, double_click = o.double_click, smooth = o.smooth, redraw = o.redraw,
+    step = o.step,
     draw_row = function(ui, row, rx, ry, rw, rhh, selected, hovered)
       if selected or hovered then ui:rect(rx, ry, rw, rhh, selected and ox.theme.pressed or ox.theme.hover) end
       for i, c in ipairs(cols) do
@@ -2277,13 +2318,21 @@ function ox.table(ui, x, y, w, h, rows, st, o)
 end
 function ox.table_sorted(rows, key, desc)
   local get = type(key) == "function" and key or function(r) return r[key] end
+  local RANK = { number = 1, string = 2, boolean = 3 }
   local idx = {}
-  for i, r in ipairs(rows) do idx[i] = { r = r, i = i, k = get(r) } end
+  for i, r in ipairs(rows) do
+    local k = get(r)
+    local nan = k ~= k
+    idx[i] = { r = r, i = i, k = k, rank = nan and 9 or RANK[type(k)] or 4 }   -- NaN and other types last
+  end
   table.sort(idx, function(a, b)
-    if a.k == b.k then return a.i < b.i end             -- stable
-    if type(a.k) ~= type(b.k) then return tostring(a.k) < tostring(b.k) end
-    if desc then return a.k > b.k end
-    return a.k < b.k
+    if a.rank ~= b.rank then return a.rank < b.rank end   -- different types never interleave (desc keeps this order)
+    local ka, kb = a.k, b.k
+    if a.rank == 3 then ka, kb = ka and 1 or 0, kb and 1 or 0
+    elseif a.rank >= 4 then ka, kb = tostring(ka), tostring(kb) end
+    if ka == kb then return a.i < b.i end                 -- stable
+    if desc then return ka > kb end
+    return ka < kb
   end)
   local out = {}
   for i, e in ipairs(idx) do out[i] = e.r end

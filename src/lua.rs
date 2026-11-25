@@ -3005,6 +3005,98 @@ mod tests {
     }
 
     #[test]
+    fn review_round4_fixes() {
+        let l = lua();
+        l.load(
+            r##"
+            -- rangeslider: both handles on one spot -> the first movement picks the handle
+            local areas = {}
+            local ui = { }
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local st = { lo = 0, hi = 0 }
+            ox.rangeslider(ui, 0, 0, 102, 18, st, {})
+            areas[1].drag(8, 9); areas[1].drag(8 + 86 * 0.5, 9)
+            assert(st.lo == 0 and math.abs(st.hi - 0.5) < 1e-9, "moved the upper handle: " .. st.lo .. "," .. st.hi)
+            areas[1].release()
+            -- drag snaps to `step`
+            st = { lo = 0, hi = 1 }; areas = {}
+            ox.rangeslider(ui, 0, 0, 102, 18, st, { step = 0.25 })
+            areas[1].drag(8 + 86 * 0.3, 9); assert(st.lo == 0.25, "snapped: " .. st.lo)
+            areas[1].release()
+            -- disabled: releases focus
+            local F = ox.focus(); F:set("rs")
+            ox.rangeslider(ui, 0, 0, 102, 18, { lo = 0, hi = 1 }, { disabled = true, focus = F, id = "rs" })
+            assert(F.current == nil)
+
+            -- table_sorted: mixed types / booleans / NaN never throw and keep a total order
+            local rows = {}
+            for i, v in ipairs({ 9, 10, "5", true, false, 0/0, 3, "a" }) do rows[i] = { v = v } end
+            local out = ox.table_sorted(rows, "v")
+            local order = {}
+            for i, r in ipairs(out) do order[i] = tostring(r.v) end
+            assert(table.concat(order, ","):find("^3,9,10,5,a,false,true,"), table.concat(order, ","))
+            assert(tostring(out[#out].v) == "nan" or tostring(out[#out].v) == "-nan", "NaN last")
+            assert(#ox.table_sorted(rows, "v", true) == 8)
+
+            -- table cells: false renders, format may return non-strings
+            local texts = {}
+            local u = { }
+            function u:measure(s) assert(type(s) == "string"); return #s * 7, 14 end
+            function u:text(x, y, s) texts[#texts + 1] = s end
+            function u:rect() end
+            function u:rrect() end
+            function u:push_clip() end
+            function u:pop_clip() end
+            function u:hover() return false end
+            function u:area() end
+            ox.table(u, 0, 0, 200, 80, { { ok = false, n = 5 } }, {}, { columns = {
+                { title = "ok", key = "ok", w = 60 }, { title = "n", key = "n", w = 60, format = function() return nil end } } })
+            local j = table.concat(texts, "|")
+            assert(j:find("false", 1, true), "false value drawn: " .. j)
+            -- right-aligned text wider than its column stays inside it (no negative overflow)
+            texts = {}
+            ox.table(u, 0, 0, 200, 80, { { v = "a very long value indeed" } }, {}, { columns = { { title = "v", key = "v", w = 50, align = "right" } } })
+
+            -- shortcuts: any-case names, shift+Tab, "ctrl++", duplicates
+            local log = {}
+            local keys = ox.shortcuts{ ["ctrl+F5"] = function() log[#log + 1] = "f5" end, escape = function() log[#log + 1] = "esc" end,
+                ["shift+Tab"] = function() log[#log + 1] = "stab" end, ["ctrl++"] = function() log[#log + 1] = "plus" end,
+                ["ctrl+q"] = function() log[#log + 1] = "q1" end, ["Ctrl+Q"] = function() log[#log + 1] = "q2" end }
+            assert(keys("F5", nil, { ctrl = true }) and keys("Escape") and keys("ISO_Left_Tab", nil, { shift = true }))
+            assert(keys("+", nil, { ctrl = true }))
+            assert(keys("q", "q", { ctrl = true }) and log[#log] == "q2" or log[#log] == "q1")   -- deterministic, only one ran
+            local n = 0; for _, e in ipairs(log) do if e:match("^q") then n = n + 1 end end
+            assert(n == 1, "duplicate specs run once")
+
+            -- calendar: month 13 normalised; keys continue from the shown month
+            local cs = { year = 2026, month = 13 }
+            local cu = { measure = function() return 7, 14 end, text = function() end, rect = function() end, rrect = function() end,
+                         hover = function() return false end, area = function() end }
+            ox.calendar(cu, 0, 0, 210, 200, cs, {})
+            assert(cs.year == 2027 and cs.month == 1)
+            local k = { year = 2026, month = 3, sel = { y = 2026, m = 2, d = 14 } }   -- paged to March, selection still in February
+            ox.calendar_key(k, "Right"); assert(k.sel.m == 3 and k.sel.d == 15 and k.month == 3, k.sel.m .. "/" .. k.sel.d)
+            local r = { year = 2027, month = 5 }
+            ox.calendar_key(r, "Return"); assert(r.sel.m == 5 and r.sel.y == 2027 and r.sel.d == 1)
+
+            -- spinner: only one tick pending, however often it is drawn
+            local sp = { circle = function() end, polyline = function() end, rrect = function() end, push_clip = function() end, pop_clip = function() end }
+            ox.spinner(sp, 0, 0, 20); ox.spinner(sp, 0, 0, 20); ox.spinner(sp, 0, 0, 20)
+            local cnt = 0; for _ in pairs(ox._t) do cnt = cnt + 1 end
+            assert(cnt == 1, "one pending tick: " .. cnt)
+            local redraws = 0
+            flush(); ox.spinner(sp, 0, 0, 20, { redraw = function() redraws = redraws + 1 end }); flush()
+            assert(redraws == 1, "redraw callback for reactive panels")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

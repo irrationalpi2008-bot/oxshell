@@ -1003,3 +1003,20 @@ Text shaping check (nested niri, no code change): colour emoji (Noto Color Emoji
 `ox.calendar_key`: keyboard for a focused calendar (day / week / month moves with clamping, Home = today, Return selects). Tests: 54 (calendar test extended).
 
 `ox.table` (header with click-to-sort arrows, fixed / growing / aligned columns, formatters, virtualised rows via ox.list) and `ox.table_sorted`; examples/settings has a Data tab. Tests: 55.
+
+## Review of round 4 (third independent subagent) — fixed
+
+- `ox.rangeslider`: handles sitting on the same value no longer lock (the first
+  movement picks the handle); dragging snaps to `step`; disabled releases focus.
+- Spinner / indeterminate progress: one pending 33 ms tick instead of a new chain
+  per draw, and `redraw = fn` for reactive panels.
+- `ox.table`: `false` values render, `format` may return nil / non-strings,
+  right / centre alignment measures the elided width and can't spill into the
+  neighbouring column, `redraw` / `step` reach the inner list.
+  `ox.table_sorted` has a total order across mixed types, booleans and NaN.
+- `ox.shortcuts`: key names match in any case, `shift+Tab`, `ctrl++`, duplicate
+  specs run once (deterministically).
+- `ox.calendar_key` continues from the month being shown (header arrows and keys
+  agree); Return switches the view; invalid months are normalised; weekday
+  labels honour `size`. examples/settings window is taller so the calendar fits.
+- Test `review_round4_fixes`. Tests: 56.

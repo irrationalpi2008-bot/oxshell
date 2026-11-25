@@ -56,7 +56,7 @@ local pages = {
       label("brightness"), ctl(24, function(ui, x, y, w, h) ox.spinbox(ui, x, y, 120, h, S.bright, { min = 5, max = 100, step = 5, focus = F, id = "bright", on_change = function(v) S.bright = v end }) end),
       label("dark mode"), ctl(24, function(ui, x, y, w, h) ox.toggle(ui, x, y + 3, 36, 18, S.dark, { focus = F, id = "dark", on_change = function(v) S.dark = v end }) end),
     }, { x = x, y = y, w = w, cols = 2, col_w = { 100 }, spacing = 8 })
-    ox.calendar(ui, x, y + 110, 250, 210, S.cal, { focus = F, id = "cal", week_start = 1 })
+    ox.calendar(ui, x, y + 110, 250, math.min(210, h - 112), S.cal, { focus = F, id = "cal", week_start = 1 })
   end,
   function(ui, x, y, w, h)
     ox.table(ui, x, y, w, h - 8, S.table.rows, S.table.st, {
@@ -83,7 +83,7 @@ local pages = {
 }
 
 win = ox.window{
-  title = "oxshell settings", app_id = "oxshell.settings", width = 460, height = 340, min_width = 360, min_height = 280,
+  title = "oxshell settings", app_id = "oxshell.settings", width = 460, height = 420, min_width = 360, min_height = 380,
   key = function(name, text, mods)
     if S.confirm then return ox.dialog_key(dialog, name, mods) end
     if keys(name, text, mods) then return end

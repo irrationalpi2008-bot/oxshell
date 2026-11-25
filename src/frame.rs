@@ -43,6 +43,34 @@ pub enum Op {
     Shape { path: tiny_skia::Path, c: Rgba, stroke: f32 },
 }
 
+impl Op {
+    /// Cheap structural equality, used to skip redrawing identical frames.
+    pub fn same(&self, other: &Op) -> bool {
+        match (self, other) {
+            (Op::Rect { x, y, w, h, c }, Op::Rect { x: x2, y: y2, w: w2, h: h2, c: c2 }) => {
+                x == x2 && y == y2 && w == w2 && h == h2 && c == c2
+            }
+            (Op::Text { x, y, key, c }, Op::Text { x: x2, y: y2, key: k2, c: c2 }) => {
+                x == x2 && y == y2 && c == c2 && key == k2
+            }
+            (
+                Op::Image { x, y, w, h, img, opacity, cover },
+                Op::Image { x: x2, y: y2, w: w2, h: h2, img: i2, opacity: o2, cover: cv2 },
+            ) => x == x2 && y == y2 && w == w2 && h == h2 && Rc::ptr_eq(img, i2) && opacity == o2 && cover == cv2,
+            (Op::Clip(a), Op::Clip(b)) => a == b,
+            (Op::Shape { path, c, stroke }, Op::Shape { path: p2, c: c2, stroke: s2 }) => {
+                c == c2 && stroke == s2 && path.bounds() == p2.bounds() && path.points() == p2.points() && path.verbs() == p2.verbs()
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Two op lists draw the same pixels (given the same size and scale).
+pub fn same_ops(a: &[Op], b: &[Op]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(y))
+}
+
 fn rrect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
     let k = 0.5523 * r;
@@ -356,7 +384,36 @@ pub fn handler(lua: &mlua::Lua, area: &Area, name: &str) -> Option<Function> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_color;
+    use super::*;
+
+    fn key(t: &str) -> Key {
+        Key { text: t.into(), family: "monospace".into(), size: 1300, bold: false, wrap: 0 }
+    }
+
+    fn sample(c: Rgba) -> Vec<Op> {
+        vec![
+            Op::Rect { x: 0.0, y: 0.0, w: 100.0, h: 26.0, c: [0, 0, 0, 255] },
+            Op::Clip(Some([0.0, 0.0, 50.0, 26.0])),
+            Op::Text { x: 4.0, y: 5.0, key: key("12:00"), c },
+            Op::Shape { path: rrect_path(1.0, 1.0, 20.0, 10.0, 3.0).unwrap(), c, stroke: 0.0 },
+            Op::Clip(None),
+        ]
+    }
+
+    #[test]
+    fn same_frames() {
+        assert!(same_ops(&sample([1, 2, 3, 255]), &sample([1, 2, 3, 255])));
+        assert!(!same_ops(&sample([1, 2, 3, 255]), &sample([1, 2, 4, 255])));
+        let mut b = sample([1, 2, 3, 255]);
+        b.pop();
+        assert!(!same_ops(&sample([1, 2, 3, 255]), &b));
+        let mut b = sample([1, 2, 3, 255]);
+        b[2] = Op::Text { x: 4.0, y: 5.0, key: key("12:01"), c: [1, 2, 3, 255] };
+        assert!(!same_ops(&sample([1, 2, 3, 255]), &b));
+        let mut b = sample([1, 2, 3, 255]);
+        b[3] = Op::Shape { path: rrect_path(1.0, 1.0, 21.0, 10.0, 3.0).unwrap(), c: [1, 2, 3, 255], stroke: 0.0 };
+        assert!(!same_ops(&sample([1, 2, 3, 255]), &b));
+    }
 
     #[test]
     fn colors() {

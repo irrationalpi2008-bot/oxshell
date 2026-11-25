@@ -82,6 +82,9 @@ struct Panel {
     /// fractional scaling: (scale object, viewport) and the preferred scale (0 = unknown)
     frac: Option<(wp_fractional_scale_v1::WpFractionalScaleV1, WpViewport)>,
     fscale: f32,
+    /// ops of the last committed frame and the (pw, ph, scale) they were drawn at
+    prev_ops: Vec<frame::Op>,
+    prev_geom: (u32, u32, f32),
 }
 
 impl Drop for Panel {
@@ -306,6 +309,8 @@ impl App {
             pool: None,
             frac,
             fscale: 0.0,
+            prev_ops: vec![],
+            prev_geom: (0, 0, 0.0),
         });
     }
 
@@ -359,6 +364,8 @@ impl App {
             pool: None,
             frac,
             fscale: 0.0,
+            prev_ops: vec![],
+            prev_geom: (0, 0, 0.0),
         });
     }
 
@@ -561,6 +568,14 @@ impl App {
         };
         let (pw, ph) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
         let p = &mut self.panels[i];
+        if p.prev_geom == (pw, ph, scale) && frame::same_ops(&p.prev_ops, &frame.ops) {
+            // nothing visible changed: no rasterize, no commit, no frame
+            // callback (idle panels go fully quiet). Handlers may be new
+            // closures, so the hit areas are still replaced.
+            p.areas = frame.areas;
+            p.dirty = false;
+            return;
+        }
         let need = (pw * ph * 4) as usize;
         if p.spec.opts.borrow().lazy {
             // Rarely redrawn (wallpapers): a fresh pool each time, so the old
@@ -600,6 +615,12 @@ impl App {
         let _ = buffer.attach_to(surf);
         p.layer.commit();
         p.areas = frame.areas;
+        // Keeping the ops would be the only thing keeping an uncached image
+        // (e.g. a full-screen wallpaper) alive: don't, and give up frame
+        // skipping for that panel instead.
+        let unique_img = frame.ops.iter().any(|o| matches!(o, frame::Op::Image { img, .. } if Rc::strong_count(img) == 1));
+        p.prev_ops = if unique_img { vec![] } else { frame.ops };
+        p.prev_geom = if unique_img { (0, 0, 0.0) } else { (pw, ph, scale) };
         p.dirty = false;
         if p.spec.opts.borrow().lazy {
             trim();

@@ -47,6 +47,9 @@ local function query()
 end
 local requery = ox.debounce(30, query)
 
+H.layout = ""
+-- H.switch_layout("next" | "prev" | index, keyboard = "all"): hyprctl switchxkblayout
+function H.switch_layout(what, kb) H.request("switchxkblayout " .. (kb or "all") .. " " .. tostring(what or "next")) end
 function H.title() return H.active and H.active.title or "" end
 function H.class() return H.active and H.active.class or "" end
 
@@ -59,6 +62,10 @@ local function listen()
         if ev == "activewindow" then
           local class, title = data:match("^(.-),(.*)$")
           if H.active then H.active.class, H.active.title = class, title end
+        elseif ev == "activelayout" then
+          -- "keyboard name,layout name": H.layout is the layout of the last keyboard that switched
+          local kb, name = data:match("^(.-),(.*)$")
+          H.layout, H.layout_keyboard = name or data, kb
         end
         ox.emit("hyprland", ev, data)
         requery()

@@ -777,10 +777,13 @@ niri configuration to run it.
 local niri = require("ox.niri")        -- niri.workspaces, niri.windows, niri.focused, niri.overview,
                                         -- niri.on_output(name), niri.title(), niri.app_id(),
                                         -- niri.action(...), niri.focus_workspace(idx), niri.request(tbl, fn)
+                                        -- keyboard: niri.layouts {names}, niri.layout_idx (0-based), niri.layout(),
+                                        -- niri.switch_layout("next" | "prev" | idx)
                                         -- events: ox.on("niri", fn(event_name, data))
 local hypr = require("ox.hyprland")    -- hypr.available, hypr.workspaces, hypr.monitors, hypr.active,
                                         -- hypr.on_monitor(name), hypr.title(), hypr.class(),
                                         -- hypr.request("j/clients", fn), hypr.dispatch("workspace", "3")
+                                        -- keyboard: hypr.layout, hypr.layout_keyboard, hypr.switch_layout("next")
                                         -- events: ox.on("hyprland", fn(event, data))
                                         -- (tested against a fake Hyprland IPC, not a real Hyprland)
 local sway = require("ox.sway")        -- sway / i3 ($SWAYSOCK / $I3SOCK): sway.available, sway.workspaces,

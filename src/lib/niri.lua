@@ -73,7 +73,17 @@ local handlers = {
     refocus()
   end,
   OverviewOpenedOrClosed = function(e) N.overview = e.is_open end,
+  -- keyboard layouts: N.layouts {names}, N.layout_idx (0-based like niri), N.layout() -> current name
+  KeyboardLayoutsChanged = function(e)
+    local k = e.keyboard_layouts or {}
+    N.layouts, N.layout_idx = k.names or {}, k.current_idx or 0
+  end,
+  KeyboardLayoutSwitched = function(e) N.layout_idx = e.idx or N.layout_idx end,
 }
+N.layouts, N.layout_idx = {}, 0
+function N.layout() return N.layouts[(N.layout_idx or 0) + 1] or "" end
+-- N.switch_layout("next" | "prev" | index): niri msg action switch-layout
+function N.switch_layout(what) N.action("switch-layout", tostring(what or "next")) end
 
 local function connect()
   local path = ox.env("NIRI_SOCKET")

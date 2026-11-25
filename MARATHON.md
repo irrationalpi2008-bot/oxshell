@@ -182,6 +182,12 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Rounded clipping: `ui:push_clip(x, y, w, h, radius)` (Quickshell ClippingRectangle)
 - [x] Docs: porting table / README / SUMMARY for rounds 3–4, gallery example
 
+## Round 5 backlog
+- [x] Wayland drag-and-drop (drop targets + drag sources)
+- [x] Animated images (GIF / WebP / APNG) + frame-callback stall wake-up fix
+- [x] `ox.cliphist` clipboard history, `ox.notifcenter` notification centre
+- [x] Keyboard layouts in `ox.niri` / `ox.hyprland`
+
 ## Next session — start here
 The backlog is empty except the deferred item above. Everything below needs a real machine or the owner:
 1. Run the "Needs human" checks on the real session (polkit, Hyprland / sway, touch, multi-monitor, backlight, Wi-Fi).

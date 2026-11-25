@@ -1,5 +1,7 @@
 ---@meta ox.hyprland
 ---@class ox.hyprland
+---@field layout string       current keyboard layout name
+---@field layout_keyboard string|nil
 ---@field available boolean
 ---@field workspaces table[]
 ---@field monitors table[]
@@ -16,4 +18,6 @@ function M.on_monitor(name) end
 function M.title() end
 ---@return string
 function M.class() end
+---@param what? "next"|"prev"|integer @param kb? string keyboard name (default "all")
+function M.switch_layout(what, kb) end
 return M

@@ -44,4 +44,5 @@ threading.Thread(target=ev_server, daemon=True).start()
 time.sleep(3)
 st["title"] = "renamed title"
 emit("activewindow>>kitty,renamed title")
+emit("activelayout>>at-translated-set-2-keyboard,German (Neo 2)")
 while True: time.sleep(1)

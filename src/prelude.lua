@@ -495,6 +495,11 @@ end
 
 local function th(o, k) local v = o[k]; if v == nil then v = ox.theme[k] end; return v end
 -- `disabled = true` on a widget: drawn dimmed, no input, not focusable (QML `enabled: false`)
+-- animation state of widgets that glide (opt-in `animate = true`), keyed by id or position
+local glide_state = {}
+local function glide(o, key, target, x, y)
+  return ox.smooth(glide_state, (o.id or (x .. "," .. y)) .. key, target, o.animate_ms or 140, { redraw = o.redraw })
+end
 local function unfocus(o, id)   -- a disabled widget must not keep keyboard focus
   if o.focus and o.focus:is(id) then o.focus.current = nil end
 end
@@ -765,15 +770,21 @@ function ox.rangeslider(ui, x, y, w, h, st, o)
   end
 end
 
--- ox.toggle(ui, x, y, w, h, on, {accent, track, knob, on_change = fn(new)})
+-- ox.toggle(ui, x, y, w, h, on, {accent, track, knob, on_change = fn(new), animate = false, id})
 function ox.toggle(ui, x, y, w, h, on, o)
   o = o or {}
   local off = o.disabled
   if off then unfocus(o, o.id or "toggle") end
   local c = function(k) return off and dim(th(o, k)) or th(o, k) end
-  ui:rrect(x, y, w, h, h / 2, on and c("accent") or c("track"))
   local r = h / 2 - 2
-  ui:circle(on and (x + w - 2 - r) or (x + 2 + r), y + h / 2, r, c("knob"))
+  if o.animate then
+    local t = glide(o, ":toggle", on and 1 or 0, x, y)   -- 0 = off, 1 = on: knob slides, colour fades
+    ui:rrect(x, y, w, h, h / 2, ox.mix(c("track"), c("accent"), t))
+    ui:circle(x + 2 + r + (w - 4 - 2 * r) * t, y + h / 2, r, c("knob"))
+  else
+    ui:rrect(x, y, w, h, h / 2, on and c("accent") or c("track"))
+    ui:circle(on and (x + w - 2 - r) or (x + 2 + r), y + h / 2, r, c("knob"))
+  end
   if o.on_change and not off then ui:area(x, y, w, h, { click = function() o.on_change(not on) end }) end
   if o.focus and o.on_change and not off then
     local id = o.id or "toggle"
@@ -1415,6 +1426,7 @@ function ox.tabbar(ui, x, y, w, h, tabs, active, o)
   o = o or {}
   local pad = o.pad or 14
   local cx, ranges = x, {}
+  local active_range
   ui:rect(x, y + h - 1, w, 1, th(o, "track"))
   local function pick(i) if o.on_select and i ~= active and tabs[i] then o.on_select(i, tabs[i]) end end
   for i, t in ipairs(tabs) do
@@ -1426,10 +1438,17 @@ function ox.tabbar(ui, x, y, w, h, tabs, active, o)
     if hov and i ~= active then ui:rect(cx, y, bw, h - 1, ox.theme.hover) end
     ox.textc(ui, cx + pad, y, h - 2, label,
       { color = i == active and (o.color or ox.theme.fg) or "#808080", bold = i == active })
-    if i == active then ui:rect(cx, y + h - 2, bw, 2, th(o, "accent")) end
+    if i == active and not o.animate then ui:rect(cx, y + h - 2, bw, 2, th(o, "accent")) end
+    if i == active then active_range = { cx, bw } end
     ui:area(cx, y, bw, h, { click = function() pick(i) end })
     ranges[i] = { cx, cx + bw }
     cx = cx + bw
+  end
+  if o.animate and active_range then
+    -- the underline glides from the previous tab to the new one
+    local ux = glide(o, ":ux", active_range[1], x, y)
+    local uw = glide(o, ":uw", active_range[2], x, y)
+    ui:rect(ux, y + h - 2, uw, 2, th(o, "accent"))
   end
   if o.focus then
     local id = o.id or "tabs"

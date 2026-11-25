@@ -379,7 +379,7 @@ ox.theme = { fg = "", bg = "", hover = "", pressed = "", accent = "", track = ""
 function ox.button(ui, x, y, w, h, o) end
 ---@param o? {min?: number, max?: number, step?: number, vertical?: boolean, accent?: ox.Color, track?: ox.Color, knob?: ox.Color, on_change?: fun(v: number)}
 function ox.slider(ui, x, y, w, h, value, o) end
----@param o? {accent?: ox.Color, track?: ox.Color, knob?: ox.Color, on_change?: fun(on: boolean)}
+---@param o? {accent?: ox.Color, track?: ox.Color, knob?: ox.Color, animate?: boolean, animate_ms?: number, id?: string, on_change?: fun(on: boolean)}
 function ox.toggle(ui, x, y, w, h, on, o) end
 ---@param o? {label?: string, size?: number, size_text?: number, color?: ox.Color, accent?: ox.Color, on_change?: fun(checked: boolean), focus?: ox.Focus, id?: string}
 function ox.checkbox(ui, x, y, w, h, checked, o) end

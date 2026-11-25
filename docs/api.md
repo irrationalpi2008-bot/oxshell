@@ -305,6 +305,9 @@ the pure 6×7 day matrix behind it.
 from a handler lets the key through; `ox.shortcut_label("ctrl+q")` -> "Ctrl+Q"
 for menu items.
 
+`ox.toggle` and `ox.tabbar` take `animate = true` (knob / underline glide over `animate_ms`,
+default 140, through `ox.smooth`; give an `id`, and `redraw = fn` in reactive panels).
+
 Every control accepts `disabled = true` (QML `enabled: false`): drawn dimmed,
 no input areas, skipped by `ox.focus`.
 `ox.checkbox` / `ox.radio` make the whole box (label included) clickable and

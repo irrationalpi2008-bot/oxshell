@@ -54,7 +54,7 @@ local pages = {
     ox.grid(ui, {
       label("volume"), ctl(24, function(ui, x, y, w, h) ox.slider(ui, x, y + 4, w, h - 8, S.volume, { focus = F, id = "vol", on_change = function(v) S.volume = v end }) end),
       label("brightness"), ctl(24, function(ui, x, y, w, h) ox.spinbox(ui, x, y, 120, h, S.bright, { min = 5, max = 100, step = 5, focus = F, id = "bright", on_change = function(v) S.bright = v end }) end),
-      label("dark mode"), ctl(24, function(ui, x, y, w, h) ox.toggle(ui, x, y + 3, 36, 18, S.dark, { focus = F, id = "dark", on_change = function(v) S.dark = v end }) end),
+      label("dark mode"), ctl(24, function(ui, x, y, w, h) ox.toggle(ui, x, y + 3, 36, 18, S.dark, { focus = F, id = "dark", animate = true, on_change = function(v) S.dark = v end }) end),
     }, { x = x, y = y, w = w, cols = 2, col_w = { 100 }, spacing = 8 })
     ox.calendar(ui, x, y + 110, 250, math.min(210, h - 112), S.cal, { focus = F, id = "cal", week_start = 1 })
   end,
@@ -99,7 +99,7 @@ win = ox.window{
     ui:rect(0, 0, ui.w, ui.h, C.bg)
     ox.col(ui, {
       { h = 30, draw = function(ui, x, y, w, h)
-        ox.tabbar(ui, x, y, w, h, tabs, S.tab, { focus = F, id = "tabs", on_select = function(i) S.tab = i end })
+        ox.tabbar(ui, x, y, w, h, tabs, S.tab, { focus = F, id = "tabs", animate = true, on_select = function(i) S.tab = i end })
       end },
       { grow = 1, draw = function(ui, x, y, w, h) pages[S.tab](ui, x, y + 8, w, h - 8) end },
       { h = 30, draw = function(ui, x, y, w, h)

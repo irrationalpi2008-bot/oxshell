@@ -3113,6 +3113,50 @@ mod tests {
     }
 
     #[test]
+    fn animated_toggle_and_tabs() {
+        let l = lua();
+        l.load(
+            r##"
+            local now = 0
+            function ox.now() return now end
+            local circles, rects = {}, {}
+            local ui = { measure = function(_, s) return #s * 7, 14 end, rrect = function() end, text = function() end,
+                         hover = function() return false end, area = function() end }
+            function ui:circle(cx) circles[#circles + 1] = cx end
+            function ui:rect(x, y, w) rects[#rects + 1] = { x, w } end
+            -- toggle: the first draw has no animation; a change slides the knob over `animate_ms`
+            ox.toggle(ui, 0, 0, 40, 20, false, { animate = true, id = "t1", animate_ms = 100 })
+            local off_x = circles[#circles]
+            ox.toggle(ui, 0, 0, 40, 20, true, { animate = true, id = "t1", animate_ms = 100 })
+            assert(circles[#circles] == off_x, "starts where it was")
+            now = 0.05
+            ox.toggle(ui, 0, 0, 40, 20, true, { animate = true, id = "t1", animate_ms = 100 })
+            local mid = circles[#circles]
+            now = 0.2
+            ox.toggle(ui, 0, 0, 40, 20, true, { animate = true, id = "t1", animate_ms = 100 })
+            local on_x = circles[#circles]
+            assert(off_x < mid and mid < on_x, off_x .. " < " .. mid .. " < " .. on_x)
+            assert(on_x == 40 - 2 - 8, "ends at the on position: " .. on_x)
+            -- without `animate` the knob jumps
+            ox.toggle(ui, 0, 0, 40, 20, false, {}); assert(circles[#circles] == 2 + 8)
+            -- tabbar underline glides between tabs
+            now = 1
+            local function tabs(active) rects = {}; ox.tabbar(ui, 0, 0, 300, 24, { "One", "Two" }, active, { animate = true, id = "tb", animate_ms = 100 }) end
+            tabs(1)
+            local function underline() for _, r in ipairs(rects) do if r[2] ~= 300 then return r end end end
+            local u1 = underline()
+            tabs(2); now = 1.05; tabs(2)
+            local um = underline()
+            now = 1.5; tabs(2)
+            local u2 = underline()
+            assert(u1[1] < um[1] and um[1] < u2[1], "underline x: " .. u1[1] .. " " .. um[1] .. " " .. u2[1])
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

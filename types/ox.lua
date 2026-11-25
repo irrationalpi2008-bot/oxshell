@@ -67,6 +67,8 @@ function UI:pop_clip() end
 function UI:area(x, y, w, h, t) end
 ---@return boolean
 function UI:hover(x, y, w, h) end
+---@return number? x, number? y
+function UI:pointer() end
 --- Text cursor position, for input-method candidate windows.
 function UI:ime_cursor(x, y, w, h) end
 
@@ -373,6 +375,9 @@ function ox.scroll(ui, x, y, w, h, content_h, state, draw, o) end
 function ox.list(ui, x, y, w, h, items, st, o) end
 ---@return boolean handled
 function ox.list_key(st, items, name, o) end
+---@param o? {parent?: ox.Panel, delay?: number, size?: number, color?: ox.Color, bg?: ox.Color, border?: ox.Color}
+---@return boolean shown
+function ox.tooltip(ui, x, y, w, h, text, o) end
 ---@param st ox.TextState
 function ox.textfield(ui, x, y, w, h, st, o) end
 ---@class ox.Focus

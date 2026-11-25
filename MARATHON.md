@@ -63,6 +63,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.textfield{secret = true}` (password fields; lockscreen / greeter / polkit examples use it)
 - [x] Smooth touchpad scrolling: `scroll(dx, dy, notched)` area handler; `ox.scroll` pixel-exact on touchpads
 - [x] `ox.list` / `ox.list_key`: virtualised list view with keyboard selection (QML ListView)
+- [x] `ox.tooltip` + `ui:pointer()` (hover delay; non-grabbing popup so bar tooltips extend below the bar); minimal uses it on tray icons + clock
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

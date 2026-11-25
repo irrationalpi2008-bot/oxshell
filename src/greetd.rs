@@ -55,7 +55,7 @@ mod tests {
         let l = UnixListener::bind(&path).unwrap();
         let srv = std::thread::spawn(move || {
             let (mut c, _) = l.accept().unwrap();
-            let mut read = |c: &mut UnixStream| -> serde_json::Value {
+            let read = |c: &mut UnixStream| -> serde_json::Value {
                 let mut len = [0u8; 4];
                 c.read_exact(&mut len).unwrap();
                 let mut b = vec![0u8; u32::from_ne_bytes(len) as usize];

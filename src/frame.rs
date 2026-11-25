@@ -369,6 +369,8 @@ impl UserData for Frame {
             this.ime_cursor = Some([x, y, w, h]);
             Ok(())
         });
+        // ui:pointer() -> x, y (panel coordinates) or nil when the pointer is elsewhere
+        m.add_method("pointer", |_, this, ()| Ok((this.mouse.map(|m| m.0), this.mouse.map(|m| m.1))));
         m.add_method("hover", |_, this, (x, y, w, h): (f32, f32, f32, f32)| {
             Ok(this.mouse.is_some_and(|(mx, my)| mx >= x && my >= y && mx < x + w && my < y + h))
         });
@@ -1047,7 +1049,7 @@ mod tests {
         let words = ["12:00", "cpu 3%", "λ", "→ wifi", "Ag", "", "mmmmm", "W"];
         for iter in 0..1000 {
             let scale = [1.0, 1.25, 1.5, 2.0][iter % 4];
-            let mut mk = |rnd: &mut dyn FnMut(u32) -> u32| -> Op {
+            let mk = |rnd: &mut dyn FnMut(u32) -> u32| -> Op {
                 let (x, y) = (rnd(380) as f32, rnd(20) as f32);
                 let c = [rnd(256) as u8, rnd(256) as u8, rnd(256) as u8, [255, 128, 40][rnd(3) as usize]];
                 match rnd(7) {

@@ -150,6 +150,7 @@ counts as a change.
 | `ui:push_clip(x, y, w, h)` / `ui:pop_clip()` | nested clipping: intersect with the current clip / restore the previous one |
 | `ui:area(x, y, w, h, handlers)` | pointer handlers, see below |
 | `ui:hover(x, y, w, h) -> bool` | pointer inside? (panels redraw on motion) |
+| `ui:pointer() -> x, y` | pointer position in the panel, nil when it is elsewhere |
 
 Text opts: `{ color, font, size, bold, italic, maxw (ellipsize), wrap (wrap width) }`.
 
@@ -243,6 +244,7 @@ ox.scroll(ui, x, y, w, h, content_h, state, function(ui, x, y_shifted) ... end,
 ox.list(ui, x, y, w, h, items, st, { row_h = 24, label = fn(item), on_activate = fn(item, i),
         draw_row = fn(ui, item, x, y, w, h, selected, hovered), double_click })
 ox.list_key(st, items, key_name, { on_activate, page }) -> handled
+ox.tooltip(ui, x, y, w, h, text, { parent = panel, delay = 500, size, color, bg, border }) -> shown
 ```
 
 `ox.list` is a virtualised list view (QML `ListView`): only visible rows are
@@ -250,6 +252,13 @@ drawn, `st = { sel, offset }` persists, a click selects and activates (with
 `double_click = true` only a double click activates). Call `ox.list_key`
 from the panel's `key` handler: Up/Down, Page_Up/Page_Down, Home/End move the
 selection and the next draw scrolls it into view; Return activates.
+
+`ox.tooltip` shows `text` (may contain `\n`) once the pointer has rested on
+the box for `delay` ms. With `parent` set to the panel being drawn it is a
+non-grabbing popup below the box, so bar tooltips can extend past the bar;
+without it it is drawn inside the panel next to the pointer (call it last).
+`ox.hbox` items take `tooltip = "text"` (pass `tooltip_parent = panel` to
+`ox.hbox`). `ui:pointer()` returns the pointer position in the panel, or nil.
 
 Widgets are stateless: keep values in your own tables and update them in
 `on_change`. `ox.scroll` and `ox.textfield` use `push_clip`/`pop_clip`, so

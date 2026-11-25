@@ -490,11 +490,17 @@ impl App {
         let Some(xdg) = self.xdg.as_ref() else { return false };
         let o = spec.opts.borrow().clone();
         let Some(pid) = o.parent else { return false };
-        // prefer the parent instance that was clicked last (bars on several outputs)
+        // prefer the parent instance under the pointer (hover tooltips), then the
+        // one clicked last (bars on several outputs)
         let parent = self
             .panels
             .iter()
-            .position(|p| p.spec.id == pid && p.configured && Some(p.layer.wl()) == self.last_input.as_ref())
+            .position(|p| p.spec.id == pid && p.configured && p.mouse.is_some())
+            .or_else(|| {
+                self.panels
+                    .iter()
+                    .position(|p| p.spec.id == pid && p.configured && Some(p.layer.wl()) == self.last_input.as_ref())
+            })
             .or_else(|| self.panels.iter().position(|p| p.spec.id == pid && p.configured));
         let Some(pi) = parent else { return false };
         let Some(pos) = positioner(xdg, &o) else { return false };

@@ -68,6 +68,8 @@ function ox.save(data) return ox.write(store_paths[data], ox.json.encode(data)) 
 --   { image = path|icon, size = px, on = ... }
 --   { group = {items...}, spacing=, pad=, bg=, on=... }
 --   { draw = function(ui, x, y, h) ... end, w = px }
+--   any item: tooltip = "text" (shown after a hover delay; pass
+--   tooltip_parent = panel to ox.hbox so it can extend outside the panel)
 --   false / nil-ish entries are skipped (use `cond and item`).
 local function topts(it, d)
   return { font = it.font or d.font, size = it.size or d.size, bold = it.bold, maxw = it.maxw,
@@ -121,6 +123,7 @@ local function draw_item(ui, it, x, y, h, d)
     ui:text(x + pad, y + math.floor((h - th) / 2), it.text or "", o)
   end
   if it.on then ui:area(x, y, w, h, it.on) end
+  if it.tooltip then ox.tooltip(ui, x, y, w, h, it.tooltip, { parent = d.tip_parent }) end
   return w
 end
 
@@ -140,7 +143,7 @@ end
 --                     color=, size=, font=}) -> x0, width
 function ox.hbox(ui, items, o)
   o = o or {}
-  local d = { color = o.color, size = o.size, font = o.font }
+  local d = { color = o.color, size = o.size, font = o.font, tip_parent = o.tooltip_parent }
   local spacing = o.spacing or 0
   local w = box_width(ui, items, spacing, d)
   local x = o.x or 0
@@ -1176,5 +1179,75 @@ function ox.list_key(st, items, name, o)
   end
   st.sel = math.max(n > 0 and 1 or 0, math.min(n, s))
   st._follow = true   -- next draw scrolls the selection into view
+  return true
+end
+
+-- ── tooltip ─────────────────────────────────────────────────────────────────
+-- ox.tooltip(ui, x, y, w, h, text, {parent = panel, delay = 500, size, color, bg, border})
+-- Shows `text` after the pointer rests on the box for `delay` ms. With
+-- `parent` (the panel being drawn) it is a non-grabbing popup under the box,
+-- so a bar's tooltip can extend below the bar; without it the tooltip is
+-- drawn inside the panel near the pointer (call it after drawing the rest).
+local tip = { key = nil, since = 0, text = nil, popups = {} }
+local function tip_size(ui, text, size)
+  local w, h = 0, 0
+  for line in (text .. "\n"):gmatch("(.-)\n") do
+    local lw, lh = ui:measure(line, { size = size })
+    w, h = math.max(w, lw), h + lh
+  end
+  return math.ceil(w) + 16, math.ceil(h) + 10
+end
+local function tip_draw(ui, text, o, x, y, w, h)
+  ui:rrect(x, y, w, h, 4, o.bg or ox.theme.bg)
+  ui:rrect(x, y, w, h, 4, o.border or ox.theme.pressed, 1)
+  local ly = y + 5
+  for line in (text .. "\n"):gmatch("(.-)\n") do
+    ui:text(x + 8, ly, line, { size = o.size, color = o.color or ox.theme.fg })
+    local _, lh = ui:measure(line, { size = o.size })
+    ly = ly + lh
+  end
+end
+function ox.tooltip(ui, x, y, w, h, text, o)
+  o = o or {}
+  local delay = o.delay or 500
+  local key = tostring(o.parent or "") .. "|" .. x .. "," .. y .. "," .. w .. "," .. h .. "|" .. text
+  local hovered = ui:hover(x, y, w, h)
+  local pop = o.parent and tip.popups[o.parent]
+  if not hovered then
+    if tip.key == key then
+      tip.key = nil
+      if pop and pop.visible then pop:hide() end
+    end
+    return false
+  end
+  if tip.key ~= key then
+    tip.key, tip.since = key, ox.now()
+    if pop and pop.visible then pop:hide() end
+    ox.timer(delay + 10, function() end)   -- redraw once the delay is over
+    return false
+  end
+  if (ox.now() - tip.since) * 1000 < delay then return false end
+  local tw, th = tip_size(ui, text, o.size)
+  if o.parent then
+    tip.text, tip.o = text, o
+    if not pop then
+      pop = ox.popup{ parent = o.parent, grab = false, visible = false, width = tw, height = th,
+        rect = { x = x, y = y, w = w, h = h }, anchor = "bottom", gravity = "bottom", offset = { 0, 4 },
+        draw = function(pui)
+          if tip.text then tip_draw(pui, tip.text, tip.o, 0, 0, pui.w, pui.h) end
+        end }
+      tip.popups[o.parent] = pop
+    end
+    if not pop.visible then
+      pop:set{ rect = { x = x, y = y, w = w, h = h }, width = tw, height = th }
+      pop:show()
+    end
+  else
+    local px, py = ui:pointer()
+    px, py = px or x, (py or y) + 18
+    px = math.max(0, math.min(px, ui.w - tw))
+    if py + th > ui.h then py = math.max(0, (py - 18) - th - 4) end
+    tip_draw(ui, text, o, px, py, tw, th)
+  end
   return true
 end

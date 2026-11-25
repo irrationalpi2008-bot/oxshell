@@ -847,3 +847,14 @@ Lua heap oscillates 0.7–1.0 MB with GC. No leak found.
 `{sel, offset}`, selects + activates on click (optionally double click only);
 `ox.list_key` handles Up/Down/Page/Home/End/Return and the next draw scrolls
 the selection into view. Unit test covers paging, clamping, clicks, empty list.
+
+## Tooltips
+
+`ox.tooltip(ui, x, y, w, h, text, {parent})` (QML `ToolTip`): after a 500 ms
+rest it shows a non-grabbing popup below the box (with `parent`) or draws
+inside the panel near the pointer (`ui:pointer()`, new). Popups now attach to
+the parent instance under the pointer first, then the one clicked last.
+`ox.hbox` items take `tooltip =`; examples/minimal shows tray titles and the
+full date on the clock. Nested: popup appears after the delay, the compositor
+slides it on screen, it hides on leave, a 0.2 s pass shows nothing. Unit test
+for delay / reset / edge placement.

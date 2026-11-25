@@ -108,7 +108,7 @@ bar = ox.panel{
     local right = {}
     for _, it in ipairs(tray) do
       if it.status ~= "Passive" then
-        right[#right + 1] = { image = it.icon, size = 16, on = {
+        right[#right + 1] = { image = it.icon, size = 16, tooltip = it.title ~= "" and it.title or nil, on = {
           click = function(b, x) tray_click(it, b, x) end } }
       end
     end
@@ -116,10 +116,11 @@ bar = ox.panel{
       local col = bat.percent <= 15 and C.bad or bat.percent <= 30 and C.warn or C.fg
       right[#right + 1] = { text = (bat.state == "charging" and "⚡" or "▮") .. " " .. bat.percent .. "%", color = col }
     end
-    right[#right + 1] = { text = ox.time("%a %d  %H:%M"), bold = true }
+    right[#right + 1] = { text = ox.time("%a %d  %H:%M"), bold = true, tooltip = ox.time("%A %d %B %Y\nweek %V, day %j") }
     right[#right + 1] = { text = "⏻", color = C.dim, hover_color = C.bad, pad = 4,
                           on = { click = function(_, x) power_open(x) end } }
-    local _, rw = ox.hbox(ui, right, { x = ui.w - 12, align = "right", h = ui.h, spacing = 12, color = C.fg })
+    local _, rw = ox.hbox(ui, right, { x = ui.w - 12, align = "right", h = ui.h, spacing = 12, color = C.fg,
+                                       tooltip_parent = bar })
 
     local maxw = ui.w - 2 * math.max(lw, rw) - 60
     if maxw > 40 then

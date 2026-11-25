@@ -1971,4 +1971,42 @@ mod tests {
         .exec()
         .unwrap();
     }
+
+    #[test]
+    fn tooltip_delay() {
+        let l = lua();
+        l.load(
+            r##"
+            local now, mouse, drawn = 100, nil, {}
+            ox.now = function() return now end
+            local ui = { w = 300, h = 100 }
+            function ui:measure(s) return #s * 7, 14 end
+            function ui:text(x, y, s) drawn[#drawn + 1] = { x = x, y = y, s = s } end
+            function ui:rrect() end
+            function ui:pointer() if mouse then return mouse[1], mouse[2] end end
+            function ui:hover(x, y, w, h) return mouse ~= nil and mouse[1] >= x and mouse[2] >= y and mouse[1] < x + w and mouse[2] < y + h end
+            local function frame() drawn = {}; return ox.tooltip(ui, 10, 10, 50, 20, "hello\nworld") end
+            assert(not frame(), "no pointer")
+            mouse = { 20, 15 }
+            assert(not frame(), "hover just started")
+            now = now + 0.3; assert(not frame(), "before delay")
+            now = now + 0.3; assert(frame(), "after delay")
+            assert(#drawn == 2 and drawn[1].s == "hello" and drawn[2].s == "world")
+            assert(drawn[1].y > 15, "below the pointer")
+            mouse = { 280, 90 }                 -- leave: hidden, timer restarts
+            assert(not frame())
+            mouse = { 20, 15 }
+            assert(not frame(), "delay starts again")
+            now = now + 0.6; assert(frame())
+            -- near the right/bottom edge the tooltip is moved inside the panel
+            mouse = { 55, 25 }
+            ox.tooltip(ui, 40, 20, 20, 10, "edge text")
+            now = now + 0.6; drawn = {}
+            assert(ox.tooltip(ui, 40, 20, 20, 10, "edge text"))
+            assert(drawn[1].x + 9 * 7 <= 300 and drawn[1].y + 14 <= 100, drawn[1].x .. "," .. drawn[1].y)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
 }

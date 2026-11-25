@@ -1034,9 +1034,24 @@ mod tests {
                 let c = [rnd(256) as u8, rnd(256) as u8, rnd(256) as u8, [255, 128, 40][rnd(3) as usize]];
                 match rnd(7) {
                     0 => Op::Rect { x, y, w: rnd(60) as f32 + 0.5, h: rnd(20) as f32, c },
-                    1 => txt(x, y - 4.0, words[rnd(words.len() as u32) as usize], scale, c),
+                    1 => {
+                        let mut t = txt(x, y - 4.0, words[rnd(words.len() as u32) as usize], scale, c);
+                        // sometimes wrapped multi-line text (overflows the bar vertically)
+                        if rnd(3) == 0 {
+                            if let Op::Text { key, .. } = &mut t {
+                                key.text = "wrapped text that goes on and on".into();
+                                key.wrap = ((20 + rnd(80)) as f32 * scale) as u32;
+                            }
+                        }
+                        t
+                    }
                     2 => shape(x, y, rnd(40) as f32 + 2.0, rnd(16) as f32 + 2.0, rnd(8) as f32, scale, c, [0.0, 1.0, 2.5][rnd(3) as usize]),
-                    3 => Op::Clip(if rnd(2) == 0 { None } else { Some([x, 0.0, rnd(100) as f32, 26.0]) }),
+                    3 => Op::Clip(match rnd(3) {
+                        0 => None,
+                        // what push_clip produces: intersections, possibly empty, fractional
+                        1 => Some([x + 0.5, y / 2.0, rnd(60) as f32 + 0.25, (rnd(20) + 1) as f32]),
+                        _ => Some([x, 0.0, rnd(100) as f32, 26.0]),
+                    }),
                     4 => Op::Image { x, y, w: 12.0, h: 12.0, img: img(), opacity: 0.7, cover: rnd(2) == 0,
                                      radius: [0.0, 0.0, 3.0][rnd(3) as usize] },
                     5 => Op::Shape {

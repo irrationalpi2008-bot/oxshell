@@ -28,7 +28,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Scratch pixmap reuse — investigated, not done: `Pixmap::new` gets fresh zeroed pages (calloc → lazy page faults), a reused buffer would need a full memset per frame and pin up to a screen-sized buffer in RSS
 - [x] Windows: change title in place (no recreate) and request maximize / fullscreen / minimize
 - [x] Popups: move/resize in place with xdg_popup.reposition instead of recreating
-- [ ] Fuzz test: add wrapped text and nested push/pop clips
+- [x] Fuzz test: add wrapped text and nested push/pop clips
 - [ ] Lua GC: try generational mode; measure RSS/anon and CPU
 - [ ] README: troubleshooting section (nothing shows, fonts, scale, IPC, logs)
 

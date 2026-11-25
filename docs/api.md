@@ -260,6 +260,9 @@ drawn, `st = { sel, offset }` persists, a click selects and activates (with
 `double_click = true` only a double click activates). Call `ox.list_key`
 from the panel's `key` handler: Up/Down, Page_Up/Page_Down, Home/End move the
 selection and the next draw scrolls it into view; Return activates.
+With `on_reorder = fn(from, to)` rows can be dragged over each other; move the
+item in your array in the callback (the selection follows, and the click that
+ends a drag does not activate).
 
 `ox.menu{ parent = panel, items = {...} | fn() }` is a popup menu (QML
 `Menu`): items are `"-"` (separator) or `{ label, on_click, checked, disabled,

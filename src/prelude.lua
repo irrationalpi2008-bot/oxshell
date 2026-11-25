@@ -1781,10 +1781,25 @@ function ox.list(ui, x, y, w, h, items, st, o)
     for i = first, last do
       local ry = cy + (i - 1) * rh
       draw_row(ui, items[i], cx, ry, w - 6, rh, i == st.sel, ui:hover(cx, ry, w - 6, rh))
-      ui:area(cx, ry, w - 6, rh, { click = function(_, _, _, count)
+      local handlers = { click = function(_, _, _, count)
         st.sel = i
+        if st._moved then st._moved = nil; return end   -- the click that ends a reorder drag
         if o.on_activate and (not o.double_click or count >= 2) then o.on_activate(items[i], i) end
-      end })
+      end }
+      if o.on_reorder then
+        -- drag a row over others: on_reorder(from, to) once per row crossed
+        handlers.drag = function(_, my)
+          local from = st._drag or i
+          st._drag = from
+          local to = math.max(1, math.min(#items, math.floor((my - y + st.offset) / rh) + 1))
+          if to ~= from then
+            o.on_reorder(from, to)
+            st._drag, st.sel, st._moved = to, to, true
+          end
+        end
+        handlers.release = function() st._drag = nil end
+      end
+      ui:area(cx, ry, w - 6, rh, handlers)
     end
   end, o)
 end

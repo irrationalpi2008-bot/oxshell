@@ -2563,6 +2563,46 @@ mod tests {
     }
 
     #[test]
+    fn list_reorder() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas = {}
+            local ui = { w = 100, h = 100 }
+            function ui:measure(s) return #s * 7, 14 end
+            function ui:text() end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { y = y, t = t } end
+            local items = { "a", "b", "c", "d" }
+            local st, act = {}, 0
+            local o = { row_h = 20, on_activate = function() act = act + 1 end,
+                        on_reorder = function(from, to) local v = table.remove(items, from); table.insert(items, to, v) end }
+            local function draw() areas = {}; ox.list(ui, 0, 0, 100, 100, items, st, o) end
+            draw()
+            -- areas[1] = wheel/scroll? no overflow here, so rows start at [1]
+            local row1 = areas[1]
+            row1.t.drag(5, 10)                    -- press on row 1: nothing moves yet
+            assert(table.concat(items) == "abcd")
+            row1.t.drag(5, 50)                    -- pointer over row 3
+            assert(table.concat(items) == "bcad" and st.sel == 3, table.concat(items))
+            draw()
+            row1.t.drag(5, 90)                    -- row 5 would be past the end: clamps to 4
+            assert(table.concat(items) == "bcda" and st.sel == 4, table.concat(items))
+            row1.t.release(); assert(st._drag == nil)
+            -- the click that follows a reorder doesn't activate; a plain click does
+            draw(); areas[1].t.click("left", 5, 10, 1); assert(act == 0)
+            draw(); areas[1].t.click("left", 5, 10, 1); assert(act == 1)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

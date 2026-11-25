@@ -4745,6 +4745,77 @@ Sub
     }
 
     #[test]
+    fn portal_and_filepicker() {
+        let l = lua();
+        l.load(
+            r##"
+            -- portal: request handle -> Response signal -> decoded paths
+            local calls, sig = {}, nil
+            ox.pid = 7
+            ox.dbus = { typed = function(sig, v) return { __dbus = sig, value = v } end,
+                        watch = function(spec, fn) sig = fn; return 1 end,
+                        call = function(c, cb) calls[#calls + 1] = c; cb({ "/req/" .. #calls }) end }
+            function ox.env(k) return k == "HOME" and "/home/u" or nil end
+            local got
+            ox.portal.open_file({ multiple = true, filters = { { "Img", { "*.png", "image/jpeg" } } }, folder = "~/P" }, function(p, e) got = { p, e } end)
+            local c = calls[1]
+            assert(c.method == "OpenFile" and c.sig == "ssa{sv}" and c.args[3].multiple == true and c.args[3].handle_token == "ox7_1")
+            local f = c.args[3].filters
+            assert(f.__dbus == "a(sa(us))" and f.value[1][1] == "Img" and f.value[1][2][1][1] == 0 and f.value[1][2][2][1] == 1, "glob 0, mime 1")
+            local folder = c.args[3].current_folder.value
+            assert(#folder == #"/home/u/P" + 1 and folder[#folder] == 0 and string.char(folder[1]) == "/", "NUL-terminated bytes")
+            sig({ path = "/other", args = { 0, {} } }); assert(got == nil, "other requests ignored")
+            sig({ path = "/req/1", args = { 0, { uris = { "file:///a/b%20c.txt", "file://host/x" } } } })
+            assert(got[1][1] == "/a/b c.txt" and got[1][2] == "/x")
+            ox.portal.save_file({ name = "n.txt" }, function(p, e) got = { p, e } end)
+            assert(calls[2].method == "SaveFile" and calls[2].args[3].current_name == "n.txt")
+            sig({ path = "/req/2", args = { 1, {} } }); assert(got[1] == nil and got[2] == "cancelled")
+            assert(ox._portal_pending["/req/2"] == nil)
+            ox.dbus.call = function(c, cb) cb(nil, "no such name") end
+            ox.portal.open_file({}, function(p, e) got = { p, e } end); assert(got[1] == nil and got[2] == "no such name")
+            assert(ox.portal.uri_to_path("http://x") == nil)
+
+            -- glob matching
+            assert(ox.glob_match("*.png", "A.PNG") and not ox.glob_match("*.png", "a.png.txt") and ox.glob_match("a?c", "abc"))
+            assert(ox.glob_match("*.tar.gz", "x.tar.gz") and not ox.glob_match("*.tar.gz", "xtarxgz"), "dots are literal")
+
+            -- file picker over a fake tree
+            local tree = { ["/home/u"] = { "Docs", ".config", "b.png", "a.txt" }, ["/home/u/Docs"] = { "c.png" }, ["/home"] = { "u" } }
+            local dirs = { ["/home/u/Docs"] = true, ["/home/u"] = true, ["/home"] = true, ["/home/u/.config"] = true }
+            function ox.ls(p) return tree[p] or {} end
+            function ox.stat(p) return { dir = dirs[p] == true, size = 2048 } end
+            local ui = { w = 300, h = 300 }
+            for _, k in ipairs({ "rect", "rrect", "text", "push_clip", "pop_clip" }) do ui[k] = function() end end
+            function ui:image() return false end
+            function ui:measure(s) return #(s or "") * 6, 12 end
+            function ui:hover() return false end
+            function ui:area() end
+            local st, picked = {}, nil
+            local o = { filter = { "*.png" }, on_pick = function(p) picked = p end }
+            local function names() local t = {}; for _, e in ipairs(st._entries) do t[#t + 1] = e.name end; return table.concat(t, ",") end
+            ox.filepicker(ui, 0, 0, 300, 300, st, o)
+            assert(names() == "Docs,b.png", names())
+            ox.filepicker_key(st, "Return", {}, o); ox.filepicker(ui, 0, 0, 300, 300, st, o)
+            assert(st.dir == "/home/u/Docs" and names() == "c.png")
+            ox.filepicker_key(st, "Return", {}, o); assert(picked == "/home/u/Docs/c.png")
+            ox.filepicker_key(st, "BackSpace", {}, o); ox.filepicker(ui, 0, 0, 300, 300, st, o)
+            assert(st.dir == "/home/u" and st.sel == 1 and names() == "Docs,b.png", "back up, Docs selected")
+            ox.filepicker_key(st, "h", { ctrl = true }, o); ox.filepicker(ui, 0, 0, 300, 300, st, o)
+            assert(names() == ".config,Docs,b.png", "hidden folders shown, sorted: " .. names())
+            -- dirs_only: Return on nothing / Shift+Return picks the current folder
+            local s2, p2 = { dir = "/home/u/Docs" }, nil
+            local o2 = { dirs_only = true, on_pick = function(p) p2 = p end }
+            ox.filepicker(ui, 0, 0, 300, 300, s2, o2)
+            ox.filepicker_key(s2, "Return", {}, o2); assert(p2 == "/home/u/Docs")
+            -- the root has no parent
+            local s3 = { dir = "/" }; ox.filepicker_key(s3, "BackSpace", {}, {}); assert(s3.dir == "/")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

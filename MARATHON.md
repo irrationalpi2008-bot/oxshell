@@ -166,7 +166,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.tree` + `ox.tree_key` (QML TreeView): expand / collapse, keyboard
 - [x] Horizontal + 2D scrolling: `ox.flick` (QML Flickable with contentWidth / contentHeight), horizontal `ox.list`
 - [x] `ox.colorpicker` (QML ColorDialog): HSV square, hue + alpha bars, hex field
-- [ ] File chooser: `ox.portal.open_file / save_file` (xdg-desktop-portal, like Qt's FileDialog) + `ox.filepicker` widget fallback
+- [x] File chooser: `ox.portal.open_file / save_file` (xdg-desktop-portal, like Qt's FileDialog) + `ox.filepicker` widget fallback
 - [ ] `ox.stack` page transitions (StackView / SwipeView: push / pop / slide)
 - [ ] Transforms: `ui:push_transform{rotate, scale, translate, origin}` for shapes, images and text
 - [ ] Text: alignment of wrapped text (center / right), line height, letter spacing

@@ -326,6 +326,15 @@ on_link })` renders Markdown (`Text.MarkdownText`): ATX / setext headings, parag
 from the freedesktop sound theme (names fall back by dropping the last dash part) or a file, through
 `pw-play` / `paplay` / `aplay` (QtMultimedia `SoundEffect`); `ox.sound_file(name)` only looks it up.
 
+**File dialogs.** `ox.portal.open_file({ title, multiple, directory, filters = {{"Images", {"*.png", "image/jpeg"}}},
+folder, accept_label }, fn(paths, err))` and `ox.portal.save_file({ title, name, folder, filters }, fn(path, err))`
+open the desktop's own file dialog through xdg-desktop-portal (what Qt's `FileDialog` uses on Wayland); `err` is
+`"cancelled"` when the user cancels. Without a portal (greeters, lock screens) use the in-shell browser:
+`ox.filepicker(ui, x, y, w, h, st, { filter = {"*.png"} | fn(name, is_dir), dirs_only, hidden, on_pick, on_select })`
+with `st = { dir = "~" }` and keys through `ox.filepicker_key(st, name, mods, o)` (list keys, Return enters / picks,
+BackSpace goes up, Ctrl+H shows hidden files). `ox.glob_match(glob, name)`; `ox.filepicker_refresh(st)` re-reads the
+folder. Tested against `contrib/fake-portal.py` (run it inside the same `dbus-run-session` as the shell).
+
 **Colour picker.** `ox.colorpicker(ui, x, y, w, h, st, { alpha, swatches = {"#hex", …}, on_change = fn(hex, st) })`
 (QML `ColorDialog`, inline): saturation / value square, hue bar, optional alpha bar over a checkerboard, a preview
 with the hex value and swatches. `st = { h, s, v, a }`; assign `st.color = "#rrggbb"` to load one. Helpers:

@@ -2085,6 +2085,208 @@ function ox.notify_close(id)
                  sig = "u", args = { id } }, function() end)
 end
 
+-- ── xdg-desktop-portal ──────────────────────────────────────────────────────
+-- ox.portal.open_file({title, multiple, directory, filters = {{"Images", {"*.png", "*.jpg"}}, ...}, accept_label,
+--                      modal = true}, fn(paths | nil, err))
+-- ox.portal.save_file({title, name = "suggested.txt", folder = "~/Documents", filters, accept_label}, fn(path | nil, err))
+-- The desktop's own file dialog through org.freedesktop.portal.FileChooser (what Qt's FileDialog uses on
+-- Wayland). paths are local paths decoded from the returned file:// URIs; nil + "cancelled" when the user
+-- cancels, nil + an error when there is no portal. ox.portal.uri_to_path(uri) decodes one URI.
+ox.portal = {}
+local PORTAL = { bus = "session", dest = "org.freedesktop.portal.Desktop", path = "/org/freedesktop/portal/desktop",
+                 iface = "org.freedesktop.portal.FileChooser" }
+function ox.portal.uri_to_path(u)
+  u = tostring(u or "")
+  local p = u:match("^file://[^/]*(/.*)$")
+  if not p then return nil end
+  return (p:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+local portal_pending, portal_watch, portal_seq = {}, nil, 0
+local function portal_signals()
+  if portal_watch then return end
+  portal_watch = ox.dbus.watch({ bus = "session",
+    rule = "type='signal',interface='org.freedesktop.portal.Request',member='Response'" }, function(m)
+    local cb = portal_pending[m.path]
+    if not cb then return end
+    portal_pending[m.path] = nil
+    local a = m.args or {}
+    cb(a[1], a[2] or {})
+  end)
+end
+ox._portal_pending = portal_pending
+local function bytes_z(s)   -- a path as the portal's NUL-terminated byte array
+  local t = {}
+  for i = 1, #s do t[i] = s:byte(i) end
+  t[#t + 1] = 0
+  return t
+end
+local function portal_call(method, title, opts, done)
+  portal_signals()
+  portal_seq = portal_seq + 1
+  opts.handle_token = "ox" .. ox.pid .. "_" .. portal_seq
+  ox.dbus.call({ bus = PORTAL.bus, dest = PORTAL.dest, path = PORTAL.path, iface = PORTAL.iface, method = method,
+                 sig = "ssa{sv}", args = { "", title or "", opts } }, function(res, err)
+    local handle = type(res) == "table" and res[1]
+    if not handle then done(nil, err or "no portal"); return end
+    portal_pending[handle] = function(code, results)
+      if code ~= 0 then done(nil, code == 1 and "cancelled" or "failed"); return end
+      local paths = {}
+      for _, u in ipairs(results.uris or {}) do paths[#paths + 1] = ox.portal.uri_to_path(u) or u end
+      done(paths, nil, results)
+    end
+  end)
+end
+local function portal_filters(o, opts)
+  if not o.filters then return end
+  local f = {}
+  for _, flt in ipairs(o.filters) do
+    local pats = {}
+    for _, p in ipairs(flt[2] or flt.patterns or {}) do
+      if tostring(p):find("/") then pats[#pats + 1] = { 1, tostring(p) } else pats[#pats + 1] = { 0, tostring(p) } end   -- mime or glob
+    end
+    f[#f + 1] = { tostring(flt[1] or flt.name or ""), pats }
+  end
+  opts.filters = ox.dbus.typed("a(sa(us))", f)
+  if f[1] then opts.current_filter = ox.dbus.typed("(sa(us))", f[1]) end
+end
+function ox.portal.open_file(o, cb)
+  o = o or {}
+  local opts = { modal = o.modal ~= false, multiple = o.multiple and true or false, directory = o.directory and true or false }
+  if o.accept_label then opts.accept_label = tostring(o.accept_label) end
+  if o.folder then opts.current_folder = ox.dbus.typed("ay", bytes_z((tostring(o.folder):gsub("^~", ox.env("HOME") or "~")))) end
+  portal_filters(o, opts)
+  portal_call("OpenFile", o.title or "Open", opts, function(paths, err) cb(paths, err) end)
+end
+function ox.portal.save_file(o, cb)
+  o = o or {}
+  local opts = { modal = o.modal ~= false }
+  if o.accept_label then opts.accept_label = tostring(o.accept_label) end
+  if o.name then opts.current_name = tostring(o.name) end
+  if o.folder then opts.current_folder = ox.dbus.typed("ay", bytes_z((tostring(o.folder):gsub("^~", ox.env("HOME") or "~")))) end
+  portal_filters(o, opts)
+  portal_call("SaveFile", o.title or "Save", opts, function(paths, err) cb(paths and paths[1], err) end)
+end
+
+-- ── file picker widget ──────────────────────────────────────────────────────
+-- ox.filepicker(ui, x, y, w, h, st, {filter = {"*.png", "*.jpg"} | fn(name, is_dir), dirs_only, hidden = false,
+--               on_pick = fn(path), on_select = fn(path), row_h = 24})
+-- An in-shell file browser for when there is no portal (greeters, lock screens) — QML FolderListModel + a view.
+-- st = {dir = "~", sel, offset}. Folders first, then files matching `filter`; double-click / Return enters a
+-- folder or picks a file (a folder with dirs_only: Return picks the current folder). The path bar's ↑ goes up.
+-- ox.filepicker_key(st, name, mods, o) -> handled: list keys, Return, BackSpace (up), Ctrl+H (hidden files).
+-- ox.glob_match("*.png", name) is the matcher behind `filter` (* ? and [abc]).
+function ox.glob_match(glob, name)
+  local pat = "^" .. tostring(glob):gsub("[%^%$%(%)%%%.%+%-]", "%%%0"):gsub("%*", ".*"):gsub("%?", ".") .. "$"
+  return name:lower():match(pat:lower()) ~= nil
+end
+local function fp_home(p) return (tostring(p or "~"):gsub("^~", ox.env("HOME") or "~")) end
+local function fp_entries(st, o)
+  local dir = fp_home(st.dir)
+  local key = dir .. "\0" .. tostring(st.hidden)
+  if st._key == key and st._entries then return st._entries end
+  local dirs, files = {}, {}
+  for _, n in ipairs(ox.ls(dir)) do
+    if st.hidden or n:sub(1, 1) ~= "." then
+      local path = (dir == "/" and "" or dir) .. "/" .. n
+      local info = ox.stat(path)
+      local is_dir = info and info.dir or false
+      local ok = true
+      if type(o.filter) == "function" then ok = o.filter(n, is_dir)
+      elseif type(o.filter) == "table" and not is_dir then
+        ok = false
+        for _, g in ipairs(o.filter) do if ox.glob_match(g, n) then ok = true; break end end
+      end
+      if o.dirs_only and not is_dir then ok = false end
+      if ok then
+        local e = { name = n, path = path, dir = is_dir, size = info and info.size }
+        if is_dir then dirs[#dirs + 1] = e else files[#files + 1] = e end
+      end
+    end
+  end
+  local by = function(a, b) return a.name:lower() < b.name:lower() end
+  table.sort(dirs, by); table.sort(files, by)
+  for _, f in ipairs(files) do dirs[#dirs + 1] = f end
+  st._key, st._entries = key, dirs
+  return dirs
+end
+local function fp_up(st)
+  local dir = fp_home(st.dir)
+  local parent = dir:match("^(.*)/[^/]+/?$")
+  if parent then
+    st._came_from = dir:match("([^/]+)/?$")
+    st.dir = parent == "" and "/" or parent
+    st.sel, st.offset = 1, 0
+  end
+end
+local function fp_open(st, e, o)
+  if not e then return end
+  if e.dir then
+    st.dir, st.sel, st.offset, st._came_from = e.path, 1, 0, nil
+  elseif o.on_pick then
+    o.on_pick(e.path)
+  end
+end
+function ox.filepicker(ui, x, y, w, h, st, o)
+  o = o or {}
+  st.dir = st.dir or "~"
+  if st.hidden == nil then st.hidden = o.hidden or false end
+  local items = fp_entries(st, o)
+  if st._came_from then   -- after going up, select the folder we came from
+    for i, e in ipairs(items) do if e.name == st._came_from then st.sel, st._follow = i, true end end
+    st._came_from = nil
+  end
+  local bar = 28
+  local fg = o.color or ox.theme.fg
+  ui:rrect(x, y, w, bar - 4, 4, ox.theme.hover)
+  ox.button(ui, x + 2, y + 2, 28, bar - 8, { label = "↑", bg = ox.theme.hover, on_click = function() fp_up(st) end })
+  local shown = fp_home(st.dir)
+  local home = ox.env("HOME")
+  if home and shown:sub(1, #home) == home then shown = "~" .. shown:sub(#home + 1) end
+  -- too long: drop leading path parts so the current folder stays visible
+  while ui:measure(shown) > w - 44 and shown:find("/[^/]*/") do shown = "…" .. shown:gsub("^…?[^/]*/[^/]*", "", 1) end
+  ox.textc(ui, x + 36, y, bar - 4, shown, { color = fg, maxw = w - 44 })
+  ox.list(ui, x, y + bar, w, h - bar, items, st, {
+    row_h = o.row_h or 24, sections = false, double_click = true, empty = "Empty folder",
+    on_activate = function(e) fp_open(st, e, o) end,
+    draw_row = function(ui, e, rx, ry, rw, rh, selected, hovered)
+      if selected or hovered then ui:rect(rx, ry, rw, rh, selected and ox.theme.pressed or ox.theme.hover) end
+      local drawn = ui:image(rx + 6, ry + (rh - 16) / 2, 16, 16, e.dir and "folder" or "text-x-generic")
+      if not drawn then ox.textc(ui, rx + 6, ry, rh, e.dir and "▸" or "·", { color = ox.alpha(fg, 0.6) }) end
+      ox.textc(ui, rx + 28, ry, rh, e.name .. (e.dir and "/" or ""), { color = fg, maxw = rw - 110 })
+      if not e.dir and e.size then
+        local sz = e.size < 1024 and (e.size .. " B") or e.size < 1048576 and string.format("%.1f KiB", e.size / 1024)
+                   or string.format("%.1f MiB", e.size / 1048576)
+        local sw = ui:measure(sz)
+        ox.textc(ui, rx + rw - sw - 8, ry, rh, sz, { color = ox.alpha(fg, 0.5) })
+      end
+    end,
+  })
+  if o.on_select and items[st.sel] and st._last_sel ~= items[st.sel].path then
+    st._last_sel = items[st.sel].path
+    o.on_select(items[st.sel].path)
+  end
+  return items[st.sel] and items[st.sel].path
+end
+function ox.filepicker_key(st, name, mods, o)
+  o = o or {}
+  mods = mods or {}
+  if mods.ctrl and (name == "h" or name == "H") then st.hidden = not st.hidden; st.sel = 1; return true end
+  if mods.ctrl or mods.alt or mods.super then return false end
+  local items = fp_entries(st, o)
+  if name == "BackSpace" or (name == "Left" and mods.alt) then fp_up(st); return true end
+  if name == "Return" or name == "KP_Enter" then
+    local e = items[st.sel or 1]
+    if o.dirs_only and (not e or name == "Return" and mods.shift) then
+      if o.on_pick then o.on_pick(fp_home(st.dir)) end
+    else
+      fp_open(st, e, o)
+    end
+    return true
+  end
+  return ox.list_key(st, items, name, { sections = false })
+end
+function ox.filepicker_refresh(st) st._key = nil end
+
 -- ── sounds ──────────────────────────────────────────────────────────────────
 -- ox.sound(name_or_path, {theme = "freedesktop", volume = 0..1, player}) -> found
 -- Plays a file, or an event sound from the freedesktop sound theme ("message-new-instant", "bell",

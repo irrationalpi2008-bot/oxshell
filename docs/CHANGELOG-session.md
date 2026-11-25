@@ -1121,3 +1121,5 @@ Shapes honour the clip. Before, `rrect` / `circle` / `polyline` / gradients igno
 
 `ox.colorpicker` (SV square from two alpha gradients over the hue, hue bar, checkerboard alpha bar, preview + hex, swatches) and `ox.hsv_to_hex` / `ox.hex_to_hsv` (round-trip tested). Checked live. Tests: 92.
 
+File dialogs: `ox.portal.open_file` / `save_file` over org.freedesktop.portal.FileChooser (handle_token, Response signal matched by request path, filters as a typed `a(sa(us))` — globs 0, MIME types 1 — folder as a NUL-terminated byte array, URIs percent-decoded). New `contrib/fake-portal.py` (GDBus); the whole round trip — filters, folder, multiple, two files incl. a space, save with the suggested name, cancel — checked against it inside one `dbus-run-session`. `ox.filepicker` / `ox.filepicker_key` is the in-shell fallback (folders first, glob filter, hidden toggle, up selects the folder you came from, path bar elides from the left; checked live in the repo). Tests: 93.
+

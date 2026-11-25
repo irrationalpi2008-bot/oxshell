@@ -49,6 +49,8 @@ if it isn't drawn this frame, it doesn't exist.
 | `TextArea` | `ox.textarea` + `ox.textedit(…, { multiline = true })` |
 | `ComboBox` | `ox.dropdown(ui, x, y, w, h, st, { parent, items })` |
 | `CheckBox` / `RadioButton` | `ox.checkbox` / `ox.radio` |
+| `FileDialog` / `FolderDialog` | `ox.portal.open_file{ filters, multiple, directory }` / `save_file` (xdg-desktop-portal), or the in-shell `ox.filepicker` |
+| `FolderListModel` | `ox.ls(dir)` + `ox.stat`, or `ox.filepicker` |
 | `ColorDialog` | `ox.colorpicker(ui, x, y, w, h, st, { alpha, on_change })` (inline) |
 | `GridView` | `ox.gridview(ui, x, y, w, h, items, st, { cell_w, cell_h })` + `ox.gridview_key` |
 | `TreeView` | `ox.tree(ui, x, y, w, h, roots, st, { on_activate })` + `ox.tree_key` |

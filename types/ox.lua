@@ -510,6 +510,25 @@ function ox.hex_to_hsv(hex) end
 ---@param o? {alpha?: boolean, swatches?: string[], on_change?: fun(hex: string, st: table), bar?: number, color?: ox.Color}
 ---@return string hex
 function ox.colorpicker(ui, x, y, w, h, st, o) end
+---@class ox.portal
+ox.portal = {}
+---@param o? {title?: string, multiple?: boolean, directory?: boolean, filters?: {[1]: string, [2]: string[]}[], folder?: string, accept_label?: string, modal?: boolean}
+---@param cb fun(paths: string[]|nil, err: string|nil)
+function ox.portal.open_file(o, cb) end
+---@param o? {title?: string, name?: string, folder?: string, filters?: {[1]: string, [2]: string[]}[], accept_label?: string, modal?: boolean}
+---@param cb fun(path: string|nil, err: string|nil)
+function ox.portal.save_file(o, cb) end
+---@return string|nil
+function ox.portal.uri_to_path(uri) end
+---@param st {dir?: string, sel?: integer, offset?: number, hidden?: boolean}
+---@param o? {filter?: string[]|fun(name: string, is_dir: boolean): boolean, dirs_only?: boolean, hidden?: boolean, on_pick?: fun(path: string), on_select?: fun(path: string), row_h?: number, color?: ox.Color}
+---@return string|nil selected_path
+function ox.filepicker(ui, x, y, w, h, st, o) end
+---@return boolean handled
+function ox.filepicker_key(st, name, mods, o) end
+function ox.filepicker_refresh(st) end
+---@return boolean
+function ox.glob_match(glob, name) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

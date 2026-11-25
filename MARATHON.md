@@ -95,7 +95,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [ ] `ox.smooth(st, key, target, ms)`: QML `Behavior on` — a value that eases toward its target between draws, schedules its own redraws
 - [x] `tooltip = text` option on ox.button / checkbox / radio (QML ToolTip.text on controls)
 - [x] `ox.themes` presets (tokyonight, gruvbox, nord, light) + `ox.theme.apply(name)`
-- [ ] Long-text perf: textarea with 20k characters — layout cost per edit, make `ox.textarea_layout` incremental if slow
+- [x] Long-text perf: `ox.textarea_layout` caches the wrapping per logical line (an edit re-wraps only the touched line)
 
 ## Next session — start here
 1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).

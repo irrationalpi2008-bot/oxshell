@@ -2201,6 +2201,26 @@ mod tests {
             assert(#L == 4, "4 lines, got " .. #L)
             assert(L[1].hard and L[2].a == 2 and L[2].e == 2 and L[3].a == 3 and L[4].a == 5 and not L[4].hard)
             assert(#ox.textarea_layout(m, "", 100) == 1)
+            -- a cache gives identical results and re-wraps only changed lines
+            local calls = 0
+            local function mc(s) calls = calls + 1; return m(s) end
+            local cache = {}
+            local text = ("some words wrap here\n"):rep(50) .. "tail"
+            local a1 = ox.textarea_layout(mc, text, 80, cache)
+            local first = calls
+            local a2 = ox.textarea_layout(mc, text, 80, cache)
+            assert(calls == first, "second layout of the same text measures nothing")
+            local plain = ox.textarea_layout(m, text, 80)
+            assert(#a1 == #plain and #a2 == #plain)
+            for i = 1, #plain do
+                assert(a1[i].a == plain[i].a and a1[i].e == plain[i].e and a1[i].next == plain[i].next and a1[i].hard == plain[i].hard, "line " .. i)
+            end
+            -- editing one line re-wraps only that line
+            calls = 0
+            local edited = text:gsub("tail", "tails, longer than the box can hold")
+            local a3 = ox.textarea_layout(mc, edited, 80, cache)
+            assert(calls > 0 and calls < 40, "only the changed line was measured: " .. calls)
+            assert(#a3 == #ox.textarea_layout(m, edited, 80))
             -- unicode counts codepoints
             L = ox.textarea_layout(m, "äöü äöü", 40)
             assert(#L == 2 and L[1].next == 4)

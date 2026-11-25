@@ -1322,18 +1322,15 @@ end
 -- ox.textarea_layout(measure, text, width) -> lines {a, e, next}: codepoint
 -- indices; the caret may sit at a..e on a line; `next` is where the following
 -- line starts. Pure (tested without a UI).
-function ox.textarea_layout(measure, text, width)
+function ox.textarea_layout(measure, text, width, cache)
   width = math.max(width or 0, 0)
-  local lines = {}
-  local pos = 0
-  local logical = {}
-  for l in (text .. "\n"):gmatch("(.-)\n") do logical[#logical + 1] = l end
-  for li, l in ipairs(logical) do
+  local function wrap_line(l)   -- visual lines of one logical line, offsets relative to its start
+    local out = {}
     local len = te.len(l)
     local s = 0
     while true do
       if measure(te.sub(l, s, len)) <= width then
-        lines[#lines + 1] = { a = pos + s, e = pos + len, next = pos + len + 1, hard = li < #logical }
+        out[#out + 1] = { a = s, e = len, next = len + 1 }
         break
       end
       -- largest k whose first k chars fit (at least one char per line)
@@ -1354,12 +1351,32 @@ function ox.textarea_layout(measure, text, width)
       end
       -- a space break hides the space (caret stops before it); a forced
       -- mid-word break keeps every character visible on this line
-      lines[#lines + 1] = { a = pos + s, e = forced and (pos + s + cut) or (pos + s + cut - 1), next = pos + s + cut, hard = false }
+      out[#out + 1] = { a = s, e = forced and (s + cut) or (s + cut - 1), next = s + cut }
       if cut < 1 then cut = 1 end
       s = s + cut
       if s >= len then break end   -- nothing left (only when even one char overflows)
     end
-    pos = pos + len + 1
+    return out
+  end
+  local lines, pos = {}, 0
+  local logical = {}
+  for l in (text .. "\n"):gmatch("(.-)\n") do logical[#logical + 1] = l end
+  for li, l in ipairs(logical) do
+    -- `cache` (kept by the caller while width / font stay the same) remembers the
+    -- wrapping of every logical line, so an edit only re-wraps the line it touched
+    local rel = cache and cache[l]
+    if not rel then
+      rel = wrap_line(l)
+      if cache then
+        cache.n = (cache.n or 0) + 1
+        if cache.n > 4000 then for k in pairs(cache) do cache[k] = nil end; cache.n = 1 end
+        cache[l] = rel
+      end
+    end
+    for k, r in ipairs(rel) do
+      lines[#lines + 1] = { a = pos + r.a, e = pos + r.e, next = pos + r.next, hard = li < #logical and k == #rel }
+    end
+    pos = pos + te.len(l) + 1
   end
   return lines
 end
@@ -1389,7 +1406,8 @@ function ox.textarea(ui, x, y, w, h, st, o)
   -- layout, cached while text / width / font stay the same
   local key = inner .. "|" .. tostring(o.size) .. "|" .. tostring(o.font)
   if st._lay_text ~= st.text or st._lay_key ~= key then
-    st._lay, st._lay_text, st._lay_key = ox.textarea_layout(measure, st.text, inner), st.text, key
+    if st._lay_key ~= key then st._lay_cache = {} end   -- width / font changed: forget the wrapping
+    st._lay, st._lay_text, st._lay_key = ox.textarea_layout(measure, st.text, inner, st._lay_cache), st.text, key
   end
   local lay = st._lay
   local function pos_at(i, px)   -- caret index on line i nearest to pixel offset px

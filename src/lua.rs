@@ -3656,6 +3656,72 @@ mod tests {
     }
 
     #[test]
+    fn list_empty_and_dropdown_disabled() {
+        let l = lua();
+        l.load(
+            r##"
+            local pops = {}
+            function ox.popup(spec) local p = { spec = spec, visible = false, set = function() end, show = function() end, hide = function() end }; pops[#pops + 1] = p; return p end
+            local texts, areas = {}, {}
+            local ui = { w = 100, h = 100 }
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:pointer() return nil, nil end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            ox.list(ui, 0, 0, 100, 50, {}, {}, { empty = "No results" })
+            assert(texts[1] == "No results")
+            texts = {}; ox.list(ui, 0, 0, 100, 50, { "a" }, {}, { empty = "No results" })
+            assert(texts[1] == "a" and #texts == 1, "placeholder only when empty")
+            texts = {}; ox.list(ui, 0, 0, 100, 50, {}, {}, {}); assert(#texts == 0)
+            -- dropdown: disabled items are skipped by wheel / arrows and marked disabled in the menu
+            local items = { "a", { label = "b", disabled = true }, "c" }
+            local st = { value = "a" }
+            areas = {}
+            ox.dropdown(ui, 0, 0, 100, 20, st, { parent = {}, items = items })
+            areas[1].wheel("down"); assert(st.value == "c", "wheel skips the disabled item: " .. tostring(st.value))
+            areas = {}; ox.dropdown(ui, 0, 0, 100, 20, st, { parent = {}, items = items })
+            areas[1].wheel("up"); assert(st.value == "a")
+            areas = {}; ox.dropdown(ui, 0, 0, 100, 20, st, { parent = {}, items = items })
+            areas[1].wheel("up"); assert(st.value == "a", "stays at the first item")
+            local menu_items = st._menu.o.items()
+            assert(menu_items[2].disabled == true and not menu_items[1].disabled)
+            local F = ox.focus(); F:begin(); areas = {}
+            ox.dropdown(ui, 0, 0, 100, 20, st, { parent = {}, items = items, focus = F, id = "dd" })
+            F:set("dd"); F:key("Right"); assert(st.value == "c", "arrow keys skip it too")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn table_keyboard() {
+        let l = lua();
+        l.load(
+            r##"
+            local rows = { { n = 1 }, { n = 2, disabled = true }, { n = 3 } }
+            local st, sorted, act = {}, nil, nil
+            local o = { columns = 3, on_sort = function(c) sorted = c end, on_activate = function(r) act = r.n end }
+            assert(ox.table_key(st, rows, "Down", o) and st.sel == 2, "data rows are selectable even with a `disabled` field")
+            assert(ox.table_key(st, rows, "Return", o) and act == 2)
+            ox.table_key(st, rows, "Right", o); ox.table_key(st, rows, "Right", o); ox.table_key(st, rows, "Right", o)
+            assert(st.col == 3, "column clamps at the last")
+            ox.table_key(st, rows, "space", o); assert(sorted == 3)
+            ox.table_key(st, rows, "Left", o); ox.table_key(st, rows, "s", o); assert(sorted == 2)
+            assert(not ox.table_key(st, rows, "x", o))
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

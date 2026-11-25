@@ -882,6 +882,15 @@ function ox.dropdown(ui, x, y, w, h, st, o)
     local _, v = norm(it)
     if v == st.value then cur_i = i end
   end
+  local function step(from, dir)   -- next enabled item in `dir` (stays put at the ends)
+    local i = from
+    while true do
+      i = i + dir
+      if i < 1 or i > #items then return from end
+      local it = items[i]
+      if not (type(it) == "table" and it.disabled) then return i end
+    end
+  end
   local function choose(i)
     local _, v = norm(items[i])
     if v ~= st.value then
@@ -900,7 +909,8 @@ function ox.dropdown(ui, x, y, w, h, st, o)
         local out = {}
         for i, it in ipairs(st._items) do
           local lab, v = norm(it)
-          out[i] = { label = lab, checked = (v == st.value), on_click = function() st._choose(i) end }
+          out[i] = { label = lab, checked = (v == st.value), disabled = type(it) == "table" and it.disabled or nil,
+                     on_click = function() st._choose(i) end }
         end
         return out
       end,
@@ -921,7 +931,7 @@ function ox.dropdown(ui, x, y, w, h, st, o)
   ox.textc(ui, x + w - 18, y, h, open and "▴" or "▾", { color = o.color or ox.theme.fg })
   if not off then ui:area(x, y, w, h, {
     click = function() st._menu:toggle({ x = x, y = y, w = w, h = h }) end,
-    wheel = function(d) if cur_i then choose(math.max(1, math.min(#items, cur_i + (d == "up" and -1 or 1)))) end end,
+    wheel = function(d) if cur_i then choose(step(cur_i, d == "up" and -1 or 1)) end end,
   }) end
   if o.focus and not off then
     local id = o.id or "dropdown"
@@ -929,7 +939,7 @@ function ox.dropdown(ui, x, y, w, h, st, o)
       function(dir, key)
         if st._menu.visible or #items == 0 then return end
         if key == "Up" or key == "Down" then dir = -dir end   -- Up = the item above
-        choose(math.max(1, math.min(#items, (cur_i or (dir > 0 and 0 or #items + 1)) + dir)))
+        choose(step(cur_i or (dir > 0 and 0 or #items + 1), dir))
       end)
     o.focus:ring(ui, id, x, y, w, h, r)
   end
@@ -2331,6 +2341,9 @@ function ox.list(ui, x, y, w, h, items, st, o)
     if (selected or hovered) and not off then ui:rect(rx, ry, rw, rhh, selected and (o.sel_color or ox.theme.pressed) or ox.theme.hover) end
     ox.textc(ui, rx + 8, ry, rhh, label(it), { color = off and "#606060" or (o.color or ox.theme.fg), maxw = rw - 16 })
   end
+  if #items == 0 and o.empty then   -- placeholder text (QML ListView `Text { visible: count == 0 }`)
+    ox.textc(ui, x + 8, y, rh, tostring(o.empty), { color = o.empty_color or "#808080", maxw = w - 16 })
+  end
   ox.scroll(ui, x, y, w, h, #items * rh, st, function(ui, cx, cy)
     local first = math.max(1, math.floor(st.offset / rh) + 1)
     local last = math.min(#items, math.ceil((st.offset + h) / rh))
@@ -2478,6 +2491,22 @@ function ox.table(ui, x, y, w, h, rows, st, o)
     end,
   })
 end
+-- ox.table_key(st, rows, name, {columns = n | cols, on_sort = fn(col), on_activate, page}) -> handled
+-- Keyboard for a focused table: Up / Down / Page / Home / End / Return as in ox.list_key; Left / Right pick a
+-- header column (st.col, shown by the caller if it wants), Space (or "s") sorts by it through on_sort(col).
+function ox.table_key(st, rows, name, o)
+  o = o or {}
+  local ncols = type(o.columns) == "table" and #o.columns or (o.columns or 1)
+  if name == "Left" or name == "Right" then
+    st.col = math.max(1, math.min(ncols, (st.col or 1) + (name == "Right" and 1 or -1)))
+    return true
+  elseif (name == "space" or name == "s") and o.on_sort then
+    o.on_sort(st.col or 1)
+    return true
+  end
+  return ox.list_key(st, rows, name, { on_activate = o.on_activate, page = o.page, sections = false })
+end
+
 function ox.table_sorted(rows, key, desc)
   local get = type(key) == "function" and key or function(r) return r[key] end
   local RANK = { number = 1, string = 2, boolean = 3 }

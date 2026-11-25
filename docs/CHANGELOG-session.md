@@ -1054,3 +1054,5 @@ Final pass: check-api found ox.table / ox.table_sorted missing from types/ox.lua
 ## Review of round 6 (fifth subagent) — fixed
 
 Undo / redo keys and late async pastes respect `readonly`; refused paste / IME input no longer clears the redo stack or drops the oldest undo step (the undo entry is only pushed once the input is accepted); string filters are ASCII character classes with a clear error for malformed patterns; a stale selection can't push IME text past `maxlength`; slider `snap` still reaches `max`; progress `label` functions returning nil draw nothing; readonly fields show no IME preedit. Test `review_round6_fixes`. Tests: 66.
+
+`ox.list{empty = "…"}` placeholder, dropdown items with `disabled = true` (menu greys them, wheel / arrows skip them), `ox.table_key` (list keys + Left/Right column + Space sorts). Tests: 68.

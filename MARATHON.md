@@ -128,6 +128,13 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Soak: examples/settings, 520 frames of scripted input, RSS 19.9 -> 20.0 MB, Lua heap flat
 - [x] Final pass: check-api (fixed missing table types), regress, all examples start, docs links resolve
 
+- [x] Fifth review pass fixed (readonly undo/paste, undo bookkeeping, filter policy, snap max, label nil)
+- [x] `ox.list{empty = "No results"}`: placeholder text when there are no items (launchers, notification lists)
+- [x] `ox.dropdown` items with `disabled = true` (greyed, unselectable) through ox.menu
+- [x] `ox.table_key(st, rows, name, o)`: list keys + Left/Right to move the sort column, Space to sort
+- [ ] `ox.menu` items with `icon` (image name / path drawn left of the label)
+- [ ] Test: dialog + dropdown + menu keyboard interplay under the focus helper (fuzz random key sequences, no errors)
+
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.
 2. Use `ox.list` / `ox.table` in the termshell launcher and the tutorial launcher (replaces hand-rolled scrolling).

@@ -420,10 +420,12 @@ function ox.scroll(ui, x, y, w, h, content_h, state, draw, o) end
 ---@param st {sel?: integer, offset?: number, colw?: number[]}
 ---@param o {columns: {title?: string, key?: any, get?: fun(row: any): any, w?: number, grow?: number, align?: "left"|"right"|"center", format?: fun(v: any, row: any): any}[], row_h?: number, header_h?: number, sort?: {col: integer, desc: boolean}, resizable?: boolean, min_col_w?: number, on_sort?: fun(col: integer), on_activate?: fun(row: any, i: integer), smooth?: boolean, redraw?: fun(), color?: ox.Color, header_color?: ox.Color}
 function ox.table(ui, x, y, w, h, rows, st, o) end
+---@param o? {columns?: integer|table, on_sort?: fun(col: integer), on_activate?: fun(row: any, i: integer), page?: integer} @return boolean handled
+function ox.table_key(st, rows, name, o) end
 ---@param key any|fun(row: any): any @return any[]
 function ox.table_sorted(rows, key, desc) end
 ---@param st {sel?: integer, offset?: number}
----@param o? {row_h?: number, label?: fun(item: any): string, on_activate?: fun(item: any, i: integer), draw_row?: fun(ui: ox.UI, item: any, x: number, y: number, w: number, h: number, selected: boolean, hovered: boolean), double_click?: boolean, on_reorder?: fun(from: integer, to: integer), color?: ox.Color, sel_color?: ox.Color}
+---@param o? {row_h?: number, label?: fun(item: any): string, on_activate?: fun(item: any, i: integer), draw_row?: fun(ui: ox.UI, item: any, x: number, y: number, w: number, h: number, selected: boolean, hovered: boolean), empty?: string, empty_color?: ox.Color, double_click?: boolean, on_reorder?: fun(from: integer, to: integer), color?: ox.Color, sel_color?: ox.Color}
 function ox.list(ui, x, y, w, h, items, st, o) end
 ---@return boolean handled
 function ox.list_key(st, items, name, o) end

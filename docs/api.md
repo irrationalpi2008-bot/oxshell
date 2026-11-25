@@ -272,7 +272,7 @@ drawn, `st = { sel, offset }` persists, a click selects and activates (with
 `double_click = true` only a double click activates). Call `ox.list_key`
 from the panel's `key` handler: Up/Down, Page_Up/Page_Down, Home/End move the
 selection and the next draw scrolls it into view; Return activates.
-Items `{ header = "Title" }` are section headers (dim, bold) and `{ disabled = true }` items are greyed-out: neither can be selected, clicked or activated, and keyboard moves jump over them.
+`empty = "No results"` is drawn when the list has no items. Items `{ header = "Title" }` are section headers (dim, bold) and `{ disabled = true }` items are greyed-out: neither can be selected, clicked or activated, and keyboard moves jump over them.
 With `on_reorder = fn(from, to)` rows can be dragged over each other; move the
 item in your array in the callback (the selection follows, and the click that
 ends a drag does not activate).
@@ -280,7 +280,7 @@ ends a drag does not activate).
 `ox.table(ui, x, y, w, h, rows, st, { columns = {{ title, key | get, w | grow, align, format }}, sort = { col, desc }, on_sort = fn(col), on_activate })`
 (QML `TableView`) is a header with click-to-sort arrows over a virtualised `ox.list` of rows;
 `ox.table_sorted(rows, key_or_fn, desc)` returns a stable sorted copy. You own the sorting:
-`on_sort` tells you the column, you re-sort and pass the new `sort`. Keyboard: `ox.list_key(st, rows, name, { on_activate })` works on the table's `st`. `resizable = true` lets the user drag the gap right of a header to set that column's width (kept in `st.colw`). See the Data tab of `examples/settings`.
+`on_sort` tells you the column, you re-sort and pass the new `sort`. Keyboard: `ox.table_key(st, rows, name, { columns = n, on_sort, on_activate })` (Up/Down/Page/Home/End/Return like `ox.list_key`, Left/Right choose a header column in `st.col`, Space sorts by it). `resizable = true` lets the user drag the gap right of a header to set that column's width (kept in `st.colw`). See the Data tab of `examples/settings`.
 
 `ox.menu{ parent = panel, items = {...} | fn() }` is a popup menu (QML
 `Menu`): items are `"-"` (separator) or `{ label, on_click, checked, disabled,
@@ -290,7 +290,7 @@ labels, submenus open on hover (and close after 250 ms on another item), and
 the keyboard works: Up/Down, Return/space, Right/Left into/out of submenus,
 Escape. See `examples/windows`.
 
-`ox.dropdown` (QML `ComboBox`) is a button showing the current value that
+`ox.dropdown` (QML `ComboBox`; items may be `{label, value, disabled = true}`) is a button showing the current value that
 opens an `ox.menu` below it with a checkmark on the selected item; `st.value`
 holds the selection (a string item is its own value). While focused and
 closed, Left/Right (or Up/Down) and the wheel step through the items.

@@ -423,3 +423,203 @@ function ox.scroll(ui, x, y, w, h, content_h, state, draw, o)
   end
 end
 
+-- ── text editing ────────────────────────────────────────────────────────────
+-- state = { text = "", cursor = 0, sel = nil }: cursor and sel (selection
+-- anchor) are codepoint indices 0..utf8.len(text). Pure functions, testable.
+local te = {}
+ox.te = te
+function te.len(s) return utf8.len(s) or #s end
+-- byte offset of codepoint index i (0-based) -> 1-based byte position
+local function bpos(s, i)
+  if i <= 0 then return 1 end
+  return utf8.offset(s, i + 1) or (#s + 1)
+end
+function te.sub(s, i, j) -- codepoints [i, j)
+  return s:sub(bpos(s, i), bpos(s, j) - 1)
+end
+local function is_word(c) return c:match("^[%w_]$") ~= nil or #c > 1 end
+local function chars(s)
+  local t = {}
+  for _, c in utf8.codes(s) do t[#t + 1] = utf8.char(c) end
+  return t
+end
+function te.word_left(s, i)
+  local c = chars(s)
+  while i > 0 and not is_word(c[i]) do i = i - 1 end
+  while i > 0 and is_word(c[i]) do i = i - 1 end
+  return i
+end
+function te.word_right(s, i)
+  local c = chars(s)
+  local n = #c
+  while i < n and not is_word(c[i + 1]) do i = i + 1 end
+  while i < n and is_word(c[i + 1]) do i = i + 1 end
+  return i
+end
+function te.range(st)
+  if st.sel == nil or st.sel == st.cursor then return nil end
+  return math.min(st.sel, st.cursor), math.max(st.sel, st.cursor)
+end
+function te.selected(st)
+  local a, b = te.range(st)
+  return a and te.sub(st.text, a, b) or ""
+end
+function te.insert(st, s)
+  local a, b = te.range(st)
+  a, b = a or st.cursor, b or st.cursor
+  st.text = te.sub(st.text, 0, a) .. s .. te.sub(st.text, b, te.len(st.text))
+  st.cursor = a + te.len(s)
+  st.sel = nil
+end
+local function delete_to(st, j)
+  local a, b = te.range(st)
+  if not a then a, b = math.min(st.cursor, j), math.max(st.cursor, j) end
+  st.text = te.sub(st.text, 0, a) .. te.sub(st.text, b, te.len(st.text))
+  st.cursor, st.sel = a, nil
+end
+local function move(st, to, shift)
+  if shift then st.sel = st.sel or st.cursor else st.sel = nil end
+  st.cursor = to
+  if st.sel == st.cursor then st.sel = nil end
+end
+
+-- ox.textedit(state, keyname, text, mods, {clipboard = {copy = fn(s), paste = fn(cb)},
+--             on_submit = fn(text), on_cancel = fn()}) -> "edit" | "move" | "submit" | "cancel" | nil
+-- Feed it the panel's key(name, text, mods) arguments. Clipboard defaults to
+-- wl-copy / wl-paste (paste is asynchronous).
+local default_clip = {
+  copy = function(s) ox.exec({ "wl-copy", "--", s }) end,
+  paste = function(cb) ox.run({ "wl-paste", "-n" }, function(out, code) if code == 0 then cb(out) end end) end,
+}
+function ox.textedit(st, name, text, mods, o)
+  o = o or {}
+  mods = mods or {}
+  st.text = st.text or ""
+  local n = te.len(st.text)
+  st.cursor = math.max(0, math.min(n, st.cursor or n))
+  if st.sel then st.sel = math.max(0, math.min(n, st.sel)) end
+  local ctrl, shift = mods.ctrl, mods.shift
+  local clip = o.clipboard or default_clip
+  if name == "Left" then
+    local a = te.range(st)
+    if a and not shift and not ctrl then move(st, a, false)
+    else move(st, ctrl and te.word_left(st.text, st.cursor) or math.max(0, st.cursor - 1), shift) end
+    return "move"
+  elseif name == "Right" then
+    local _, b = te.range(st)
+    if b and not shift and not ctrl then move(st, b, false)
+    else move(st, ctrl and te.word_right(st.text, st.cursor) or math.min(n, st.cursor + 1), shift) end
+    return "move"
+  elseif name == "Home" or name == "KP_Home" then move(st, 0, shift); return "move"
+  elseif name == "End" or name == "KP_End" then move(st, n, shift); return "move"
+  elseif name == "BackSpace" then
+    if te.range(st) then delete_to(st, st.cursor)
+    elseif st.cursor > 0 then delete_to(st, ctrl and te.word_left(st.text, st.cursor) or st.cursor - 1) end
+    return "edit"
+  elseif name == "Delete" or name == "KP_Delete" then
+    if te.range(st) then delete_to(st, st.cursor)
+    elseif st.cursor < n then delete_to(st, ctrl and te.word_right(st.text, st.cursor) or st.cursor + 1) end
+    return "edit"
+  elseif name == "Return" or name == "KP_Enter" then
+    if o.on_submit then o.on_submit(st.text) end
+    return "submit"
+  elseif name == "Escape" then
+    if o.on_cancel then o.on_cancel() end
+    return "cancel"
+  elseif ctrl and (name == "a" or name == "A") then
+    st.sel, st.cursor = 0, n
+    if n == 0 then st.sel = nil end
+    return "move"
+  elseif ctrl and (name == "c" or name == "C" or name == "x" or name == "X") then
+    local s = te.selected(st)
+    if s ~= "" then
+      clip.copy(s)
+      if name == "x" or name == "X" then delete_to(st, st.cursor); return "edit" end
+    end
+    return "move"
+  elseif ctrl and (name == "v" or name == "V") then
+    clip.paste(function(s)
+      s = s:gsub("[\r\n]+", " ")
+      te.insert(st, s)
+      if o.on_change then o.on_change(st.text) end
+    end)
+    return "edit"
+  elseif text and text ~= "" and not ctrl and not mods.alt and not mods.super then
+    te.insert(st, text)
+    return "edit"
+  end
+  return nil
+end
+
+-- Index of the codepoint boundary nearest to pixel offset px in s.
+local function hit(ui, s, px, topts)
+  local n = te.len(s)
+  local lo, hi = 0, n
+  while lo < hi do -- first boundary whose x >= px
+    local mid = (lo + hi) // 2
+    if ui:measure(te.sub(s, 0, mid), topts) < px then lo = mid + 1 else hi = mid end
+  end
+  if lo > 0 then
+    local a = ui:measure(te.sub(s, 0, lo - 1), topts)
+    local b = ui:measure(te.sub(s, 0, lo), topts)
+    if px - a < b - px then lo = lo - 1 end
+  end
+  return lo
+end
+
+-- ox.textfield(ui, x, y, w, h, state, {focused=true, placeholder, color, bg, border,
+--              accent, sel_color, size, font, pad=6, on_click=fn()})
+-- Draws the field; click / drag place the cursor and select. Keys go through
+-- ox.textedit from the panel's `key` handler. state.scroll keeps the
+-- horizontal offset when the text is wider than the field.
+function ox.textfield(ui, x, y, w, h, st, o)
+  o = o or {}
+  st.text = st.text or ""
+  local n = te.len(st.text)
+  st.cursor = math.max(0, math.min(n, st.cursor or n))
+  local focused = o.focused ~= false
+  local pad = o.pad or 6
+  local topts = { color = o.color or ox.theme.fg, size = o.size, font = o.font }
+  local inner = math.max(1, w - 2 * pad)
+  -- pointer input from the last event, resolved here where text can be measured
+  if st._px then
+    local i = hit(ui, st.text, st._px - (x + pad) + (st.scroll or 0), topts)
+    if st._press then st.sel, st._anchor = nil, i
+    elseif st._anchor and i ~= st._anchor then st.sel = st._anchor end
+    st.cursor = i
+    if st.sel == st.cursor then st.sel = nil end
+    st._px, st._press = nil, nil
+  end
+  local bg = o.bg or ox.theme.bg
+  ui:rrect(x, y, w, h, ox.theme.radius, bg)
+  ui:rrect(x, y, w, h, ox.theme.radius, focused and (o.accent or ox.theme.accent) or (o.border or ox.theme.track), 1)
+  local cx = ui:measure(te.sub(st.text, 0, st.cursor), topts)
+  local scroll = st.scroll or 0
+  if cx - scroll > inner - 1 then scroll = cx - inner + 1 end
+  if cx < scroll then scroll = cx end
+  local full = ui:measure(st.text, topts)
+  scroll = math.max(0, math.min(scroll, math.max(0, full - inner + 1)))
+  st.scroll = scroll
+  local _, lh = ui:measure("Ag", topts)
+  local ty = y + math.floor((h - lh) / 2)
+  local tx = x + pad - scroll
+  ui:clip(x + 1, y + 1, w - 2, h - 2)
+  local a, b = te.range(st)
+  if a and focused then
+    local sx = ui:measure(te.sub(st.text, 0, a), topts)
+    local ex = ui:measure(te.sub(st.text, 0, b), topts)
+    ui:rect(tx + sx, ty, ex - sx, lh, o.sel_color or ox.theme.pressed)
+  end
+  if st.text == "" and o.placeholder then
+    ui:text(x + pad, ty, o.placeholder, { color = o.placeholder_color or ox.theme.track, size = o.size, font = o.font })
+  else
+    ui:text(tx, ty, st.text, topts)
+  end
+  if focused then ui:rect(tx + cx, ty, 1, lh, o.accent or ox.theme.accent) end
+  ui:clip()
+  ui:area(x, y, w, h, {
+    click = function() if o.on_click then o.on_click() end end,
+    drag = function(mx) st._px = mx; if not st._dragging then st._dragging = true; st._press = true end end,
+    release = function() st._dragging = nil; st._anchor = nil end,
+  })
+end

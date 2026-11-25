@@ -1004,4 +1004,56 @@ mod tests {
         .unwrap();
     }
 
+    #[test]
+    fn textedit_state_machine() {
+        let l = lua();
+        l.load(
+            r##"
+            local clipboard = ""
+            local o = { clipboard = { copy = function(s) clipboard = s end, paste = function(cb) cb(clipboard) end } }
+            local function key(st, name, text, mods) return ox.textedit(st, name, text, mods or {}, o) end
+            local C, S, CS = { ctrl = true }, { shift = true }, { ctrl = true, shift = true }
+            local st = { text = "" }
+            for _, ch in ipairs({ "h", "é", "l", "l", "ö" }) do assert(key(st, ch, ch) == "edit") end
+            assert(st.text == "héllö" and st.cursor == 5)
+            key(st, "Left"); key(st, "Left"); assert(st.cursor == 3)
+            key(st, "BackSpace"); assert(st.text == "hélö" and st.cursor == 2, st.text)
+            key(st, "Delete"); assert(st.text == "héö" and st.cursor == 2)
+            key(st, "Home"); assert(st.cursor == 0); key(st, "End"); assert(st.cursor == 3)
+            -- shift selection, typing replaces it
+            key(st, "Left", nil, S); key(st, "Left", nil, S)
+            assert(ox.te.selected(st) == "éö", ox.te.selected(st))
+            key(st, "x", "x"); assert(st.text == "hx" and st.cursor == 2 and st.sel == nil)
+            -- Left with a selection collapses to its start
+            key(st, "Home", nil, S); key(st, "Left"); assert(st.cursor == 0 and st.sel == nil)
+            -- words
+            st = { text = "foo bar_baz  qux", cursor = 16 }
+            key(st, "Left", nil, C); assert(st.cursor == 13, st.cursor)
+            key(st, "Left", nil, C); assert(st.cursor == 4, st.cursor)
+            key(st, "Right", nil, C); assert(st.cursor == 11, st.cursor)
+            key(st, "BackSpace", nil, C); assert(st.text == "foo   qux" and st.cursor == 4, st.text)
+            key(st, "Delete", nil, C); assert(st.text == "foo " and st.cursor == 4, "[" .. st.text .. "]")
+            key(st, "Left", nil, CS); assert(ox.te.selected(st) == "foo ")
+            -- clipboard
+            key(st, "a", "a", C); assert(st.sel == 0 and st.cursor == 4)
+            key(st, "c", "c", C); assert(clipboard == "foo " and st.text == "foo ")
+            key(st, "x", "x", C); assert(st.text == "" and st.cursor == 0)
+            key(st, "v", "v", C); key(st, "v", "v", C); assert(st.text == "foo foo " and st.cursor == 8)
+            clipboard = "a\nb"; key(st, "v", "v", C); assert(st.text == "foo foo a b")
+            -- ctrl/alt chords don't insert; submit / cancel
+            assert(key(st, "q", "q", C) == nil and st.text == "foo foo a b")
+            local sub; o.on_submit = function(t) sub = t end
+            assert(key(st, "Return") == "submit" and sub == "foo foo a b")
+            assert(key(st, "Escape") == "cancel")
+            -- out-of-range cursor from outside is clamped, empty text edge cases
+            st = { text = "ab", cursor = 99, sel = -4 }
+            key(st, "BackSpace"); assert(st.text == "" and st.cursor == 0)
+            st = { text = "" }
+            key(st, "BackSpace"); key(st, "Delete"); key(st, "Left", nil, C); key(st, "a", "a", C)
+            assert(st.text == "" and st.cursor == 0 and st.sel == nil)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
 }

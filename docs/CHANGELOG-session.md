@@ -89,3 +89,21 @@ Baseline (termshell, nested):
   `ox.button`, `ox.slider`, `ox.toggle`, `ox.progress`, `ox.scroll`.
 - `examples/widgets`: gallery of every widget (screenshot checked nested).
 - Tests: flex math + row/col boxes, widget handler behaviour (Lua via mlua).
+
+## Phase 4 — text input
+
+- `ox.textedit(state, name, text, mods, opts)`: pure editing state machine
+  (codepoint cursor/selection, word moves/deletes, Shift selection, Ctrl+A,
+  Ctrl+C/X/V through wl-copy/wl-paste or an injected clipboard, submit/cancel).
+- `ox.textfield(...)`: draws text, cursor, selection; horizontal scrolling
+  keeps the cursor visible; click places the cursor, drag selects (pointer
+  positions are resolved in the next draw because `ui:measure` only exists
+  during draw). Prefix measuring goes through the shaped-line cache; each
+  distinct prefix is shaped once and dropped after 8 unused frames.
+- Not wired into the termshell launcher: its input is append-only with an
+  inline `run ❯ query` prompt and Ctrl+U; a textfield would change both look
+  and behaviour, so it ships in `examples/widgets` only.
+- Tested: Lua unit test of the state machine; nested, wtype into the widgets
+  panel (exclusive keyboard, nested compositor only): UTF-8 deletes, typing
+  "✓", Ctrl+Left, Shift selection, long text scrolls horizontally.
+- IME (text-input-v3) is out of scope (documented).

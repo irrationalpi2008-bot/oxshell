@@ -123,6 +123,26 @@ Widgets are stateless: keep values in your own tables and update them in
 `on_change`. `ox.scroll` ends with `ui:clip()` (clips don't nest), so don't put
 one clipped widget inside another. See `examples/widgets`.
 
+### Text input
+
+```lua
+local field = { text = "", cursor = 0 }            -- cursor / sel are codepoint indices
+ox.textfield(ui, x, y, w, h, field, { focused = true, placeholder, color, bg, border,
+             accent, sel_color, size, font, pad = 6, on_click = fn() })
+-- in the panel's key handler:
+ox.textedit(field, name, text, mods, { on_submit = fn(text), on_cancel = fn(),
+            on_change = fn(text), clipboard = { copy = fn(s), paste = fn(cb) } })
+  -> "edit" | "move" | "submit" | "cancel" | nil
+```
+
+Keys: Left/Right (Ctrl = by word), Home/End, Shift + movement selects,
+BackSpace/Delete (Ctrl = word), Ctrl+A, Ctrl+C/X/V (`wl-copy` / `wl-paste`;
+paste is asynchronous and calls `on_change`), Return, Escape, printable text
+replaces the selection. Click places the cursor, drag selects. The field
+scrolls horizontally to keep the cursor visible (`field.scroll`). Helpers for
+your own editors: `ox.te.len/sub/insert/range/selected/word_left/word_right`.
+IME / text-input-v3 is not supported.
+
 ## Timers, processes, sockets
 
 ```lua

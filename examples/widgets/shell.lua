@@ -22,7 +22,7 @@ panel = ox.panel{
   margin = { top = 40, left = 40 }, keyboard = "exclusive", layer = "overlay",  -- Esc quits
   key = function(name, text, mods)
     if name == "Escape" then return ox.quit() end
-    if st.focus and ox.textedit then ox.textedit(st.field, name, text, mods) end
+    if st.focus then ox.textedit(st.field, name, text, mods) end
   end,
   draw = function(ui)
     ui:rrect(0, 0, ui.w, ui.h, 8, "#1a1b26")
@@ -73,7 +73,7 @@ panel = ox.panel{
         }, { x = x, y = y, w = w, h = h, spacing = 8 })
       end },
       { h = 10, draw = function(ui, x, y, w, h) ox.progress(ui, x, y + 3, w, 4, st.volume) end },
-      ox.textfield and { h = 28, draw = function(ui, x, y, w, h)
+      { h = 28, draw = function(ui, x, y, w, h)
         ox.textfield(ui, x, y, w, h, st.field, { focused = st.focus, placeholder = "type here",
           on_click = function() st.focus = true end })
       end },

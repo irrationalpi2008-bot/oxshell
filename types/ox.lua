@@ -99,6 +99,7 @@ function UI:ime_cursor(x, y, w, h) end
 ---@field passthrough? boolean
 ---@field lazy? boolean
 ---@field reactive? boolean
+---@field blur? boolean|{x: number, y: number, w: number, h: number}[]
 ---@field visible? boolean
 
 ---@class ox.WindowOpts: ox.PanelOpts

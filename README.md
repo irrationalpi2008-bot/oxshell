@@ -132,7 +132,7 @@ Editing any `.lua` file in the config directory hot-reloads the shell.
 | fractional scaling                | `wp_fractional_scale_v1` + `wp_viewporter`            |
 
 Drawing covers rects, rounded rects, circles, linear gradients, drop
-shadows, images (icons, PNG/JPEG/WebP/SVG, cover/contain, rounded corners),
+shadows, compositor-side background blur (`blur = true`), images (icons, PNG/JPEG/WebP/SVG, cover/contain, rounded corners),
 text with bold/italic, mixed-style spans and Pango-style markup.
 
 Plus, beyond Quickshell's core: flex layout (`ox.row` / `ox.col`), widgets
@@ -166,7 +166,8 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 
 ## Not (yet) included
 
-Native PipeWire bindings (`ox.audio` drives `pactl`), live screencopy views, blur of live content, arbitrary transforms,
+Native PipeWire bindings (`ox.audio` drives `pactl`), live screencopy views, arbitrary transforms, blur on compositors without
+ext-background-effect (niri has it: `blur = true`),
 GPU rendering, Wi-Fi enterprise / VPN setup (use nmcli or nm-connection-editor).
 
 ## Layout

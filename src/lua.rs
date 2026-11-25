@@ -82,6 +82,9 @@ pub struct PanelOpts {
     pub gravity: String,
     pub offset: (i32, i32),
     pub grab: bool,
+    /// compositor-side background blur (ext-background-effect): None = off,
+    /// Some(empty) = whole surface, else these logical rects
+    pub blur: Option<Vec<[i32; 4]>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -401,7 +404,23 @@ pub fn parse_opts(t: &Table, base: Option<PanelOpts>) -> mlua::Result<PanelOpts>
         gravity: String::new(),
         offset: (0, 0),
         grab: true,
+        blur: None,
     });
+    match t.get::<Value>("blur")? {
+        Value::Boolean(b) => o.blur = b.then(Vec::new),
+        Value::Table(list) => {
+            let mut rects = vec![];
+            for r in list.sequence_values::<Table>() {
+                let r = r?;
+                let g = |k: &str, i: i64| -> mlua::Result<i32> {
+                    Ok(r.get::<Option<f64>>(k)?.or(r.get::<Option<f64>>(i)?).unwrap_or(0.0).round() as i32)
+                };
+                rects.push([g("x", 1)?, g("y", 2)?, g("w", 3)?, g("h", 4)?]);
+            }
+            o.blur = Some(rects);
+        }
+        _ => {}
+    }
     if let Some(v) = t.get::<Option<String>>("title")? {
         o.title = v;
     }
@@ -518,6 +537,7 @@ impl UserData for PanelRef {
                 && o.keyboard == old.keyboard
                 && o.passthrough == old.passthrough;
             let changed = o.width != old.width || o.height != old.height || o.margin != old.margin || o.exclusive != old.exclusive;
+            let blur_changed = o.blur != old.blur;
             *this.0.opts.borrow_mut() = o;
             if let Some(k) = t.get::<Option<Function>>("key")? {
                 *this.0.on_key.borrow_mut() = Some(lua.create_registry_value(k)?);
@@ -532,6 +552,8 @@ impl UserData for PanelRef {
                 host(lua).cmds.push(Cmd::Sync(this.0.id));
             } else if changed {
                 host(lua).cmds.push(Cmd::Resize(this.0.id));
+            } else if blur_changed {
+                host(lua).cmds.push(Cmd::Redraw(this.0.id));
             }
             Ok(())
         });

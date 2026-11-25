@@ -57,6 +57,9 @@ use smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::ZwpTextInputManagerV3,
     zwp_text_input_v3::{ContentHint, ContentPurpose},
 };
+use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::client::{
+    ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
+};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -121,6 +124,8 @@ struct Panel {
     /// when both buffers were first found held by the compositor
     busy_since: Option<Instant>,
     inhibitor: Option<ZwpIdleInhibitorV1>,
+    /// background blur object and the region last sent (surface px rects)
+    blur: Option<(ExtBackgroundEffectSurfaceV1, Vec<[i32; 4]>)>,
 }
 
 struct PanelBuf {
@@ -133,6 +138,9 @@ impl Drop for Panel {
     fn drop(&mut self) {
         if let Some(i) = self.inhibitor.take() {
             i.destroy();
+        }
+        if let Some((b, _)) = self.blur.take() {
+            b.destroy();
         }
         if let Some((f, vp)) = self.frac.take() {
             vp.destroy();
@@ -221,6 +229,7 @@ pub struct App {
     pub toplevels: crate::extras::Toplevels,
     pub clip: crate::clipboard::Clip,
     ti_mgr: Option<ZwpTextInputManagerV3>,
+    blur_mgr: Option<ExtBackgroundEffectManagerV1>,
     pub ime: crate::extras::Ime,
     pub workspaces: crate::extras::Workspaces,
     screencopy: Option<ZwlrScreencopyManagerV1>,
@@ -300,6 +309,7 @@ impl App {
                 ..Default::default()
             },
             ti_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
+            blur_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
             ime: Default::default(),
             clip: crate::clipboard::Clip::new(globals.bind(qh, 1..=2, NoEvents).ok()),
             idle_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
@@ -417,6 +427,7 @@ impl App {
             bufs: vec![],
             busy_since: None,
             inhibitor: None,
+            blur: None,
         }
     }
 
@@ -857,7 +868,8 @@ impl App {
         self.ime_rect(i, frame.ime_cursor);
         let (pw, ph) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
         let p = &mut self.panels[i];
-        if p.prev_geom == (pw, ph, scale) && frame::same_ops(&p.prev_ops, &frame.ops) {
+        let blur_same = blur_want(p, w, h) == p.blur.as_ref().map(|(_, r)| r.clone());
+        if blur_same && p.prev_geom == (pw, ph, scale) && frame::same_ops(&p.prev_ops, &frame.ops) {
             // nothing visible changed: no rasterize, no commit, no frame
             // callback (idle panels go fully quiet). Handlers may be new
             // closures, so the hit areas are still replaced.
@@ -876,7 +888,7 @@ impl App {
         } else {
             frame::diff(&p.prev_ops, &p.prev_bounds, &frame.ops, &bounds, ipw, iph)
         };
-        if damage == frame::Damage::none() {
+        if damage == frame::Damage::none() && blur_same {
             // ops changed but nothing visible did (e.g. only off-panel or fully
             // clipped ops): same as an identical frame
             p.areas = frame.areas;
@@ -971,6 +983,33 @@ impl App {
             h.stats = self.stats;
         }
         surf.frame(&self.qh, FrameCallbackData(surf.clone()));
+        // background blur: double-buffered state, goes out with this commit
+        let want = blur_want(p, w, h);
+        let have = p.blur.as_ref().map(|(_, r)| r.clone());
+        if want != have {
+            match (want, self.blur_mgr.as_ref()) {
+                (Some(rects), Some(m)) => {
+                    let eff = match p.blur.take() {
+                        Some((e, _)) => e,
+                        None => m.get_background_effect(surf, &self.qh, NoEvents),
+                    };
+                    if let Ok(reg) = Region::new(&self.compositor) {
+                        for r in &rects {
+                            reg.add(r[0], r[1], r[2], r[3]);
+                        }
+                        eff.set_blur_region(Some(reg.wl_region()));
+                    }
+                    p.blur = Some((eff, rects));
+                }
+                (None, _) => {
+                    if let Some((e, _)) = p.blur.take() {
+                        e.set_blur_region(None);
+                        e.destroy();
+                    }
+                }
+                (Some(_), None) => {}
+            }
+        }
         let _ = buffer.attach_to(surf);
         p.layer.commit();
         p.areas = frame.areas;
@@ -1084,6 +1123,11 @@ impl App {
             Err(e) => format!("error: {e}"),
         }
     }
+}
+
+/// Blur rects a panel asks for (surface coordinates), None = no blur.
+fn blur_want(p: &Panel, w: u32, h: u32) -> Option<Vec<[i32; 4]>> {
+    p.spec.opts.borrow().blur.clone().map(|r| if r.is_empty() { vec![[0, 0, w as i32, h as i32]] } else { r })
 }
 
 fn edge_anchor(s: &str) -> xdg_positioner::Anchor {

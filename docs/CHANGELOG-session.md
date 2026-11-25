@@ -519,3 +519,12 @@ services (python/Gio) on the sandbox's private bus via
 `OXSHELL_BLUEZ_BUS=session` / `OXSHELL_NM_BUS=session` — every D-Bus action
 arrived with the right arguments and the state followed. Not tested:
 `connect_wifi` (it would talk to the real NetworkManager).
+
+## Background blur
+
+Panel option `blur = true | {{x, y, w, h}, ...}` asks the compositor to blur
+what's behind the surface (ext-background-effect-v1, niri supports it). The
+region is double-buffered with the next commit; changing it with `p:set{}`
+forces a commit even when the drawn frame is identical; the effect object
+is destroyed before its surface. Tested nested: translucent panel over the
+render gallery, blurred vs not.

@@ -41,6 +41,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `TextField` / `TextInput` | `ox.textfield` + `ox.textedit` (+ `ox.textedit_ime` for input methods) |
 | `Slider`, `Switch`, `Button`, `ProgressBar` | `ox.slider`, `ox.toggle`, `ox.button`, `ox.progress` |
 | `layer.effect: DropShadow` | `ox.shadow(ui, ...)` before the box |
+| background blur (Hyprland `layerrule = blur`) | `blur = true` on the panel (ext-background-effect, e.g. niri) |
 | `ClippingRectangle` | `ui:push_clip` / `ui:pop_clip` (rectangular), `{radius}` on images |
 | `NumberAnimation`, `Behavior on x` | `ox.animate(ms, fn(t), { ease })` updating your state |
 | property bindings | read state in `draw`; for reactive panels use `ox.state{}` |
@@ -137,6 +138,6 @@ ox.every(30000, function() end)  -- minute clock
 
 ## What's still missing
 
-GPU-only effects (live blur of what's behind a panel, shaders, arbitrary
-transforms), live screencopy views (only stills), and native PipeWire bindings (`ox.audio` uses
+GPU-only effects (shaders, arbitrary transforms; background blur needs a
+compositor with ext-background-effect), live screencopy views (only stills), and native PipeWire bindings (`ox.audio` uses
 `pactl`). See the README's "Not (yet) included".

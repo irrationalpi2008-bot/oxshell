@@ -35,6 +35,8 @@ local p = ox.panel{
   passthrough = false,                -- empty input region (click-through)
   lazy = false,                       -- only redraw on panel:redraw(); single fresh buffer (wallpapers)
   reactive = false,                   -- redraw only when ox.state keys read by draw change (see below)
+  blur = false,                       -- true or {{x, y, w, h}, ...}: compositor blurs what's behind
+                                      -- (ext-background-effect; draw translucent colours to see it)
   visible = true,
 }
 p:show()  p:hide()  p:toggle() -> bool  p.visible  p.id

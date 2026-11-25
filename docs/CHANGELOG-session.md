@@ -309,3 +309,15 @@ long-running `pactl subscribe`; device/server events re-read everything
   received real prompts; the attempt was blocked by the tool's permission
   policy and I didn't work around it. Needs a manual check:
   `oxshell -p examples/polkit` then `pkexec true` (cancel or type your password).
+
+## termshell: events instead of polling
+
+`examples/termshell/sys.lua` takes volume from `ox.audio` events and the
+network from `ox.network` (connection name, same text nmcli showed), and
+reads brightness from /sys/class/backlight directly. The old wpctl /
+brightnessctl / nmcli polling stays as the fallback when those services are
+missing. Before: 2 processes every 2 s + nmcli every 10 s (~1.1 spawns/s);
+now: one long-lived `pactl subscribe` and no periodic spawns. `ox.audio`
+only re-reads playback streams when `watch_streams = true` (stream events
+arrive ~1/s during playback). Checked nested with PULSE_SERVER pointed at the
+real PipeWire (read-only): vol 36 %, wlan connection name shown.

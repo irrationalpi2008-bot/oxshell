@@ -387,6 +387,7 @@ local audio = require("ox.audio")      -- audio.sink / audio.source {name, descr
                                         -- audio.set_volume(v [, "sink"|"source"|name]), audio.change_volume(d), audio.set_muted(b),
                                         -- audio.toggle_muted(), audio.set_default(name), audio.set_stream_volume(i, v),
                                         -- audio.set_stream_muted(i, b), audio.move_stream(i, sink)   events: ox.on("audio", fn(A))
+                                        -- audio.watch_streams = true keeps audio.streams live (off by default)
 local net = require("ox.network")      -- net.available, net.state ("connected"|"connecting"|"disconnected"|...),
                                         -- net.connectivity ("full"|"limited"|"portal"|"none"), net.wifi_enabled,
                                         -- net.primary {id, type = "wifi"|"ethernet"|"vpn"|..., device},

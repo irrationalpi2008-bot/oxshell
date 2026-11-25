@@ -1,5 +1,7 @@
--- System stats. /proc and /sys are read directly from Lua (no shell per tick);
--- only volume / brightness / network shell out.
+-- System stats. /proc and /sys are read directly from Lua (no process per
+-- tick). Volume and network come from events (ox.audio: pactl subscribe;
+-- ox.network: NetworkManager signals); wpctl / nmcli polling is only the
+-- fallback when those services aren't there.
 local S = {
   cpu = 0, mem = 0, mem_gb = 0,
   battery = -1, bat_status = "",
@@ -15,6 +17,35 @@ local prev_tot, prev_idle
 local function first_line(p)
   local s = ox.read(p)
   return s and s:match("[^\n]*")
+end
+
+local bl_dir
+for _, n in ipairs(ox.ls("/sys/class/backlight")) do
+  local d = "/sys/class/backlight/" .. n
+  if ox.exists(d .. "/max_brightness") then bl_dir = d; break end
+end
+
+local audio_ok, A = pcall(require, "ox.audio")
+local net_ok, NM = pcall(require, "ox.network")
+if audio_ok then
+  ox.on("audio", function(a)
+    if a.available and a.sink then
+      S.volume = math.floor(a.sink.volume * 100 + 0.5)
+      S.muted = a.sink.muted
+    end
+  end)
+end
+if net_ok then
+  ox.on("network", function(n)
+    if not n.available then return end
+    local p = n.primary
+    if p and n.state == "connected" then
+      S.net_type = p.type
+      S.net = p.id or ""   -- connection name, like nmcli's CONNECTION column
+    else
+      S.net, S.net_type = "", ""
+    end
+  end)
 end
 
 local bat_dir
@@ -55,20 +86,28 @@ local function poll()
   end
   S.uptime_sec = math.floor(tonumber((first_line("/proc/uptime") or "0"):match("^[%d.]+")) or 0)
 
-  ox.run({ "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@" }, function(out)
-    local v = out:match("Volume:%s*([%d.]+)")
-    if v then
-      S.volume = math.floor(tonumber(v) * 100 + 0.5)
-      S.muted = out:find("MUTED") ~= nil
-    end
-  end)
-  ox.run({ "brightnessctl", "-m" }, function(out)
-    local b = out:match("^[^,]*,[^,]*,[^,]*,(%d+)%%")
-    if b then S.brightness = tonumber(b) end
-  end)
+  if not (audio_ok and A.available) then
+    ox.run({ "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@" }, function(out)
+      local v = out:match("Volume:%s*([%d.]+)")
+      if v then
+        S.volume = math.floor(tonumber(v) * 100 + 0.5)
+        S.muted = out:find("MUTED") ~= nil
+      end
+    end)
+  end
+  if bl_dir then
+    local cur, max = tonumber(first_line(bl_dir .. "/brightness")), tonumber(first_line(bl_dir .. "/max_brightness"))
+    if cur and max and max > 0 then S.brightness = math.floor(cur * 100 / max + 0.5) end
+  else
+    ox.run({ "brightnessctl", "-m" }, function(out)
+      local b = out:match("^[^,]*,[^,]*,[^,]*,(%d+)%%")
+      if b then S.brightness = tonumber(b) end
+    end)
+  end
 end
 
 local function net()
+  if net_ok and NM.available then return end
   ox.run({ "nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device" }, function(out)
     S.net, S.net_type = "", ""
     for _, l in ipairs(ox.lines(out)) do

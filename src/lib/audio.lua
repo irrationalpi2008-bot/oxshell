@@ -9,8 +9,11 @@
 --   A.set_default(name)          -- sink or source name
 --   A.set_stream_volume(index, v)  A.set_stream_muted(index, bool)  A.move_stream(index, sink_name)
 --   A.refresh()
+--   A.watch_streams = true   -- keep A.streams live (stream events are frequent
+--                            -- during playback; off by default: streams are then
+--                            -- only re-read with device/server changes)
 -- Fires ox.emit("audio", A) after every change.
-local A = { available = false, sink = nil, source = nil, sinks = {}, sources = {}, streams = {} }
+local A = { available = false, sink = nil, source = nil, sinks = {}, sources = {}, streams = {}, watch_streams = false }
 
 local function vol(v)
   local sum, n = 0, 0
@@ -123,7 +126,8 @@ end)
 local function subscribe()
   ox.spawn({ "pactl", "subscribe" }, {
     line = function(l)
-      if l:find("sink%-input") then streams_later()
+      if l:find("sink%-input") then
+        if A.watch_streams then streams_later() end
       elseif l:find("sink") or l:find("source") or l:find("server") or l:find("card") then full_later() end
     end,
     exit = function() A.available = false; ox.emit("audio", A); ox.timer(5000, subscribe) end,

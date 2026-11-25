@@ -64,6 +64,20 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Smooth touchpad scrolling: `scroll(dx, dy, notched)` area handler; `ox.scroll` pixel-exact on touchpads
 - [x] `ox.list` / `ox.list_key`: virtualised list view with keyboard selection (QML ListView)
 - [x] `ox.tooltip` + `ui:pointer()` (hover delay; non-grabbing popup so bar tooltips extend below the bar); minimal uses it on tray icons + clock
+- [x] `ox.menu{parent, items}`: popup menus with separators, checkmarks, disabled items, shortcuts, hover submenus, keyboard (QML Menu); windows example uses it
+- [ ] `ox.dropdown` (combo box) built on ox.menu (QML ComboBox)
+- [ ] `ox.checkbox` / `ox.radio` widgets, focusable (QML CheckBox / RadioButton)
+- [ ] `ox.textarea`: multi-line text editing (wrap, Up/Down by visual line, scroll) (QML TextArea)
+- [ ] Vertical `ox.slider{vertical = true}` (volume OSD-style)
+- [ ] examples/widgets: show the new controls (menu button, dropdown, checkbox, radio, textarea, tooltip)
+
+## Next session — start here
+1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).
+2. `ox.dropdown` on top of `ox.menu` (selected value shown on the button, checkmark on current item).
+3. `ox.checkbox` / `ox.radio`, registered with `ox.focus`.
+4. `ox.textarea` (biggest item: wrap, visual-line Up/Down, scroll-follow cursor, IME).
+5. Vertical slider, then refresh examples/widgets with all new controls and `contrib/regress.sh --update`.
+6. Optional: use `ox.list` in the tutorial launcher / termshell launcher; deferred drag-and-drop.
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

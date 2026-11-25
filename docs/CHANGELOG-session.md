@@ -858,3 +858,12 @@ the parent instance under the pointer first, then the one clicked last.
 full date on the clock. Nested: popup appears after the delay, the compositor
 slides it on screen, it hides on leave, a 0.2 s pass shows nothing. Unit test
 for delay / reset / edge placement.
+
+## Menus
+
+`ox.menu{parent, items}` (QML `Menu`): separators, checkmarks, disabled
+items, shortcuts, submenus (hover opens, 250 ms rest elsewhere closes),
+keyboard navigation, auto width. examples/windows now uses it; the
+windows-menu golden was regenerated. Nested: menu renders, clicking
+"Suspend" sets `picked` and closes the menu. Keyboard/submenu paths not
+yet exercised nested and there is no unit test yet.

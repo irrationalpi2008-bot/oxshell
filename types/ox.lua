@@ -378,6 +378,15 @@ function ox.list_key(st, items, name, o) end
 ---@param o? {parent?: ox.Panel, delay?: number, size?: number, color?: ox.Color, bg?: ox.Color, border?: ox.Color}
 ---@return boolean shown
 function ox.tooltip(ui, x, y, w, h, text, o) end
+---@class ox.Menu
+---@field visible boolean
+---@field subs table<integer, ox.Menu>
+---@field open fun(self: ox.Menu, rect?: {x: number, y: number, w: number, h: number})
+---@field toggle fun(self: ox.Menu, rect?: {x: number, y: number, w: number, h: number})
+---@field close fun(self: ox.Menu)
+---@param o {parent: ox.Panel, items: table|fun(): table, anchor?: string, gravity?: string, offset?: number[], width?: number, row_h?: number, bg?: ox.Color, fg?: ox.Color, dim?: ox.Color, hover?: ox.Color, accent?: ox.Color, on_close?: fun()}
+---@return ox.Menu
+function ox.menu(o) end
 ---@param st ox.TextState
 function ox.textfield(ui, x, y, w, h, st, o) end
 ---@class ox.Focus

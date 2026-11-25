@@ -12,44 +12,28 @@ local bar = ox.panel{
   namespace = "windows-demo", anchor = "top left right", height = 28, exclusive = true,
   draw = function(ui)
     ui:rect(0, 0, ui.w, ui.h, C.bg)
-    ox.button(ui, 4, 3, 80, 22, { label = "menu ▾", on_click = function() menu:toggle() end })
+    ox.button(ui, 4, 3, 80, 22, { label = "menu ▾", on_click = function() menu:toggle({ x = 4, y = 3, w = 80, h = 22 }) end })
     ox.button(ui, 90, 3, 100, 22, { label = "settings", on_click = function() settings:toggle() end })
     ox.textc(ui, 200, 0, ui.h, "picked: " .. S.picked, { color = C.dim })
   end,
 }
 
-local items = { "Lock", "Suspend", "Reboot", "Shutdown", "Log out", "More ▸" }
-local more = { "Hibernate", "Firmware setup" }
-local sub
-menu = ox.popup{
+local function pick(it) S.picked = it.label end
+-- ox.menu: a popup under the button, with a submenu ("More") that opens on hover
+menu = ox.menu{
   parent = bar,
-  rect = { x = 4, y = 3, w = 80, h = 22 },  -- the button, in bar coordinates
-  anchor = "bottom left", gravity = "bottom right", offset = { 0, 4 },
-  width = 160, height = #items * 26 + 8,
-  draw = function(ui)
-    ui:rrect(0, 0, ui.w, ui.h, 6, C.panel)
-    for i, name in ipairs(items) do
-      ox.button(ui, 4, 4 + (i - 1) * 26, ui.w - 8, 24, { label = name, bg = C.panel,
-        on_click = function()
-          if name == "More ▸" then sub:toggle() else S.picked = name; menu:hide() end
-        end })
-    end
-  end,
-  close = function() end, -- dismissed by an outside click
-}
--- a popup of a popup: opens to the right of the "More ▸" item
-sub = ox.popup{
-  parent = menu,
-  rect = { x = 4, y = 4 + (#items - 1) * 26, w = 152, h = 24 },
-  anchor = "right", gravity = "bottom right",
-  width = 150, height = #more * 26 + 8,
-  draw = function(ui)
-    ui:rrect(0, 0, ui.w, ui.h, 6, C.hover)
-    for i, name in ipairs(more) do
-      ox.button(ui, 4, 4 + (i - 1) * 26, ui.w - 8, 24, { label = name, bg = C.hover,
-        on_click = function() S.picked = name; menu:hide() end })
-    end
-  end,
+  items = function() return {
+    { label = "Lock", shortcut = "Super+L", on_click = pick },
+    { label = "Suspend", on_click = pick },
+    { label = "Reboot", on_click = pick },
+    { label = "Shutdown", disabled = true },
+    "-",
+    { label = "Dark theme", checked = S.dark, on_click = function() S.dark = not S.dark end },
+    { label = "More", items = {
+      { label = "Hibernate", on_click = pick },
+      { label = "Firmware setup", on_click = pick },
+    } },
+  } end,
 }
 
 settings = ox.window{
@@ -88,6 +72,6 @@ settings = ox.window{
 }
 
 ox.ipc("demo", {
-  state = function() return { picked = S.picked, menu = menu.visible, sub = sub.visible, settings = settings.visible,
+  state = function() return { picked = S.picked, menu = menu.visible, sub = menu.subs[7] ~= nil and menu.subs[7].visible, settings = settings.visible,
                               vol = S.vol, text = S.field.text } end,
 })

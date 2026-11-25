@@ -253,6 +253,14 @@ drawn, `st = { sel, offset }` persists, a click selects and activates (with
 from the panel's `key` handler: Up/Down, Page_Up/Page_Down, Home/End move the
 selection and the next draw scrolls it into view; Return activates.
 
+`ox.menu{ parent = panel, items = {...} | fn() }` is a popup menu (QML
+`Menu`): items are `"-"` (separator) or `{ label, on_click, checked, disabled,
+shortcut, items = submenu }`. `m:open(rect)` / `m:toggle(rect)` show it under
+`rect` (parent coordinates); `m:close()`, `m.visible`. It grows to fit its
+labels, submenus open on hover (and close after 250 ms on another item), and
+the keyboard works: Up/Down, Return/space, Right/Left into/out of submenus,
+Escape. See `examples/windows`.
+
 `ox.tooltip` shows `text` (may contain `\n`) once the pointer has rested on
 the box for `delay` ms. With `parent` set to the panel being drawn it is a
 non-grabbing popup below the box, so bar tooltips can extend past the bar;

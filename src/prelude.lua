@@ -1251,3 +1251,179 @@ function ox.tooltip(ui, x, y, w, h, text, o)
   end
   return true
 end
+
+-- ── menu ────────────────────────────────────────────────────────────────────
+-- local m = ox.menu{ parent = panel, items = {...} or fn() -> {...},
+--   anchor = "bottom left", gravity = "bottom right", offset = {0, 4},
+--   width = 160 (minimum; grows to fit), row_h = 26, bg, fg, dim, hover, accent, on_close }
+-- items: "-" (separator) | { label, on_click = fn(), checked = bool, disabled = bool,
+--                            shortcut = "Ctrl+Q", items = submenu (table or fn) }
+-- m:open({x, y, w, h})   -- rect in parent coordinates (e.g. the button)
+-- m:toggle(rect), m:close(), m.visible
+-- Keyboard: Up/Down, Return/space, Right opens a submenu, Left/Escape closes.
+-- Submenus open on hover and close after the pointer rests on another item.
+local menu_pad, menu_sep = 4, 9
+function ox.menu(o)
+  local M = { o = o, sel = nil, subs = {}, items = {}, w = o.width or 160 }
+  M.root = o._root or M
+  local rh = o.row_h or 26
+  local function col(k, d) return o[k] or (M.root.o[k]) or d end
+  local function height(items)
+    local h = 2 * menu_pad
+    for _, it in ipairs(items) do h = h + (it == "-" and menu_sep or rh) end
+    return h
+  end
+  local function usable(it) return it ~= "-" and type(it) == "table" and not it.disabled end
+  local function row_y(i)
+    local y = menu_pad
+    for j = 1, i - 1 do y = y + (M.items[j] == "-" and menu_sep or rh) end
+    return y
+  end
+  local function close_subs(except)
+    for i, s in pairs(M.subs) do if i ~= except and s.visible then s:close() end end
+  end
+  local function open_sub(i)
+    local it = M.items[i]
+    close_subs(i)
+    local s = M.subs[i]
+    if not s then
+      s = ox.menu{ parent = M.p, items = it.items, anchor = "right", gravity = "bottom right",
+                   offset = { 0, -menu_pad }, width = o.width, row_h = o.row_h, _root = M.root }
+      M.subs[i] = s
+    else
+      s.o.items = it.items
+    end
+    if not s.visible then s:open({ x = menu_pad, y = row_y(i), w = M.w - 2 * menu_pad, h = rh }) end
+    M.open_sub_i = i
+    return s
+  end
+  local function activate(i)
+    local it = M.items[i]
+    if not usable(it) then return end
+    if it.items then open_sub(i); return end
+    M.root:close()
+    if it.on_click then it.on_click(it) end
+  end
+  local function move(d)
+    local n = #M.items
+    if n == 0 then return end
+    local i = M.sel or (d > 0 and 0 or n + 1)
+    for _ = 1, n do
+      i = i + d
+      if i < 1 then i = n elseif i > n then i = 1 end
+      if usable(M.items[i]) then M.sel = i; return end
+    end
+  end
+  M.p = ox.popup{
+    parent = o.parent, visible = false, width = M.w, height = height({}),
+    rect = { x = 0, y = 0, w = 1, h = 1 },
+    anchor = o.anchor or "bottom left", gravity = o.gravity or "bottom right", offset = o.offset or { 0, 4 },
+    close = function()
+      close_subs()
+      M.sel, M.open_sub_i = nil, nil
+      if M.root == M and o.on_close then o.on_close() end
+    end,
+    key = function(name)
+      if name == "Down" then move(1)
+      elseif name == "Up" then move(-1)
+      elseif name == "Home" then M.sel = nil; move(1)
+      elseif name == "End" then M.sel = nil; move(-1)
+      elseif name == "Return" or name == "KP_Enter" or name == "space" then
+        if M.sel then
+          activate(M.sel)
+          local s = M.subs[M.sel]
+          if s and s.visible and not s.sel then s.sel = nil; s:_move(1) end
+        end
+      elseif name == "Right" then
+        if M.sel and usable(M.items[M.sel]) and M.items[M.sel].items then
+          local s = open_sub(M.sel); s.sel = nil; s:_move(1)
+        end
+      elseif name == "Left" then
+        if M.root ~= M then M:close() end
+      elseif name == "Escape" then
+        M:close()
+      end
+    end,
+    draw = function(ui)
+      local items = M.items
+      local check = false
+      for _, it in ipairs(items) do if type(it) == "table" and it.checked ~= nil then check = true end end
+      local gutter = check and 20 or 0
+      -- grow to fit the widest row
+      local need = M.w
+      for _, it in ipairs(items) do
+        if it ~= "-" then
+          local w = 2 * menu_pad + 16 + gutter + ui:measure(it.label or "")
+          if it.shortcut then w = w + 24 + ui:measure(it.shortcut) end
+          if it.items then w = w + 18 end
+          need = math.max(need, math.ceil(w))
+        end
+      end
+      if need > M.w then M.w = need; M.p:set{ width = need } end
+      ui:rrect(0, 0, ui.w, ui.h, 6, col("bg", ox.theme.bg))
+      ui:rrect(0, 0, ui.w, ui.h, 6, col("hover", ox.theme.hover), 1)
+      local y, hovered = menu_pad, nil
+      local px, py = ui:pointer()
+      local moved = px ~= M.px or py ~= M.py
+      M.px, M.py = px, py
+      for i, it in ipairs(items) do
+        if it == "-" then
+          ui:rect(menu_pad + 6, y + 4, ui.w - 2 * menu_pad - 12, 1, col("hover", ox.theme.hover))
+          y = y + menu_sep
+        else
+          local x, w = menu_pad, ui.w - 2 * menu_pad
+          if ui:hover(x, y, w, rh) then
+            hovered = i
+            -- follow the pointer only when it moved (keyboard selection wins otherwise)
+            if usable(it) and moved then M.sel = i end
+          end
+          local on = (M.sel == i or M.open_sub_i == i) and usable(it)
+          if on then ui:rrect(x, y, w, rh, 4, col("hover", ox.theme.hover)) end
+          local fg = it.disabled and col("dim", "#808080") or col("fg", ox.theme.fg)
+          if it.checked then ox.textc(ui, x + 6, y, rh, "✓", { color = col("accent", ox.theme.accent) }) end
+          ox.textc(ui, x + 8 + gutter, y, rh, it.label or "", { color = fg })
+          if it.shortcut then
+            local sw = ui:measure(it.shortcut)
+            ox.textc(ui, x + w - 8 - sw - (it.items and 18 or 0), y, rh, it.shortcut, { color = col("dim", "#808080") })
+          end
+          if it.items then ox.textc(ui, x + w - 16, y, rh, "▸", { color = fg }) end
+          ui:area(x, y, w, rh, { click = function() activate(i) end })
+          y = y + rh
+        end
+      end
+      -- submenus: open on hover; close after resting on another item for 250 ms
+      if hovered and usable(items[hovered]) and items[hovered].items and M.open_sub_i ~= hovered then
+        open_sub(hovered)
+        M.leave_t = nil
+      elseif M.open_sub_i and hovered and hovered ~= M.open_sub_i then
+        if not M.leave_t then
+          M.leave_t = ox.now()
+          ox.timer(260, function() end)
+        elseif ox.now() - M.leave_t >= 0.25 then
+          local s = M.subs[M.open_sub_i]
+          if s then s:close() end
+          M.open_sub_i, M.leave_t = nil, nil
+        end
+      else
+        M.leave_t = nil
+      end
+    end,
+  }
+  function M:_move(d) move(d) end
+  function M:open(rect)
+    local items = o.items
+    if type(items) == "function" then items = items() end
+    M.items = items or {}
+    M.sel, M.open_sub_i, M.leave_t = nil, nil, nil
+    M.p:set{ rect = rect or { x = 0, y = 0, w = 1, h = 1 }, width = M.w, height = height(M.items) }
+    M.p:show()
+  end
+  function M:close()
+    close_subs()
+    if M.p.visible then M.p:hide() end
+    M.sel, M.open_sub_i = nil, nil
+    if M.root == M and o.on_close then o.on_close() end
+  end
+  function M:toggle(rect) if M.p.visible then M:close() else M:open(rect) end end
+  return setmetatable(M, { __index = function(t, k) if k == "visible" then return t.p.visible end end })
+end

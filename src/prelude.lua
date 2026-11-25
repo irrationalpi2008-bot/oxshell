@@ -2489,9 +2489,19 @@ function ox.list(ui, x, y, w, h, items, st, o)
     end
   end, o)
 end
-function ox.list_key(st, items, name, o)
+function ox.list_key(st, items, name, o, mods)
   o = o or {}
   local n = #items
+  -- Alt+Up / Alt+Down move the selected row when the list is reorderable (pass `mods`, and the same `on_reorder` as to ox.list)
+  if mods and mods.alt and o.on_reorder and (name == "Up" or name == "Down") and (st.sel or 0) >= 1 then
+    local from = st.sel
+    local to = from + (name == "Down" and 1 or -1)
+    if to >= 1 and to <= n and not skippable(items[to], o) and not skippable(items[from], o) then
+      o.on_reorder(from, to)
+      st.sel, st._follow = to, true
+    end
+    return true
+  end
   local page = o.page or st._rows or 10
   local s = st.sel or 1
   local s_old = s

@@ -149,7 +149,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] clippy `--fix` pass (collapsible ifs etc., 53+/78- lines in 8 files): tests, damage fuzz, regress and examples unchanged
 
 - [ ] Remaining clippy lints (11: too-many-arguments, complex types) — refactor only where it clarifies
-- [ ] `ox.tabbar` keyboard reorder (Ctrl+Left/Right) and `ox.list` Alt+Up/Down reorder
+- [x] `ox.list_key` Alt+Up/Down reorder (list done; tabbar Ctrl+Left/Right still open)
 - [x] `ox.menu` radio items (`radio = true` + `checked`: a dot; exclusivity is the caller's `checked` bookkeeping)
 - [x] `ox.splitter` draggable divider (unit-tested, checked live)
 - [ ] `ox.image` viewer helper: fit / zoom / pan with wheel and drag

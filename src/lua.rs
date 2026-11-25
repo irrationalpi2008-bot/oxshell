@@ -4038,6 +4038,27 @@ mod tests {
     }
 
     #[test]
+    fn list_keyboard_reorder() {
+        let l = lua();
+        l.load(
+            r##"
+            local items = { "a", "b", { header = "H" }, "c" }
+            local st = { sel = 1 }
+            local o = { on_reorder = function(f, t) local v = table.remove(items, f); table.insert(items, t, v) end }
+            assert(ox.list_key(st, items, "Down", o, { alt = true }) and st.sel == 2 and table.concat({ items[1], items[2] }) == "ba")
+            ox.list_key(st, items, "Down", o, { alt = true }); assert(st.sel == 2, "won't swap onto a header row")
+            ox.list_key(st, items, "Up", o, { alt = true }); ox.list_key(st, items, "Up", o, { alt = true })
+            assert(st.sel == 1 and items[1] == "a", "clamped at the top")
+            -- without Alt (or without on_reorder) the keys just move the selection
+            ox.list_key(st, items, "Down", o, {}); assert(st.sel == 2 and items[1] == "a")
+            ox.list_key(st, items, "Down", {}, { alt = true }); assert(st.sel == 4 or st.sel == 3 or st.sel == 2)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

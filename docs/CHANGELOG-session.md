@@ -1084,3 +1084,5 @@ clippy --fix pass (style only: collapsible ifs and similar, 8 files): 74 tests i
 Splitter checked live in the nested niri: starts at the middle (pos 197 of 400), dragging the handle 100 px left gave pos 97.
 
 `ox.menu` items with `radio = true` show a dot instead of a tick when `checked` (the caller keeps one checked per group). Tests: 75.
+
+`ox.list_key(st, items, name, {on_reorder}, mods)`: Alt+Up / Alt+Down move the selected row (never onto a header / disabled row, clamped at the ends). Tests: 76.

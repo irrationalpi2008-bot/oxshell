@@ -273,7 +273,7 @@ drawn, `st = { sel, offset }` persists, a click selects and activates (with
 from the panel's `key` handler: Up/Down, Page_Up/Page_Down, Home/End move the
 selection and the next draw scrolls it into view; Return activates.
 `empty = "No results"` is drawn when the list has no items. Items `{ header = "Title" }` are section headers (dim, bold) and `{ disabled = true }` items are greyed-out: neither can be selected, clicked or activated, and keyboard moves jump over them.
-With `on_reorder = fn(from, to)` rows can be dragged over each other; move the
+With `on_reorder = fn(from, to)` rows can be dragged (and, passing the key `mods` and the same `on_reorder` to `ox.list_key`, moved with Alt+Up / Alt+Down) over each other; move the
 item in your array in the callback (the selection follows, and the click that
 ends a drag does not activate).
 

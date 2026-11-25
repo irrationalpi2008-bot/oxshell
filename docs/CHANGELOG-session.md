@@ -121,3 +121,49 @@ Baseline (termshell, nested):
 - Row/col `padding` now also takes `{ x =, y = }` (the tutorial bar needs
   end padding without shrinking the items vertically).
 - README: feature list, rendering notes, nested before/after numbers.
+
+## Phase 6 — self-review
+
+Re-read `git diff 43f6ff8..`. Fixed:
+- A configure is now always answered with a full redraw + commit (the last
+  frame is forgotten); before, a configure with unchanged size could be
+  "skipped" as an identical frame, leaving the ack without a commit.
+- Frames whose ops changed but whose damage is empty (only off-panel or fully
+  clipped ops changed) are treated like identical frames instead of
+  committing a buffer with no damage.
+- `docs/PLAN-next.md` (the owner's untracked plan) had been swept into the
+  widgets commit with `git add docs`; untracked again (file left on disk).
+
+Checked, no change needed: buffers are only written after
+`slot::Buffer::canvas()` returns Some (= released); geometry changes drop the
+old buffers (SCTK destroys a held buffer on release); zero-size rects are
+filtered by `merge` and `Pixmap::new` → skip; Lua errors in widget handlers
+go through `App::call` (printed, panel keeps running).
+
+Nested checks after the fixes: scale 1.25 — 60 s stress, end vs fresh start
+differs only in the clock's seconds digit; lock screen (`msg lock now`,
+unlocked with `msg shell eval ox.unlock()`, no PAM) draws and the cursor
+blink repaints; `examples/minimal`, `examples/widgets`, all tutorial steps
+start and render.
+
+Known limitations / not done:
+- Hover/drag were not exercised with a real pointer (no safe way to inject
+  pointer events into the nested compositor without touching real input
+  devices); covered by unit tests of the handlers only.
+- Clips don't nest (`ui:clip()` resets to none), so `ox.scroll` /
+  `ox.textfield` must not be put inside another clipped widget.
+- Text bounds use a padding heuristic (font size / 3 + 1 px); a font with
+  glyphs overhanging more than that could leave stale pixels. Test fonts pass.
+- Idle CPU is now dominated by Lua `draw()` calls (~43 / 10 s for termshell
+  because every Lua callback marks every panel dirty); a per-panel dirty
+  tracking API would be the next win.
+
+Final numbers (termshell, nested 945×1026 @1, 60 s idle):
+
+| metric | session start | end |
+|---|---|---|
+| CPU idle | 0.48 % | 0.30–0.38 % |
+| RSS / PSS / Anon | 20.8 / 13.5 / 2.9 MB | 20.8 / 13.5 / 3.1 MB |
+| commits / 10 s | ~43 | ~12 |
+| bytes damaged / 10 s | ~4.2 MB | ~75 KB |
+| tests | 8 | 15 |

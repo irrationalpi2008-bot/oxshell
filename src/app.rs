@@ -614,6 +614,15 @@ impl App {
         } else {
             frame::diff(&p.prev_ops, &p.prev_bounds, &frame.ops, &bounds, ipw, iph)
         };
+        if damage == frame::Damage::none() {
+            // ops changed but nothing visible did (e.g. only off-panel or fully
+            // clipped ops): same as an identical frame
+            p.areas = frame.areas;
+            p.prev_ops = frame.ops;
+            p.prev_bounds = bounds;
+            p.dirty = false;
+            return;
+        }
         if !geom_same || lazy {
             // old buffers have the wrong size (or lazy panels keep none);
             // dropping a buffer the compositor still holds only destroys it on release
@@ -892,6 +901,9 @@ impl LayerShellHandler for App {
             p.configured = true;
             p.dirty = true;
             p.frame_pending = None;
+            // always answer a configure with a commit: forget the last frame so
+            // the next draw is neither skipped nor partial
+            p.prev_geom = (0, 0, 0.0);
         }
     }
 }
@@ -930,6 +942,9 @@ impl SessionLockHandler for App {
             p.configured = true;
             p.dirty = true;
             p.frame_pending = None;
+            // always answer a configure with a commit: forget the last frame so
+            // the next draw is neither skipped nor partial
+            p.prev_geom = (0, 0, 0.0);
         }
     }
 }

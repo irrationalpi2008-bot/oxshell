@@ -924,3 +924,9 @@ overflow). Both reuse the row/col item format; unit-tested. Tests: 41.
 - `ui:polyline`: stroke damage bounds cover miter tips (no stale pixels at
   sharp corners). `ox.sway`: `active_ws` is updated before the event fires.
 - Regression test `review_fixes`. Tests: 42.
+
+`ox.textedit` undo / redo (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y): snapshots with
+typing runs coalesced, paste as one step, bounded to 100, redo cleared by a
+new edit; review leftovers (checkbox/radio ring centred, dropdown rebuilds its
+menu when the width changes and accepts `false` values, KP_Prior/KP_Next in
+the text area). Tests: 43.

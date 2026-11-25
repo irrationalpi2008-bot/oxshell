@@ -2398,6 +2398,54 @@ mod tests {
     }
 
     #[test]
+    fn textedit_undo_redo() {
+        let l = lua();
+        l.load(
+            r##"
+            local st = { text = "", cursor = 0 }
+            local function type_(s) for c in s:gmatch(".") do ox.textedit(st, c, c, {}, {}) end end
+            type_("abc")
+            ox.textedit(st, "BackSpace", nil, {}, {})
+            assert(st.text == "ab")
+            type_("xy")
+            assert(st.text == "abxy")
+            -- typing coalesces: one undo removes "xy", the next the backspace, the next "abc"
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "ab", st.text)
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "abc", st.text)
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "" and st.cursor == 0)
+            assert(ox.textedit(st, "z", "z", { ctrl = true }, {}) == "move", "nothing left to undo")
+            -- redo (Ctrl+Shift+Z and Ctrl+Y)
+            ox.textedit(st, "z", "z", { ctrl = true, shift = true }, {}); assert(st.text == "abc")
+            ox.textedit(st, "y", "y", { ctrl = true }, {}); assert(st.text == "ab")
+            -- a new edit clears the redo stack
+            type_("q"); assert(st.text == "abq")
+            ox.textedit(st, "y", "y", { ctrl = true }, {}); assert(st.text == "abq", "redo cleared")
+            -- moving the cursor ends a typing run
+            st = { text = "", cursor = 0 }
+            type_("ab"); ox.textedit(st, "Left", nil, {}, {}); type_("c")
+            assert(st.text == "acb")
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "ab")
+            -- selection delete is restored with the selection
+            st = { text = "hello", cursor = 5 }
+            ox.textedit(st, "a", "a", { ctrl = true }, {})
+            ox.textedit(st, "BackSpace", nil, {}, {}); assert(st.text == "")
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "hello")
+            -- paste is undoable as one step
+            st = { text = "ab", cursor = 2 }
+            local o = { clipboard = { copy = function() end, paste = function(cb) cb("XYZ") end } }
+            ox.textedit(st, "v", "v", { ctrl = true }, o); assert(st.text == "abXYZ")
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "ab")
+            -- the stack is bounded
+            st = { text = "", cursor = 0 }
+            for i = 1, 150 do ox.textedit(st, "Return", nil, {}, { multiline = true }); ox.textedit(st, "Left", nil, {}, {}) end
+            assert(#st._undo <= 100)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

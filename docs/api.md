@@ -337,6 +337,9 @@ ox.textedit(field, name, text, mods, { on_submit = fn(text), on_cancel = fn(),
   -> "edit" | "move" | "submit" | "cancel" | nil
 ```
 
+`ox.textedit` has undo / redo built in: Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y (typing
+runs and a paste are one step each; up to 100 steps kept in `field._undo`).
+
 Input methods (fcitx5, ibus — text-input-v3): give the panel an `ime`
 handler and pass its events to the field; `ox.textfield` shows the preedit
 underlined and tells the IME where the cursor is (`ui:ime_cursor`):

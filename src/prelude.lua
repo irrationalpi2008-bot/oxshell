@@ -627,7 +627,7 @@ local function check_like(ui, x, y, w, h, on, o, round, act)
     if o.focus then
       local id = o.id or o.label or (round and "radio" or "checkbox")
       o.focus:item(id, act)
-      o.focus:ring(ui, id, x - 2, by, round and sz + 2 or sz + 2, sz, round and sz / 2 or 3)
+      o.focus:ring(ui, id, x, by, sz, sz, round and sz / 2 or 3)
     end
   end
 end
@@ -648,7 +648,11 @@ end
 -- while the dropdown is focused but closed.
 function ox.dropdown(ui, x, y, w, h, st, o)
   local function norm(it)
-    if type(it) == "table" then return it.label or tostring(it.value), (it.value ~= nil) and it.value or it.label end
+    if type(it) == "table" then
+      local v = it.value
+      if v == nil then v = it.label end
+      return it.label or tostring(it.value), v
+    end
     return tostring(it), it
   end
   local items = o.items
@@ -665,6 +669,8 @@ function ox.dropdown(ui, x, y, w, h, st, o)
       if o.on_change then o.on_change(v, i) end
     end
   end
+  if st._menu and st._w ~= w and not st._menu.visible then st._menu = nil end   -- width changed: rebuild
+  st._w = w
   if not st._menu then
     st._menu = ox.menu{
       parent = o.parent, width = w, row_h = o.row_h, bg = o.bg, fg = o.fg, hover = o.hover, accent = o.accent,
@@ -818,7 +824,7 @@ local default_clip = {
     end)
   end,
 }
-function ox.textedit(st, name, text, mods, o)
+local function textedit_impl(st, name, text, mods, o)
   o = o or {}
   mods = mods or {}
   st.text = st.text or ""
@@ -838,7 +844,8 @@ function ox.textedit(st, name, text, mods, o)
     else move(st, ctrl and te.word_right(st.text, st.cursor) or math.min(n, st.cursor + 1), shift) end
     return "move"
   elseif o.multiline and (name == "Up" or name == "Down" or name == "Prior" or name == "Next"
-      or name == "Page_Up" or name == "Page_Down" or name == "KP_Up" or name == "KP_Down") then
+      or name == "Page_Up" or name == "Page_Down" or name == "KP_Up" or name == "KP_Down"
+      or name == "KP_Prior" or name == "KP_Next") then
     -- needs the wrapped layout: ox.textarea resolves it on its next draw
     st._v = { name = (name:gsub("^KP_", "")), shift = shift }
     return "move"
@@ -878,6 +885,7 @@ function ox.textedit(st, name, text, mods, o)
   elseif ctrl and (name == "v" or name == "V") then
     clip.paste(function(s)
       if o.multiline then s = s:gsub("\r\n?", "\n") else s = s:gsub("[\r\n]+", " ") end
+      te.push_undo(st); st._ukind = nil
       te.insert(st, s)
       if o.on_change then o.on_change(st.text) end
     end)
@@ -887,6 +895,62 @@ function ox.textedit(st, name, text, mods, o)
     return "edit"
   end
   return nil
+end
+
+-- undo / redo: Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y. Typing runs coalesce into one step;
+-- state._undo / state._redo hold {text, cursor, sel} snapshots (at most 100).
+local function snap(st) return { text = st.text or "", cursor = st.cursor or 0, sel = st.sel } end
+function te.push_undo(st)
+  st._undo = st._undo or {}
+  st._undo[#st._undo + 1] = snap(st)
+  if #st._undo > 100 then table.remove(st._undo, 1) end
+  st._redo = nil
+end
+local function restore(st, sn) st.text, st.cursor, st.sel = sn.text, sn.cursor, sn.sel end
+function te.undo(st)
+  local u = st._undo
+  if not u or #u == 0 then return false end
+  st._redo = st._redo or {}
+  st._redo[#st._redo + 1] = snap(st)
+  restore(st, table.remove(u))
+  st._ukind = nil
+  return true
+end
+function te.redo(st)
+  local r = st._redo
+  if not r or #r == 0 then return false end
+  st._undo = st._undo or {}
+  st._undo[#st._undo + 1] = snap(st)
+  restore(st, table.remove(r))
+  st._ukind = nil
+  return true
+end
+function ox.textedit(st, name, text, mods, o)
+  mods = mods or {}
+  if mods.ctrl and (name == "z" or name == "Z" or name == "y" or name == "Y") then
+    local redo = name == "y" or name == "Y" or mods.shift
+    if (redo and te.redo(st)) or (not redo and te.undo(st)) then
+      if o and o.on_change then o.on_change(st.text) end
+      return "edit"
+    end
+    return "move"
+  end
+  st.text = st.text or ""
+  local before = snap(st)
+  local r = textedit_impl(st, name, text, mods, o)
+  if r == "edit" and st.text ~= before.text then
+    local kind = (text and text ~= "" and not mods.ctrl) and "type" or "other"
+    if not (kind == "type" and st._ukind == "type") then
+      st._undo = st._undo or {}
+      st._undo[#st._undo + 1] = before
+      if #st._undo > 100 then table.remove(st._undo, 1) end
+    end
+    st._redo = nil
+    st._ukind = kind
+  elseif r == "move" or r == "cancel" or r == "submit" then
+    st._ukind = nil
+  end
+  return r
 end
 
 -- ox.textedit_ime(state, ev): apply a panel `ime` event (text-input-v3) to a

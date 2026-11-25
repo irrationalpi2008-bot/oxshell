@@ -76,6 +76,14 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Unit test for `ox.menu` (keyboard skips separators/disabled, submenu open/close timing)
 - [x] `ox.spinbox`, `ox.tabbar`, `ox.dialog` / message box (QML SpinBox, TabBar, Dialog)
 
+- [x] Review-agent findings on controls round 2 (textarea wrap, grid, dialog, dropdown keys, tabbar, polyline damage)
+- [x] Review leftovers: checkbox/radio focus ring centring, dropdown menu keeps first width / `false` item values, KP_Prior/KP_Next in textarea
+- [x] Undo / redo (Ctrl+Z / Ctrl+Shift+Z) in `ox.textedit` (QML TextField/TextArea have it)
+- [ ] LuaLS types for the `ox.*` modules (sway, hyprland, niri, audio, network, bluetooth, upower, session)
+- [ ] Textarea: Tab inserts spaces option, Ctrl+Home/End, triple-click selects the logical line, Ctrl+Backspace across newlines test
+- [ ] Unit tests for `ox.textfield` pointer selection, secret fields and IME preedit
+- [ ] Gallery: `ox.tabbar` + `ox.grid`/`ox.flow` sample
+
 ## Next session — start here
 1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).
 2. `ox.dropdown` on top of `ox.menu` (selected value shown on the button, checkmark on current item).

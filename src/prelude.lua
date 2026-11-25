@@ -892,6 +892,7 @@ function ox.dropdown(ui, x, y, w, h, st, o)
     end
   end
   local function choose(i)
+    if i < 1 or i > #items or (type(items[i]) == "table" and items[i].disabled) then return end
     local _, v = norm(items[i])
     if v ~= st.value then
       st.value = v
@@ -1153,7 +1154,7 @@ end
 
 -- ox.textedit(state, keyname, text, mods, {clipboard = {copy = fn(s), paste = fn(cb)},
 --             on_submit = fn(text), on_cancel = fn(), multiline = false, tab = nil | true | "    ",
---             readonly = false, maxlength = nil, filter = nil | "%d" | fn(text) -> text}) -> "edit" | "move" | "submit" | "cancel" | nil
+--             readonly = false, maxlength = nil, filter = nil | "%d" | fn(text) -> text, secret = false}) -> "edit" | "move" | "submit" | "cancel" | nil
 -- Feed it the panel's key(name, text, mods) arguments. Clipboard defaults to
 -- wl-copy / wl-paste (paste is asynchronous).
 -- native clipboard (wlr-data-control) first, wl-copy / wl-paste as fallback
@@ -1180,6 +1181,11 @@ local function textedit_impl(st, name, text, mods, o)
   st.cursor = math.max(0, math.min(n, st.cursor or n))
   if st.sel then st.sel = math.max(0, math.min(n, st.sel)) end
   local ctrl, shift = mods.ctrl, mods.shift
+  if o.secret then
+    -- password fields: nothing may leave through the clipboard, and word jumps would leak the hidden text's shape
+    if ctrl and (name == "c" or name == "C" or name == "x" or name == "X") then return "move" end
+    if ctrl and (name == "Left" or name == "Right" or name == "BackSpace" or name == "Delete") then ctrl = false end
+  end
   local clip = o.clipboard or default_clip
   if name == "Left" then
     local a = te.range(st)
@@ -1522,6 +1528,7 @@ end
 -- returns the x ranges {{x0, x1}, ...} so a caller can place content under them
 function ox.tabbar(ui, x, y, w, h, tabs, active, o)
   o = o or {}
+  if active and active > #tabs then active = #tabs end   -- e.g. the last tab was just closed
   local pad = o.pad or 14
   local cx, ranges = x, {}
   local active_range
@@ -1623,7 +1630,7 @@ function ox.dialog_key(d, name, mods, text)
   d.sel = d.sel or dialog_default(d)
   -- a prompt (d.field = {text, cursor}): everything but Return / Escape / Tab edits the field
   if d.field and name ~= "Return" and name ~= "KP_Enter" and name ~= "Escape" and name ~= "Tab" and name ~= "ISO_Left_Tab" then
-    ox.textedit(d.field, name, text, mods, {})
+    ox.textedit(d.field, name, text, mods, { secret = d.secret, on_change = d.on_change })   -- on_change: redraw for lazy / reactive panels
     return true
   end
   if name == "Escape" then
@@ -2520,13 +2527,17 @@ end
 -- ox.table_key(st, rows, name, {columns = n | cols, on_sort = fn(col), on_activate, page}) -> handled
 -- Keyboard for a focused table: Up / Down / Page / Home / End / Return as in ox.list_key; Left / Right pick a
 -- header column (st.col, shown by the caller if it wants), Space (or "s") sorts by it through on_sort(col).
-function ox.table_key(st, rows, name, o)
+function ox.table_key(st, rows, name, o, mods)
   o = o or {}
+  if mods and (mods.ctrl or mods.alt or mods.super) then return false end   -- leave shortcuts alone
   local ncols = type(o.columns) == "table" and #o.columns or (o.columns or 1)
+  if st.col then st.col = math.max(1, math.min(math.max(ncols, 1), st.col)) end
   if name == "Left" or name == "Right" then
+    if ncols < 1 then return false end
     st.col = math.max(1, math.min(ncols, (st.col or 1) + (name == "Right" and 1 or -1)))
     return true
   elseif (name == "space" or name == "s") and o.on_sort then
+    if ncols < 1 then return false end
     o.on_sort(st.col or 1)
     return true
   end
@@ -2765,8 +2776,12 @@ function ox.menu(o)
           local on = (M.sel == i or M.open_sub_i == i) and usable(it)
           if on then ui:rrect(x, y, w, rh, 4, col("hover", ox.theme.hover)) end
           local fg = it.disabled and col("dim", "#808080") or col("fg", ox.theme.fg)
-          if it.icon and ui.image then ui:image(x + 4, y + math.floor((rh - 16) / 2), 16, 16, it.icon)
-          elseif it.checked then ox.textc(ui, x + 6, y, rh, "✓", { color = col("accent", ox.theme.accent) }) end
+          local drew_icon = it.icon and ui.image and ui:image(x + 4, y + math.floor((rh - 16) / 2), 16, 16, it.icon)
+          if it.checked then
+            -- the check takes the gutter unless an icon is there; then it goes to the right edge
+            local cx = drew_icon and (x + w - 14 - (it.items and 18 or 0)) or (x + 6)
+            ox.textc(ui, cx, y, rh, "✓", { color = col("accent", ox.theme.accent) })
+          end
           ox.textc(ui, x + 8 + gutter, y, rh, it.label or "", { color = fg })
           if it.shortcut then
             local sw = ui:measure(it.shortcut)

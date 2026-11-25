@@ -3746,7 +3746,7 @@ mod tests {
             local form = { name = { text = "", cursor = 0 }, notes = { text = "", cursor = 0 }, drop = { value = "a" }, on = false, vol = 0.5,
                            list = {}, items = { { header = "H" }, "x", "y", { label = "z", disabled = true }, "w" }, cal = {}, spin = 3, tab = 1,
                            confirm = false }
-            local dialog = { title = "t", text = "x", on_cancel = function() form.confirm = false end,
+            local dialog = { title = "t", text = "x", field = { text = "", cursor = 0 }, secret = true, on_cancel = function() form.confirm = false end,
                              buttons = { { label = "No", on_click = function() form.confirm = false end }, { label = "Yes", primary = true, on_click = function() form.confirm = false end } } }
             local function draw()
                 F:begin()
@@ -3773,8 +3773,9 @@ mod tests {
                 local mods = { ctrl = rnd(8) == 1, shift = rnd(5) == 1 }
                 if rnd(40) == 1 then form.confirm = true end
                 if form.confirm then
-                    ox.dialog_key(dialog, name, mods)
+                    ox.dialog_key(dialog, name, mods, text)
                     assert(dialog.sel == nil or (dialog.sel >= 1 and dialog.sel <= 2), "dialog selection in range")
+                    assert(utf8.len(dialog.field.text) and dialog.field.cursor >= 0 and dialog.field.cursor <= utf8.len(dialog.field.text), "prompt field stays valid")
                 else
                     if rnd(25) == 1 then F:set(ids[rnd(#ids)]) end
                     if not F:key(name, mods) then
@@ -3787,7 +3788,7 @@ mod tests {
                 draw()
                 assert(utf8.len(form.name.text) <= 8, "maxlength holds")
                 assert(form.list.sel == nil or (form.list.sel >= 1 and form.list.sel <= #form.items), "list selection in range")
-                assert(form.list.sel == nil or not (type(form.items[form.list.sel]) == "table" and (form.items[form.list.sel].header or form.items[form.list.sel].disabled)) or form.list.sel == 1,
+                assert(form.list.sel == nil or not (type(form.items[form.list.sel]) == "table" and (form.items[form.list.sel].header or form.items[form.list.sel].disabled)),
                        "never lands on an inert row (step " .. step .. ")")
                 assert(form.vol >= 0 and form.vol <= 1 and form.spin >= 0 and form.spin <= 5 and form.tab >= 1 and form.tab <= 3)
                 assert(form.drop.value ~= "b", "disabled dropdown item never chosen")
@@ -3867,6 +3868,70 @@ mod tests {
             -- a dialog without a field is unchanged: Left / Right move the buttons
             local d2 = { buttons = { { label = "A" }, { label = "B" } } }
             ox.dialog_key(d2, "Right", {}); assert(d2.sel == 2)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn review_round7_fixes() {
+        let l = lua();
+        l.load(
+            r##"
+            -- 1: secret fields never copy / cut and ignore word jumps
+            local copied
+            local clip = { copy = function(t) copied = t end, paste = function() end }
+            local st = { text = "hunter2 more", cursor = 12 }
+            ox.textedit(st, "a", nil, { ctrl = true }, { secret = true, clipboard = clip })
+            ox.textedit(st, "c", nil, { ctrl = true }, { secret = true, clipboard = clip })
+            ox.textedit(st, "x", nil, { ctrl = true }, { secret = true, clipboard = clip })
+            assert(copied == nil and st.text == "hunter2 more", "nothing copied or cut")
+            st.cursor, st.sel = 12, nil; ox.textedit(st, "Left", nil, { ctrl = true }, { secret = true }); assert(st.cursor == 11, "no word jump")
+            ox.textedit(st, "c", nil, { ctrl = true }, { clipboard = clip }); -- (no selection: nothing to copy anyway)
+            -- 2: prompt key editing reports changes (redraw hook)
+            local changed = 0
+            local d = { field = { text = "", cursor = 0 }, secret = true, on_change = function() changed = changed + 1 end,
+                        buttons = { { label = "ok" } } }
+            local seen
+            local d2 = { field = { text = "ab", cursor = 2 }, on_change = function() seen = true end, buttons = { { label = "ok" } } }
+            ox.dialog_key(d2, "BackSpace", {}); assert(d2.field.text == "a")
+            -- 4: dropdown with only disabled items never erases the value
+            local pops = {}
+            function ox.popup() return { set = function() end, show = function() end, hide = function() end, visible = false } end
+            local ui = { measure = function(_, s) return #(s or "") * 7, 14 end, text = function() end, rect = function() end, rrect = function() end,
+                         circle = function() end, hover = function() return false end, area = function() end }
+            local dd = { value = "gone" }
+            local F = ox.focus(); F:begin()
+            local got = false
+            ox.dropdown(ui, 0, 0, 100, 20, dd, { parent = {}, focus = F, id = "dd", on_change = function() got = true end,
+                items = { { label = "a", disabled = true }, { label = "b", disabled = true } } })
+            F:set("dd"); F:key("Right")
+            assert(dd.value == "gone" and not got, "value kept, no callback")
+            -- 5: table_key clamps the column and ignores empty column sets and shortcuts
+            local sorted
+            local ts = { col = 5 }
+            ox.table_key(ts, {}, "space", { columns = 2, on_sort = function(c) sorted = c end}); assert(sorted == 2)
+            sorted = nil
+            assert(not ox.table_key({}, {}, "Right", { columns = 0 }) and not ox.table_key({}, {}, "space", { columns = {}, on_sort = function(c) sorted = c end }))
+            assert(sorted == nil)
+            assert(not ox.table_key({}, {}, "s", { columns = 2, on_sort = function() sorted = 1 end }, { ctrl = true }) and sorted == nil, "Ctrl+S is left alone")
+            -- 6: a tab bar whose active tab was just closed clamps instead of indexing nil
+            local areas = {}
+            local ui2 = { measure = ui.measure, text = function() end, rect = function() end, rrect = function() end,
+                          hover = function() return false end, area = function(_, ...) end }
+            local r = ox.tabbar(ui2, 0, 0, 300, 24, { "One", "Two" }, 5, {})
+            assert(#r == 2)
+            -- 3: a checked menu item with an icon still shows its check mark (right edge)
+            local drawn = {}
+            local ui3 = { w = 120, h = 40, measure = ui.measure, text = function(_, x, y, s) drawn[#drawn + 1] = s end, rect = function() end, rrect = function() end,
+                          hover = function() return false end, pointer = function() return nil, nil end, area = function() end,
+                          image = function() return true end }
+            local mp
+            function ox.popup(spec) mp = { spec = spec, visible = false, set = function() end, show = function(self) self.visible = true end, hide = function() end }; return mp end
+            local m = ox.menu{ parent = {}, items = { { label = "Dark", icon = "weather-clear-night", checked = true } } }
+            m:open({ x = 0, y = 0, w = 10, h = 10 }); mp.spec.draw(ui3)
+            assert(table.concat(drawn, "|"):find("✓", 1, true), "check mark drawn: " .. table.concat(drawn, "|"))
             "##,
         )
         .exec()

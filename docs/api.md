@@ -297,8 +297,8 @@ closed, Left/Right (or Up/Down) and the wheel step through the items.
 `ox.spinbox(ui, x, y, w, h, value, { min, max, step, format, on_change })`
 (QML `SpinBox`: − value +, wheel steps), `ox.tabbar(ui, x, y, w, h, tabs,
 active, { on_select = fn(i, tab) })` (QML `TabBar`; returns the x range of
-each tab; `closable = true` adds × buttons and middle-click closing via `on_close(i, tab)`, a tab `{label, closable = false}` opts out) and `ox.dialog(ui, { title, text, buttons = {{label, on_click,
-primary}}, on_cancel, field = {text, cursor} })` (QML `Dialog`; with `field` it is a prompt — a text field under the message, read `d.field.text` in the button callbacks and forward key text as `ox.dialog_key(d, name, mods, text)`: modal box on a dimmed backdrop, draw it
+each tab; `closable = true` adds × buttons and middle-click closing via `on_close(i, tab)`, a tab `{label, closable = false}` opts out; remove the tab in `on_close` and keep `active` in range — the bar clamps it for drawing) and `ox.dialog(ui, { title, text, buttons = {{label, on_click,
+primary}}, on_cancel, field = {text, cursor} })` (QML `Dialog`; with `field` it is a prompt — a text field under the message, read `d.field.text` in the button callbacks and forward key text as `ox.dialog_key(d, name, mods, text)`, `d.on_change = fn` redraws lazy / reactive panels after async pastes: modal box on a dimmed backdrop, draw it
 last; forward keys with `ox.dialog_key(d, name, mods)`: Return = primary
 button, Escape = cancel, Tab/Left/Right move) are built the same way.
 `ox.calendar(ui, x, y, w, h, st, { week_start = 1, on_select = fn(y, m, d) })` is a month
@@ -374,7 +374,8 @@ ox.textedit(field, name, text, mods, { on_submit = fn(text), on_cancel = fn(),
   -> "edit" | "move" | "submit" | "cancel" | nil
 ```
 
-`ox.textedit` options `readonly = true` (moves and copy work, edits are refused), `maxlength = n`
+`ox.textedit` options `secret = true` (password fields: no copy / cut, no word jumps — pass it
+next to `ox.textfield{secret}`; dialog prompts with `secret` do it for you), `readonly = true` (moves and copy work, edits are refused), `maxlength = n`
 (codepoints; paste / IME are truncated) and `filter = "%d"` (a Lua character-class pattern tested per ASCII character, malformed patterns raise a clear error; or
 `fn(text) -> text`, which also sees multibyte text; QML `validator` for digits-only fields) apply to typing, paste and IME alike;
 pass the same table to `ox.textedit_ime`.

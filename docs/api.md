@@ -274,7 +274,7 @@ ends a drag does not activate).
 `ox.table(ui, x, y, w, h, rows, st, { columns = {{ title, key | get, w | grow, align, format }}, sort = { col, desc }, on_sort = fn(col), on_activate })`
 (QML `TableView`) is a header with click-to-sort arrows over a virtualised `ox.list` of rows;
 `ox.table_sorted(rows, key_or_fn, desc)` returns a stable sorted copy. You own the sorting:
-`on_sort` tells you the column, you re-sort and pass the new `sort`. See the Data tab of `examples/settings`.
+`on_sort` tells you the column, you re-sort and pass the new `sort`. Keyboard: `ox.list_key(st, rows, name, { on_activate })` works on the table's `st`. See the Data tab of `examples/settings`.
 
 `ox.menu{ parent = panel, items = {...} | fn() }` is a popup menu (QML
 `Menu`): items are `"-"` (separator) or `{ label, on_click, checked, disabled,

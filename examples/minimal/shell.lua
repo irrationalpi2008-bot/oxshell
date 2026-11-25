@@ -206,11 +206,16 @@ popup = ox.panel{
   draw = function(ui)
     local y = 0
     for i, n in ipairs(notes) do
-      local _, bh = ui:measure(n.body, { size = 12, wrap = 330 })
-      local h = 44 + math.min(bh, 60)
+      local img = (n.image or "") ~= "" and n.image or nil
+      local tx = img and 62 or 14
+      local tw = ui.w - tx - 16
+      local _, bh = ui:measure(n.body, { size = 12, wrap = tw })
+      local h = math.max(img and 64 or 0, 44 + math.min(bh, 60)) + (n.value and 12 or 0)
       ui:rrect(0, y, ui.w, h, 10, C.bg)
-      ui:text(14, y + 10, n.summary, { bold = true, color = C.fg, maxw = 330 })
-      ui:clip(14, y + 32, 330, h - 40); ui:text(14, y + 32, n.body, { size = 12, color = C.dim, wrap = 330 }); ui:clip()
+      if img then ui:image(12, y + 12, 40, 40, img, { cover = true, radius = 8 }) end
+      ui:text(tx, y + 10, n.summary, { bold = true, color = C.fg, maxw = tw })
+      ui:push_clip(tx, y + 32, tw, h - 40); ui:text(tx, y + 32, n.body, { size = 12, color = C.dim, wrap = tw }); ui:pop_clip()
+      if n.value then ox.progress(ui, tx, y + h - 14, tw, 4, n.value / 100, { accent = C.accent, track = "#24283b" }) end
       ui:area(0, y, ui.w, h, { click = function() table.remove(notes, i); ox.services.notification_closed(n.id, 2) end })
       y = y + h + 8
     end
@@ -219,9 +224,24 @@ popup = ox.panel{
 }
 ox.on("notification", function(n)
   n.body = (n.body or ""):gsub("<[^>]*>", "")
+  -- a notification replaces an older one with the same id (replaces_id) or the
+  -- same stack tag (volume / brightness OSD notifications)
+  for i, x in ipairs(notes) do
+    if (n.replaces ~= 0 and x.id == n.replaces) or (n.stack_tag ~= "" and x.stack_tag == n.stack_tag) then
+      table.remove(notes, i)
+      break
+    end
+  end
   table.insert(notes, 1, n)
   popup:show()
   ox.timer(n.timeout > 0 and n.timeout or 5000, function()
     for i, x in ipairs(notes) do if x == n then table.remove(notes, i) end end
   end)
 end)
+ox.ipc("notifications", {
+  list = function()
+    local t = {}
+    for _, n in ipairs(notes) do t[#t + 1] = { id = n.id, summary = n.summary, image = n.image, tag = n.stack_tag } end
+    return { visible = popup.visible, notes = t }
+  end,
+})

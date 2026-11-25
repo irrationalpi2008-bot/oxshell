@@ -708,3 +708,13 @@ Tested against a fake logind (python/Gio) on the sandbox bus via
   object path (GetSessionByPID); before, another session's lock request would
   have locked this one. Fake logind emits a Lock for session _9 then _7 →
   exactly one event.
+
+## minimal: stacked notifications, images, progress
+
+examples/minimal replaces notifications with the same replaces-id or
+`stack_tag`, shows `n.image` (rounded) and a progress bar for `n.value`, and
+has `msg notifications list`. Tested: 3 stacked volume notifications + 1
+plain → 2 entries; single-notification screenshot OK. Observed: the nested
+niri answered layer configures only every ~1.5–3 s at this point (its host
+window throttled), so screenshots of rapidly resizing popups lagged — an
+environment artifact, not reproducible with steady content.

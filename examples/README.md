@@ -20,7 +20,7 @@ contrib/nested.sh stop
 | [`minimal`](minimal) | compact generic shell: workspaces (niri, Hyprland or ext-workspace), title, battery, tray, clock, launcher, notifications |
 | [`termshell`](termshell) | complete port of a real Quickshell shell (bar, backdrop, 7 menus, OSD, notifications, tray, MPRIS, lock) |
 | [`tutorial`](tutorial) | the five steps of [docs/tutorial.md](../docs/tutorial.md) |
-| [`widgets`](widgets) | every widget: buttons, sliders, toggles, progress, text field (clipboard, IME), scroll box; a `reactive` panel |
+| [`widgets`](widgets) | every widget: buttons, sliders (also vertical), toggles, checkbox, radio, dropdown, spinbox, progress, text field (clipboard, IME), text area, menu button, tooltips, confirmation dialog, scroll list; a `reactive` panel |
 | [`windows`](windows) | `ox.popup` menus (including a submenu) and an `ox.window` settings window |
 | [`taskbar`](taskbar) | window list over wlr-foreign-toplevel, idle inhibit toggle, idle indicator |
 | [`render`](render) | gradients, shadows, rounded images, markup, mixed-style spans |

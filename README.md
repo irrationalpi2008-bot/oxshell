@@ -142,11 +142,15 @@ shadows, compositor-side background blur (`blur = true`), images (icons, PNG/JPE
 text with bold/italic, mixed-style spans and Pango-style markup.
 
 Plus, beyond Quickshell's core:
-- flex layout (`ox.row` / `ox.col`) and widgets (`ox.button`, `ox.slider`,
-  `ox.toggle`, `ox.progress`, `ox.scroll`) with keyboard focus (`ox.focus`:
-  Tab / Shift+Tab, Return, arrows)
-- a text field with selection, clipboard and input-method support
-  (`ox.textfield` / `ox.textedit` / `ox.textedit_ime`)
+- flex, grid and flow layout (`ox.row` / `ox.col` / `ox.grid` / `ox.flow`) and
+  widgets (`ox.button`, `ox.slider`, `ox.toggle`, `ox.checkbox`, `ox.radio`,
+  `ox.dropdown`, `ox.spinbox`, `ox.tabbar`, `ox.progress`, `ox.scroll`,
+  `ox.list`, `ox.menu`, `ox.tooltip`, `ox.dialog`) with keyboard focus
+  (`ox.focus`: Tab / Shift+Tab, Return, arrows)
+- text fields and a wrapping multi-line text area with selection, clipboard and
+  input-method support (`ox.textfield` / `ox.textarea` / `ox.textedit` /
+  `ox.textedit_ime`)
+- compositor IPC modules for niri, Hyprland and sway / i3
 - panel `opacity` (fades), compositor `blur`, drag handlers with pointer
   grabs, click counts, horizontal wheel, `key_up`, touch (first finger)
 - reactive panels (`ox.state`) that redraw only when their data changes

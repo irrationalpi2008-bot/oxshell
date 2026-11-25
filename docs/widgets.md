@@ -8,7 +8,9 @@ callback (`on_change`, `on_select`, …) tells you what the user did. Common opt
 `tooltip = "text", parent = panel` (buttons, checkbox, radio). Opt-ins: `animate = true` on
 `ox.toggle` / `ox.tabbar` (needs an `id` unique across panels; `scope = "…"` separates equal ids),
 `resizable = true` on `ox.table`, `smooth = true` on `ox.scroll` / `ox.list` / `ox.table`,
-and `{ header = "…" }` / `{ disabled = true }` items in `ox.list` (not in `ox.table`). Colours default to `ox.theme`
+and `{ header = "…" }` / `{ disabled = true }` items in `ox.list` (not in `ox.table`).
+Smaller options: `ox.slider{snap}`, `ox.checkbox` with `checked = "partial"`, `ox.progress{label}`;
+text editors take `readonly`, `maxlength`, `filter` (see `ox.textedit` in api.md). Colours default to `ox.theme`
 (`ox.theme_apply("nord")` swaps presets). Details and options: [api.md](api.md).
 
 | widget | you keep | callback | notes |

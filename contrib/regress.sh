@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Screenshot regression for static examples, inside the nested sandbox.
+#   contrib/nested.sh start        # once
+#   contrib/regress.sh             # compare against tests/golden/*.png
+#   contrib/regress.sh --update    # accept the current rendering
+# Each case crops the example's panel (fixed position) so the nested window
+# size doesn't matter. Pass = at most 0.2 % of pixels differ by more than 8.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+N=contrib/nested.sh
+SB=${OXSHELL_SANDBOX:-/tmp/oxshell-sb-$(id -u)}
+update=${1:-}
+# name | example | crop x0,y0,x1,y1
+cases=(
+  "render|examples/render|40,40,560,370"
+  "widgets|examples/widgets|40,40,500,440"
+)
+fail=0
+for c in "${cases[@]}"; do
+  IFS='|' read -r name ex crop <<<"$c"
+  $N run -p "$ex" >/dev/null
+  sleep 2.5
+  $N pointer move 900 1000 >/dev/null   # no hover effects
+  sleep 0.5
+  $N shot "$SB/regress-$name.png" >/dev/null
+  $N msg -p "$ex" msg shell quit >/dev/null 2>&1 || true
+  sleep 0.5
+  python3 - "$SB/regress-$name.png" "tests/golden/$name.png" "$crop" "$update" <<'PY' || fail=1
+import sys
+from PIL import Image, ImageChops
+shot, gold, crop, update = sys.argv[1], sys.argv[2], tuple(int(v) for v in sys.argv[3].split(",")), sys.argv[4]
+img = Image.open(shot).convert("RGB").crop(crop)
+if update == "--update":
+    img.save(gold); print(f"updated {gold}"); sys.exit(0)
+ref = Image.open(gold).convert("RGB")
+if ref.size != img.size:
+    print(f"FAIL {gold}: size {img.size} vs {ref.size}"); sys.exit(1)
+d = ImageChops.difference(img, ref).convert("L")
+bad = sum(d.histogram()[9:])
+share = bad / (img.size[0] * img.size[1])
+print(f"{'ok  ' if share <= 0.002 else 'FAIL'} {gold}: {bad} px differ ({share:.4%})")
+if share > 0.002:
+    img.save(shot.replace(".png", "-actual.png")); sys.exit(1)
+PY
+done
+exit $fail

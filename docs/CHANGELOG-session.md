@@ -660,3 +660,10 @@ The decoded-image cache was capped at 512 entries (then cleared entirely);
 512 album covers at 300 px would be ~180 MB. Now LRU with a 16 MB byte
 budget and 1024 entries. Unit test: ten 1024 px images → 4 kept, LRU order
 respected.
+
+## Screenshot regression
+
+`contrib/regress.sh [--update]`: runs examples/render and examples/widgets
+nested, crops their panels and compares with tests/golden (pass: ≤ 0.2 % of
+pixels differ by more than 8). Rendering is deterministic (0 px differ run
+to run); a one-step accent change (#7aa2f7 → #7ab2f7) fails it (1.3 %).

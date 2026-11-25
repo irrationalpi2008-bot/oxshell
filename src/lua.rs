@@ -4447,6 +4447,94 @@ mod tests {
     }
 
     #[test]
+    fn richtext_and_markdown() {
+        let l = lua();
+        l.load(
+            r##"
+            local draws, areas, rects = {}, {}, 0
+            local ui = { w = 400, h = 400 }
+            function ui:measure(s, t) local k = (t and t.size or 10) / 10; return #(s or "") * 6 * k, 12 * k end
+            function ui:text(x, y, s, t) draws[#draws + 1] = { x = x, y = y, s = s, t = t } end
+            function ui:rect() rects = rects + 1 end
+            function ui:rrect() rects = rects + 1 end
+            function ui:push_clip() end  function ui:pop_clip() end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local function reset() draws, areas, rects = {}, {}, 0 end
+            local function texts() local t = {}; for _, d in ipairs(draws) do t[#t + 1] = d.s end; return table.concat(t, "|") end
+
+            -- wrapping: 60 px = 10 chars per line
+            local h, w = ox.richtext(ui, 0, 0, 60, { "hello world, this wraps" }, { line_gap = 0 })
+            assert(texts() == "hello|world,|this |wraps", texts())   -- "this wraps" is exactly 60 px: fits
+            assert(draws[1].y == 0 and draws[3].y == 24 and draws[4].y == 24 and h == 36 and w <= 60, h)
+            -- a word longer than the line breaks between characters; \n forces a break
+            reset(); ox.richtext(ui, 0, 0, 30, { "abcdefghijkl\nx" })
+            assert(texts() == "abcde|fghij|kl|x", texts())
+            -- styles survive wrapping; links become areas (custom handler)
+            reset()
+            local opened
+            ox.richtext(ui, 0, 0, 400, { "see ", { "the docs", link = "https://x.y" }, { " now", bold = true } }, { on_link = function(u) opened = u end })
+            assert(#areas == 2, "one area per link piece") ; areas[1].click(); assert(opened == "https://x.y")
+            assert(draws[#draws].t.bold == true and draws[#draws].s == "now", "leading space is its own piece")
+            -- alignment
+            reset(); ox.richtext(ui, 0, 0, 100, { "ab" }, { align = "right" }); assert(draws[1].x == 88, draws[1].x)
+            reset(); ox.richtext(ui, 0, 0, 100, { "ab" }, { align = "center" }); assert(draws[1].x == 44)
+            -- empty input still has one line of height; zero width never loops forever
+            reset(); local eh = ox.richtext(ui, 0, 0, 100, {}); assert(eh == 12)
+            reset(); ox.richtext(ui, 0, 0, 0, { "abc def" }); ox.richtext(ui, 0, 0, -5, { "x" })
+
+            -- inline parser
+            local sp = ox.parse_inline("a **b** *c* `d*e` ~~f~~ [g](http://g) <https://h> \\*i snake_case_name")
+            local kinds = {}
+            for _, s in ipairs(sp) do
+                kinds[#kinds + 1] = s[1] .. (s.bold and "B" or "") .. (s.italic and "I" or "") .. (s.code and "C" or "") .. (s.strike and "S" or "") .. (s.link and "L" or "")
+            end
+            local k = table.concat(kinds, "|")
+            assert(k == "a |bB| |cI| |d*eC| |fS| |gL| |https://hL| *i snake_case_name", k)
+            assert(#ox.parse_inline("**unclosed") >= 1 and ox.parse_inline("2 * 3 * 4")[1][1] == "2 * 3 * 4", "lone stars are literal")
+
+            -- block parser
+            local md = [[
+# Title
+Some *text*
+continues here.
+
+- one
+- [x] done
+  1. nested
+> quoted
+> more
+
+```lua
+local x = 1
+```
+---
+Sub
+===
+]]
+            local b = ox.parse_markdown(md)
+            local ks = {}
+            for _, bl in ipairs(b) do ks[#ks + 1] = bl.kind .. (bl.level or "") .. (bl.depth or "") end
+            assert(table.concat(ks, ",") == "h1,p,li0,li0,li1,quote,code,hr,h1", table.concat(ks, ","))
+            assert(b[2].spans[2][1] == "text" and b[2].spans[3][1] == " continues here.", "paragraph lines joined")
+            assert(b[4].checked == true and b[5].ordered and b[5].n == 1)
+            assert(b[7].lang == "lua" and b[7].text == "local x = 1")
+            assert(#b[6].spans == 1 and b[6].spans[1][1] == "quoted more")
+            assert(#ox.parse_markdown("") == 0 and #ox.parse_markdown("\n\n") == 0)
+            assert(ox.parse_markdown("```\nunterminated")[1].kind == "code")
+
+            -- renderer: draws every block, returns a height, numbers ordered lists
+            reset()
+            local mh = ox.markdown(ui, 0, 0, 300, "# Hi\n\n1. a\n2. b\n\n```\ncode\n```")
+            local t = texts()
+            assert(t:find("Hi") and t:find("1%.") and t:find("2%.") and t:find("code") and mh > 40, t)
+            reset(); assert(ox.markdown(ui, 0, 0, 300, "") == 0)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

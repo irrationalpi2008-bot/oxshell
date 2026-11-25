@@ -313,6 +313,15 @@ the pure 6×7 day matrix behind it.
 `ox.splitter(ui, x, y, w, h, st, { vertical, min = 40, handle = 6 })` (QML `SplitView`) draws a draggable divider
 (`st.pos` = size of the first pane) and returns the two pane rects.
 
+**Wrapped rich text and Markdown.** `ox.richtext(ui, x, y, w, spans, { align, line_gap, on_link })` lays out
+spans with word wrapping (QML `Text { wrapMode: Text.Wrap }`): a span is a string or `{ text, bold, italic, color,
+size, font, code, link = url, underline, strike }`, `"\n"` breaks, over-long words break between characters, links
+are clickable (default `xdg-open`). It returns the height. `ox.markdown(ui, x, y, w, text, { size, color, mono,
+on_link })` renders Markdown (`Text.MarkdownText`): ATX / setext headings, paragraphs, `-` / `1.` / `- [x]` lists
+(nested by indentation), `>` quotes, fenced code, `---` rules, and inline `**bold**`, `*italic*`, `` `code` ``,
+`~~strike~~`, `[links](url)`, `<url>`, backslash escapes. The parse is cached per text.
+`ox.parse_markdown(text)` / `ox.parse_inline(text)` expose the block and span lists.
+
 **Sounds.** `ox.sound("message-new-instant" | path, { volume = 0..1, theme })` plays an event sound
 from the freedesktop sound theme (names fall back by dropping the last dash part) or a file, through
 `pw-play` / `paplay` / `aplay` (QtMultimedia `SoundEffect`); `ox.sound_file(name)` only looks it up.

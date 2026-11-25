@@ -1113,3 +1113,5 @@ Shapes honour the clip. Before, `rrect` / `circle` / `polyline` / gradients igno
 
 `ox.notify` / `ox.notify_close` (Notify with actions, urgency as a real byte through the new `ox.dbus.typed(sig, v)`, one shared signal watch for ActionInvoked / NotificationClosed) and `ox.sound` / `ox.sound_file` (freedesktop sound theme with name fallback, pw-play / paplay / aplay). Checked live: an oxshell notification server and `ox.notify` in the same sandbox — received with urgency 2 and the action, `on_action("open")` and `on_close(2)` fired. Tests: 87.
 
+`ox.richtext` (word-wrapped spans with code boxes, underline / strike, clickable links, alignment, long-word breaking) and `ox.markdown` on top of it (headings, paragraphs, nested / ordered / task lists, quotes, fenced code, rules, inline styles, links), with `ox.parse_markdown` / `ox.parse_inline`. snake_case underscores and lone `*` stay literal. Checked live (link click reached `on_link`). Tests: 88.
+

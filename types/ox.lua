@@ -459,6 +459,27 @@ function ox.splitter(ui, x, y, w, h, st, o) end
 function ox.chart(ui, x, y, w, h, data, o) end
 ---@param values (number|nil)[] @param o? {color?: ox.Color, width?: number, fill?: boolean|ox.Paint, min?: number, max?: number, dot?: boolean}
 function ox.sparkline(ui, x, y, w, h, values, o) end
+---@class ox.RichSpan
+---@field [1]? string @field text? string
+---@field bold? boolean @field italic? boolean @field color? ox.Color @field size? number @field font? string
+---@field code? boolean      monospace on a tinted box
+---@field link? string       clickable (on_link or xdg-open)
+---@field underline? boolean @field strike? boolean
+---@class ox.RichOpts
+---@field color? ox.Color @field size? number @field font? string @field mono? string
+---@field line_gap? number @field align? "left"|"center"|"right"
+---@field link_color? ox.Color @field code_bg? ox.Color
+---@field on_link? fun(url: string)
+--- Word-wrapped rich text. @return number height, number width_used
+---@param spans (string|ox.RichSpan)[] @param o? ox.RichOpts
+function ox.richtext(ui, x, y, w, spans, o) end
+--- Markdown: headings, lists (incl. task lists), quotes, code blocks, rules, inline styles and links. @return number height
+---@param o? ox.RichOpts|{gap?: number}
+function ox.markdown(ui, x, y, w, text, o) end
+---@return {kind: "h"|"p"|"li"|"code"|"quote"|"hr", level?: integer, spans?: ox.RichSpan[], ordered?: boolean, n?: integer, depth?: integer, checked?: boolean, text?: string, lang?: string}[]
+function ox.parse_markdown(text) end
+---@return ox.RichSpan[]
+function ox.parse_inline(text) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

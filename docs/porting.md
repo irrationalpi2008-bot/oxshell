@@ -32,6 +32,8 @@ if it isn't drawn this frame, it doesn't exist.
 | `Rectangle { radius; color; border }` | `ui:rrect(x, y, w, h, r, color[, stroke])` |
 | `gradient: Gradient {}` | `ui:gradient(...)` or a gradient table as the colour |
 | `Text { text; font; elide }` | `ui:text(x, y, s, { size, bold, italic, maxw, wrap })` |
+| `Text { wrapMode: Text.Wrap }` with mixed styles | `ox.richtext(ui, x, y, w, spans, { align })` |
+| `Text.textFormat: MarkdownText` | `ox.markdown(ui, x, y, w, text)` |
 | `Text.textFormat: RichText` | `ox.markup(ui, x, y, "<b>…</b>")`, `ox.spans` |
 | `Image` / `IconImage` | `ui:image(x, y, w, h, path_or_icon, { cover, radius })` |
 | `RowLayout` / `ColumnLayout` | `ox.row` / `ox.col` (`grow`, `spacing`, `padding`, `align`) |

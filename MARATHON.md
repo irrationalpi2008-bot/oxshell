@@ -161,7 +161,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `require("ox.sysinfo")`: CPU (total + per core), memory, swap, load, uptime, network rates, disk usage, temperatures
 - [x] `ox.notify(summary, body, opts)`: send desktop notifications over D-Bus (notify-send) with actions
 - [x] `ox.sound(name | path)`: freedesktop sound theme lookup + playback (QtMultimedia SoundEffect)
-- [ ] `ox.markdown` / `ox.parse_markdown`: headings, emphasis, code, lists, links (Text.MarkdownText)
+- [x] `ox.markdown` / `ox.parse_markdown`: headings, emphasis, code, lists, links (Text.MarkdownText)
 - [ ] `ox.gridview` virtualised grid + keyboard (QML GridView: app grids, wallpaper pickers)
 - [ ] `ox.tree` + `ox.tree_key` (QML TreeView): expand / collapse, keyboard
 - [ ] Horizontal + 2D scrolling: `ox.flick` (QML Flickable with contentWidth / contentHeight), horizontal `ox.list`

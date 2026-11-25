@@ -2768,6 +2768,295 @@ function ox.parse_markup(s, o)
   return lines
 end
 
+-- ── wrapped rich text ───────────────────────────────────────────────────────
+-- ox.richtext(ui, x, y, w, spans, {color, size, font, line_gap = 2, align = "left" | "center" | "right",
+--             link_color, code_bg, mono = "monospace", on_link = fn(url)}) -> height, width_used
+-- Word-wrapped spans (QML Text { wrapMode: Text.Wrap; textFormat: RichText }). A span is a string or
+-- {text | [1], bold, italic, color, size, font, code = true (monospace on a tinted box), link = url,
+-- underline, strike}. "\n" in a span breaks the line. Words longer than the width break between
+-- characters. Links are clickable (default: xdg-open) and show the hand cursor.
+local function rt_pieces(s)
+  -- words with their trailing spaces; newlines become their own piece
+  local out = {}
+  for chunk, nl in (s .. "\0"):gmatch("([^\n%z]*)([\n%z])") do
+    local lead = chunk:match("^%s+")
+    if lead then out[#out + 1] = lead; chunk = chunk:sub(#lead + 1) end
+    for word in chunk:gmatch("%S+%s*") do out[#out + 1] = word end
+    if nl == "\n" then out[#out + 1] = "\n" end
+  end
+  return out
+end
+local function rt_split_long(ui, word, t, maxw)   -- break a word wider than the line between characters
+  local parts, cur = {}, ""
+  for _, c in utf8.codes(word) do
+    local ch = utf8.char(c)
+    if cur ~= "" and ui:measure(cur .. ch, t) > maxw then parts[#parts + 1] = cur; cur = ch else cur = cur .. ch end
+  end
+  if cur ~= "" then parts[#parts + 1] = cur end
+  return parts
+end
+function ox.richtext(ui, x, y, w, spans, o)
+  o = o or {}
+  local lines, line, lw = {}, { items = {}, w = 0, h = 0 }, 0
+  local function newline()
+    -- trailing spaces don't count for alignment
+    local last = line.items[#line.items]
+    if last and not last.code then
+      local trimmed = last.s:gsub("%s+$", "")
+      if trimmed ~= last.s then last.s = trimmed; local nw = ui:measure(trimmed, last.t); line.w = line.w - last.w + nw; last.w = nw end
+    end
+    if line.h == 0 then local _, hh = ui:measure("Ag", { size = o.size, font = o.font }); line.h = hh end
+    lines[#lines + 1] = line
+    line = { items = {}, w = 0, h = 0 }
+  end
+  for _, sp in ipairs(spans or {}) do
+    if type(sp) == "string" then sp = { sp } end
+    local text = tostring(sp[1] or sp.text or "")
+    local t = { color = sp.color or (sp.link and (o.link_color or ox.theme.accent)) or o.color, size = sp.size or o.size,
+                font = sp.code and (o.mono or "monospace") or sp.font or o.font, bold = sp.bold or nil, italic = sp.italic or nil }
+    for _, piece in ipairs(rt_pieces(text)) do
+      if piece == "\n" then newline()
+      else
+        local pw, ph = ui:measure(piece, t)
+        local bare = piece:gsub("%s+$", "")
+        local bw = bare == piece and pw or ui:measure(bare, t)
+        if line.w > 0 and line.w + bw > w then newline(); piece = piece:gsub("^%s+", ""); pw, ph = ui:measure(piece, t) end
+        local chunks = { piece }
+        if line.w == 0 and bw > w and w > 0 then chunks = rt_split_long(ui, piece, t, w) end
+        for ci, c in ipairs(chunks) do
+          if ci > 1 then newline() end
+          local cw, ch = ui:measure(c, t)
+          if c ~= "" then
+            line.items[#line.items + 1] = { s = c, t = t, w = cw, h = ch, code = sp.code, link = sp.link,
+                                             underline = sp.underline or (sp.link ~= nil), strike = sp.strike }
+            line.w = line.w + cw
+            if ch > line.h then line.h = ch end
+          end
+        end
+      end
+    end
+  end
+  if #line.items > 0 or #lines == 0 then newline() end
+  local gap = o.line_gap or 2
+  local cy = y
+  local codebg = o.code_bg or ox.alpha(o.color or ox.theme.fg, 0.12)
+  for _, ln in ipairs(lines) do
+    lw = math.max(lw, ln.w)
+    local cx = x
+    if o.align == "center" then cx = x + math.floor((w - ln.w) / 2) elseif o.align == "right" then cx = x + w - ln.w end
+    for _, it in ipairs(ln.items) do
+      local ty = cy + (ln.h - it.h)
+      if it.code then
+        local bare = it.s:gsub("%s+$", "")
+        ui:rrect(cx - 1, ty, ui:measure(bare, it.t) + 2, it.h, 3, codebg)
+      end
+      ui:text(cx, ty, it.s, it.t)
+      local dw = (it.underline or it.strike) and ui:measure((it.s:gsub("%s+$", "")), it.t) or 0
+      local col = it.t.color or ox.theme.fg
+      if it.underline then ui:rect(cx, ty + it.h - 2, dw, 1, col) end
+      if it.strike then ui:rect(cx, ty + math.floor(it.h * 0.55), dw, 1, col) end
+      if it.link then
+        local url = it.link
+        ui:area(cx, ty, it.w, it.h, { cursor = "pointer", click = function()
+          if o.on_link then o.on_link(url) else ox.exec({ "xdg-open", url }) end
+        end })
+      end
+      cx = cx + it.w
+    end
+    cy = cy + ln.h + gap
+  end
+  return cy - y - gap, lw
+end
+
+-- ── markdown ────────────────────────────────────────────────────────────────
+-- ox.parse_markdown(text) -> blocks: {kind = "h", level, spans} | {kind = "p", spans} | {kind = "li", ordered,
+--   n, depth, spans, checked = nil | true | false} | {kind = "code", text, lang} | {kind = "quote", spans} | {kind = "hr"}
+-- ox.parse_inline(text) -> spans: **bold** __bold__ *italic* _italic_ `code` ~~strike~~ [text](url) <url> \escapes
+-- ox.markdown(ui, x, y, w, text, {color, size, font, mono, link_color, code_bg, on_link, gap = 6}) -> height
+-- (Text.MarkdownText). The parse is cached per text, so calling it every frame is cheap.
+function ox.parse_inline(s)
+  local spans, buf = {}, ""
+  local st = { bold = false, italic = false, strike = false }
+  local function flush()
+    if buf ~= "" then
+      spans[#spans + 1] = { buf, bold = st.bold or nil, italic = st.italic or nil, strike = st.strike or nil }
+      buf = ""
+    end
+  end
+  local i, n = 1, #s
+  while i <= n do
+    local c = s:sub(i, i)
+    local two = s:sub(i, i + 1)
+    if c == "\\" and i < n and s:sub(i + 1, i + 1):match("[%p]") then
+      buf = buf .. s:sub(i + 1, i + 1); i = i + 2
+    elseif c == "`" then
+      local ticks = s:match("^`+", i)
+      local close = s:find(ticks, i + #ticks, true)
+      if close then
+        flush()
+        local code = s:sub(i + #ticks, close - 1):gsub("^ (.-) $", "%1")
+        spans[#spans + 1] = { code, code = true }
+        i = close + #ticks
+      else buf = buf .. ticks; i = i + #ticks end
+    elseif two == "**" or two == "__" then
+      flush(); st.bold = not st.bold; i = i + 2
+    elseif two == "~~" then
+      flush(); st.strike = not st.strike; i = i + 2
+    elseif (c == "*" or c == "_") and (st.italic or (s:sub(i + 1, i + 1):match("%S") and s:find(c, i + 1, true))) then
+      -- `_` inside a word (snake_case) is a literal
+      local prev = i > 1 and s:sub(i - 1, i - 1) or " "
+      if c == "_" and not st.italic and prev:match("[%w]") then buf = buf .. c
+      else flush(); st.italic = not st.italic end
+      i = i + 1
+    elseif c == "[" then
+      local text, url, e = s:match("^%[([^%]]*)%]%(([^%)%s]*)[^%)]*%)()", i)
+      if text then
+        flush()
+        for _, sp in ipairs(ox.parse_inline(text)) do sp.link = url; spans[#spans + 1] = sp end
+        i = e
+      else buf = buf .. c; i = i + 1 end
+    elseif c == "<" and s:match("^<(%a[%w+.-]*:[^>%s]+)>", i) then
+      local url = s:match("^<([^>]+)>", i)
+      flush()
+      spans[#spans + 1] = { url, link = url }
+      i = i + #url + 2
+    else
+      buf = buf .. c; i = i + 1
+    end
+  end
+  flush()
+  return spans
+end
+function ox.parse_markdown(text)
+  local blocks, para = {}, nil
+  local function end_para()
+    if para then blocks[#blocks + 1] = { kind = para.kind, spans = ox.parse_inline(table.concat(para.lines, " ")) }; para = nil end
+  end
+  local lines = ox.split((text or ""):gsub("\r\n", "\n"):gsub("\t", "    "), "\n")
+  local i = 1
+  while i <= #lines do
+    local l = lines[i]
+    local fence, lang = l:match("^%s*(```+)%s*(%S*)")
+    if not fence then fence, lang = l:match("^%s*(~~~+)%s*(%S*)") end
+    if fence then
+      end_para()
+      local body = {}
+      i = i + 1
+      while i <= #lines and not lines[i]:match("^%s*" .. fence:gsub("%p", "%%%0")) do body[#body + 1] = lines[i]; i = i + 1 end
+      blocks[#blocks + 1] = { kind = "code", text = table.concat(body, "\n"), lang = lang ~= "" and lang or nil }
+    elseif l:match("^%s*$") then
+      end_para()
+    elseif l:match("^%s*([-*_])%s*%1%s*%1[%s%-%*_]*$") and not l:match("[^%s%-%*_]") then
+      end_para(); blocks[#blocks + 1] = { kind = "hr" }
+    elseif l:match("^%s*#+%s") or l:match("^%s*#+$") then
+      end_para()
+      local hashes, rest = l:match("^%s*(#+)%s*(.-)%s*#*%s*$")
+      blocks[#blocks + 1] = { kind = "h", level = math.min(6, #hashes), spans = ox.parse_inline(rest) }
+    elseif l:match("^%s*>") then
+      if not para or para.kind ~= "quote" then end_para(); para = { kind = "quote", lines = {} } end
+      para.lines[#para.lines + 1] = l:gsub("^%s*>%s?", "")
+    else
+      local ind, bullet, rest = l:match("^(%s*)([-*+])%s+(.*)$")
+      local num
+      if not bullet then ind, num, rest = l:match("^(%s*)(%d+)[.)]%s+(.*)$") end
+      if bullet or num then
+        end_para()
+        local item = { kind = "li", ordered = num ~= nil, n = num and tonumber(num) or nil, depth = math.floor(#ind / 2) }
+        local box, after = rest:match("^%[([ xX])%]%s+(.*)$")
+        if box then item.checked = box ~= " "; rest = after end
+        -- lazy continuation lines (indented, not a new item / block)
+        local body = { rest }
+        while i + 1 <= #lines and lines[i + 1]:match("^%s+%S") and not lines[i + 1]:match("^%s*[-*+]%s") and
+              not lines[i + 1]:match("^%s*%d+[.)]%s") do
+          i = i + 1; body[#body + 1] = lines[i]:gsub("^%s+", "")
+        end
+        item.spans = ox.parse_inline(table.concat(body, " "))
+        blocks[#blocks + 1] = item
+      else
+        local nxt = lines[i + 1]
+        local setext = nxt and (nxt:match("^%s*==+%s*$") and "=" or nxt:match("^%s*%-%-+%s*$") and "-")
+        if setext and not para then
+          blocks[#blocks + 1] = { kind = "h", level = setext == "=" and 1 or 2, spans = ox.parse_inline((l:gsub("^%s+", ""))) }
+          i = i + 1
+        else
+          if not para or para.kind ~= "p" then end_para(); para = { kind = "p", lines = {} } end
+          para.lines[#para.lines + 1] = l:gsub("^%s+", "")
+        end
+      end
+    end
+    i = i + 1
+  end
+  end_para()
+  return blocks
+end
+local md_cache_n, md_cache_s = 0, {}
+local function md_parsed(text)
+  local b = md_cache_s[text]
+  if b then return b end
+  if md_cache_n > 64 then md_cache_s, md_cache_n = {}, 0 end
+  b = ox.parse_markdown(text)
+  md_cache_s[text] = b; md_cache_n = md_cache_n + 1
+  return b
+end
+function ox.markdown(ui, x, y, w, text, o)
+  o = o or {}
+  local size = o.size or 13
+  local fg = o.color or ox.theme.fg
+  local dim = ox.alpha(fg, 0.6)
+  local gap = o.gap or 6
+  local base = { color = fg, size = size, font = o.font, mono = o.mono, link_color = o.link_color, code_bg = o.code_bg,
+                 on_link = o.on_link, line_gap = o.line_gap }
+  local function with(over) local t = {}; for k, v in pairs(base) do t[k] = v end; for k, v in pairs(over) do t[k] = v end; return t end
+  local cy = y
+  local counters = {}
+  for bi, b in ipairs(md_parsed(text)) do
+    if bi > 1 then cy = cy + gap end
+    if b.kind ~= "li" then counters = {} end
+    if b.kind == "h" then
+      local scale = ({ 1.6, 1.35, 1.18, 1.05, 1, 0.95 })[b.level] or 1
+      local spans = {}
+      for _, sp in ipairs(b.spans) do local c = {}; for k, v in pairs(sp) do c[k] = v end; c.bold = true; spans[#spans + 1] = c end
+      cy = cy + ox.richtext(ui, x, cy, w, spans, with({ size = math.floor(size * scale + 0.5) }))
+      if b.level <= 2 then cy = cy + 3; ui:rect(x, cy, w, 1, ox.alpha(fg, 0.15)); cy = cy + 1 end
+    elseif b.kind == "p" then
+      cy = cy + ox.richtext(ui, x, cy, w, b.spans, base)
+    elseif b.kind == "quote" then
+      local h = ox.richtext(ui, x + 12, cy, w - 12, b.spans, with({ color = dim }))
+      ui:rect(x + 2, cy, 3, h, ox.alpha(fg, 0.3))
+      cy = cy + h
+    elseif b.kind == "li" then
+      local ind = 6 + b.depth * 16
+      local marker
+      if b.checked ~= nil then marker = b.checked and "☑" or "☐"
+      elseif b.ordered then
+        counters[b.depth] = (counters[b.depth] or (b.n or 1) - 1) + 1
+        for d in pairs(counters) do if d > b.depth then counters[d] = nil end end
+        marker = counters[b.depth] .. "."
+      else marker = ({ "•", "◦", "▪" })[b.depth % 3 + 1] end
+      if not b.ordered then for d in pairs(counters) do if d >= b.depth then counters[d] = nil end end end
+      local mw = math.max(ui:measure(marker, { size = size }), 10) + 6
+      ui:text(x + ind, cy, marker, { size = size, color = dim, font = o.font })
+      cy = cy + ox.richtext(ui, x + ind + mw, cy, w - ind - mw, b.spans, base)
+    elseif b.kind == "code" then
+      local pad = 6
+      local lines = ox.split(b.text, "\n")
+      local _, lh = ui:measure("Ag", { font = o.mono or "monospace", size = size - 1 })
+      local h = #lines * (lh + 1) + 2 * pad - 1
+      ui:rrect(x, cy, w, h, 4, o.code_bg or ox.alpha(fg, 0.08))
+      ui:push_clip(x, cy, w, h)
+      for li, l in ipairs(lines) do
+        ui:text(x + pad, cy + pad + (li - 1) * (lh + 1), l, { font = o.mono or "monospace", size = size - 1, color = fg })
+      end
+      ui:pop_clip()
+      cy = cy + h
+    elseif b.kind == "hr" then
+      ui:rect(x, cy + 4, w, 1, ox.alpha(fg, 0.25))
+      cy = cy + 9
+    end
+  end
+  return cy - y
+end
+
 -- ox.markup(ui, x, y, s, opts) -> width, height   (opts.line_gap = 2)
 function ox.markup(ui, x, y, s, o)
   o = o or {}

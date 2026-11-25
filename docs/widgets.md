@@ -33,6 +33,7 @@ text editors take `readonly`, `maxlength`, `filter` (see `ox.textedit` in api.md
 | `ox.imageview(ui,x,y,w,h,src,st)` | `st = {zoom, px, py}` | – | wheel zoom, drag pan, double-click fit/1:1; keys → `ox.imageview_key` |
 | `ox.chart(ui,x,y,w,h,data,{kind,labels,stacked})` | – | – | line / area / bar, axes, legend, hover readout; returns plot rect + hovered index |
 | `ox.sparkline(ui,x,y,w,h,values,{fill})` | – | – | axis-less history line for bars |
+| `ox.richtext(ui,x,y,w,spans,{align})` / `ox.markdown(ui,x,y,w,text)` | – | `on_link(url)` | wrapped rich text, Markdown; return the height |
 | `ox.scroll(ui,x,y,w,h,content_h,st,draw)` | `st = {offset}` | – | wheel, bar drag, `smooth` |
 | `ox.calendar(ui,x,y,w,h,st)` | `st = {year, month, sel}` | `on_select(y, m, d)` | keys → `ox.calendar_key` |
 | `ox.menu{parent,items}` | the menu object | item `on_click` | `m:open(rect)`, submenus, type-ahead, `&File` mnemonics, `checked` / `radio` / `icon` items |

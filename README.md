@@ -129,6 +129,7 @@ error in a small panel (also shown when the config fails at startup).
 | `IconImage`, `Image`              | `ui:image` (icon themes, PNG/JPEG/WebP/SVG, cover)    |
 | `DesktopEntries`                  | `require("ox.apps")` (`list`, `launch`)               |
 | `UPower`                          | `require("ox.upower")`                                |
+| `PowerProfiles`                   | `require("ox.power_profiles")` (power-profiles-daemon) |
 | `Bluetooth`, `Networking`         | `require("ox.bluetooth")`, `require("ox.network")` (state + actions) |
 | power menu (systemctl / loginctl) | `require("ox.session")` (logind: suspend, reboot, lock requests…) |
 | brightness (brightnessctl)        | `require("ox.backlight")` (sysfs + logind)            |

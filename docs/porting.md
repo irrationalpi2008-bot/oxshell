@@ -87,6 +87,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `Mpris` | `ox.services.mpris()` + `ox.on("mpris")`, `mpris_call/seek/set_position/set` |
 | `SystemTray` (+ `QsMenuOpener`) | `ox.services.tray()`, `tray_menu`, `tray_menu_click` |
 | `UPower` | `require("ox.upower")` |
+| `PowerProfiles` | `require("ox.power_profiles")` (`active`, `profiles`, `set`, `cycle`, `hold`) |
 | `Pipewire` | `require("ox.audio")` (through pactl) |
 | `Bluetooth`, `Networking` | `require("ox.bluetooth")`, `require("ox.network")` (state + actions) |
 | `Hyprland` / `I3` IPC | `require("ox.hyprland")`, `require("ox.sway")` (i3/sway), `require("ox.niri")`, or generic `ox.workspaces()` |

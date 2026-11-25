@@ -175,7 +175,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 ## Round 4 backlog — remaining Quickshell / Qt types
 - [ ] Review pass over round 3 (subagent) and fixes
 - [x] `ox.palette(src, n)`: dominant colours of an image (Quickshell ColorQuantizer, wallpaper theming)
-- [ ] `require("ox.power_profiles")` (Quickshell PowerProfiles: power-profiles-daemon over D-Bus)
+- [x] `require("ox.power_profiles")` (Quickshell PowerProfiles: power-profiles-daemon over D-Bus)
 - [ ] `ox.serve(path, {line, connect, close})`: Unix socket server (Quickshell SocketServer)
 - [ ] Image effects on `ui:image`: tint (symbolic icons / ColorOverlay), grayscale, brightness (MultiEffect)
 - [ ] `ox.spring` (SpringAnimation) and `ox.ease.bezier(x1, y1, x2, y2)` (custom easing curves)

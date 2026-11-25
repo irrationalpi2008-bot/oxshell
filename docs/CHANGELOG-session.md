@@ -1133,3 +1133,5 @@ Text options `align` (left / center / right / justify inside the wrap width, via
 
 `ox.palette` (median cut in Rust over a ≤64 px decode, subsampled to ~16k pixels, transparent pixels skipped; boxes are cut at a value boundary so one colour never shows up twice — the first version split a flat red into two "reds") + `ox.luminance` / `ox.contrast_color`. Live: the Arch logo gives #1693d1 at 90 %. Tests: 97.
 
+`require("ox.power_profiles")`: active profile, list, degraded reason, holds; `set` (Properties.Set), `cycle`, `hold` / `release`; falls back from org.freedesktop.UPower.PowerProfiles to net.hadess.PowerProfiles. Unit-tested with a stubbed bus; read-only live check against the real daemon (performance / 3 profiles) — never switched the profile on the real system. Tests: 98.
+

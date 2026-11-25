@@ -715,6 +715,7 @@ const LIBS: &[(&str, &str)] = &[
     ("ox.greeter", include_str!("lib/greeter.lua")),
     ("ox.backlight", include_str!("lib/backlight.lua")),
     ("ox.sysinfo", include_str!("lib/sysinfo.lua")),
+    ("ox.power_profiles", include_str!("lib/power_profiles.lua")),
     ("ox.session", include_str!("lib/session.lua")),
 ];
 
@@ -4894,6 +4895,48 @@ Sub
             -- wheel: notched horizontal changes page
             run(1); sw(); areas[1].t.scroll(0, -1, true, 0, 0, { shift = true }); assert(st.index == 2)
             ox.swipeview(ui, 0, 0, 0, 0, {}, {}, {})
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn power_profiles_module() {
+        let l = lua();
+        l.globals().set("PP", include_str!("lib/power_profiles.lua")).unwrap();
+        l.load(
+            r##"
+            local calls, watch = {}, nil
+            local events = 0
+            function ox.env() return nil end
+            function ox.emit(n) if n == "power-profiles" then events = events + 1 end end
+            ox.dbus = {
+                get_all = function(q, cb)
+                    if q.dest == "org.freedesktop.UPower.PowerProfiles" then cb(nil, "ServiceUnknown") return end
+                    cb({ ActiveProfile = "balanced", PerformanceDegraded = "", Profiles = { { Profile = "power-saver", Driver = "x" },
+                         { Profile = "balanced" }, { Profile = "performance" } }, ActiveProfileHolds = { { Profile = "performance", Reason = "game", ApplicationId = "steam" } } })
+                end,
+                watch = function(spec, fn) watch = { spec = spec, fn = fn } end,
+                call = function(c, cb) calls[#calls + 1] = c; cb(c.method == "HoldProfile" and { 17 } or {}) end,
+            }
+            local P = load(PP, "pp")()
+            assert(P.available and P.active == "balanced" and #P.profiles == 3 and P.holds[1].app == "steam", "falls back to net.hadess")
+            assert(watch.spec.rule:find("/net/hadess/PowerProfiles", 1, true))
+            P.cycle(); assert(calls[1].method == "Set" and calls[1].args[1] == "net.hadess.PowerProfiles" and calls[1].args[3] == "performance")
+            assert(P.active == "performance")
+            P.cycle(); assert(calls[2].args[3] == "power-saver", "wraps around")
+            watch.fn({ args = { "net.hadess.PowerProfiles", { ActiveProfile = "balanced", PerformanceDegraded = "lap-detected" } } })
+            assert(P.active == "balanced" and P.degraded == "lap-detected")
+            watch.fn({ args = { "org.other", { ActiveProfile = "x" } } }); assert(P.active == "balanced", "other interfaces ignored")
+            local cookie; P.hold("performance", "render", function(c) cookie = c end)
+            assert(cookie == 17 and calls[3].sig == "sss" and calls[3].args[3] == "oxshell")
+            P.release(cookie); assert(calls[4].method == "ReleaseProfile" and calls[4].args[1] == 17)
+            assert(events >= 3)
+            -- no daemon at all
+            ox.dbus.get_all = function(q, cb) cb(nil, "nope") end
+            local P2 = load(PP, "pp2")(); assert(P2.available == false)
+            local e; P2.cycle(function(err) e = err end); assert(e == "no profiles")
             "##,
         )
         .exec()

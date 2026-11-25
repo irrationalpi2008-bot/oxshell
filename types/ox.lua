@@ -480,6 +480,23 @@ function ox.markdown(ui, x, y, w, text, o) end
 function ox.parse_markdown(text) end
 ---@return ox.RichSpan[]
 function ox.parse_inline(text) end
+---@param st {sel?: integer, offset?: number}
+---@param o? {cell_w?: number, cell_h?: number, cols?: integer, spacing?: number, fill?: boolean, draw_cell?: fun(ui: ox.UI, item: any, x: number, y: number, w: number, h: number, selected: boolean, hovered: boolean, i: integer), on_activate?: fun(item: any, i: integer), double_click?: boolean, empty?: string, label?: fun(item: any): string, icon?: fun(item: any): string, image?: fun(item: any): string, icon_size?: number, size?: number, color?: ox.Color, sel_color?: ox.Color}
+---@return integer columns
+function ox.gridview(ui, x, y, w, h, items, st, o) end
+---@param o? {on_activate?: fun(item: any, i: integer)} @return boolean handled
+function ox.gridview_key(st, items, name, o) end
+---@class ox.TreeNode
+---@field label? string @field name? string @field icon? string @field id? any
+---@field children? ox.TreeNode[]|fun(node: ox.TreeNode): ox.TreeNode[]
+---@field open? boolean   initially expanded
+---@param roots ox.TreeNode[] @param st {sel?: any, open?: table<any, boolean>, offset?: number}
+---@param o? {row_h?: number, indent?: number, key?: fun(node: any, path: string): any, label?: fun(node: any): string, icon?: fun(node: any): string, on_activate?: fun(node: any, key: any), on_toggle?: fun(node: any, open: boolean), on_select?: fun(node: any, key: any), double_click?: boolean, color?: ox.Color, sel_color?: ox.Color}
+---@return {node: any, key: any, depth: integer, parent: table|nil, has: boolean, open: boolean}[] rows
+function ox.tree(ui, x, y, w, h, roots, st, o) end
+---@return boolean handled
+function ox.tree_key(st, name, o) end
+function ox.tree_rows(roots, st, o) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

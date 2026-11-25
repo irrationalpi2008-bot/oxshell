@@ -4535,6 +4535,118 @@ Sub
     }
 
     #[test]
+    fn gridview() {
+        let l = lua();
+        l.load(
+            r##"
+            local cells, areas = {}, {}
+            local ui = { w = 400, h = 400 }
+            function ui:rect() end  function ui:rrect() end  function ui:text() end  function ui:image() return true end
+            function ui:measure(s) return #(s or "") * 6, 12 end
+            function ui:push_clip() end  function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local items = {}
+            for i = 1, 50 do items[i] = { label = "app" .. i, icon = "x" } end
+            local st = {}
+            local acted
+            local o = { cell_w = 90, cell_h = 100, spacing = 10, on_activate = function(it, i) acted = i end,
+                        draw_cell = function(ui, it, x, y, w, h, sel, hov, i) cells[#cells + 1] = { i = i, x = x, y = y, w = w } end }
+            local function draw() cells, areas = {}, {}; return ox.gridview(ui, 0, 0, 408, 300, items, st, o) end
+            local cols = draw()
+            -- 400 px of room (8 for the bar): (400 + 10) / 100 = 4 columns, stretched to (400 - 30) / 4
+            assert(cols == 4 and cells[1].w == 92 and cells[2].x == 102, cols .. " " .. cells[1].w)
+            -- only visible rows: 300 / 110 -> rows 0..2, 12 cells
+            assert(#cells == 12 and cells[12].i == 12, #cells)
+            -- keyboard: Down jumps a row, Right a cell, End to the last; the view follows
+            ox.gridview_key(st, items, "Down", o); assert(st.sel == 5)
+            ox.gridview_key(st, items, "Right", o); assert(st.sel == 6)
+            ox.gridview_key(st, items, "End", o); assert(st.sel == 50)
+            draw(); assert(st.offset > 0, "scrolled to the last row")
+            local seen = false; for _, c in ipairs(cells) do if c.i == 50 then seen = true end end; assert(seen)
+            ox.gridview_key(st, items, "Down", o); assert(st.sel == 50, "no row below")
+            ox.gridview_key(st, items, "Up", o); assert(st.sel == 46)
+            ox.gridview_key(st, items, "Home", o); assert(st.sel == 1)
+            ox.gridview_key(st, items, "Up", o); assert(st.sel == 1)
+            ox.gridview_key(st, items, "Return", o); assert(acted == 1)
+            assert(not ox.gridview_key(st, items, "x", o))
+            -- click selects + activates
+            draw(); areas[#areas].click("left", 0, 0, 1); assert(acted ~= nil and st.sel == acted)
+            -- fixed cols, empty list, tiny sizes, default cells
+            local c2 = ox.gridview(ui, 0, 0, 100, 100, items, {}, { cols = 3 }); assert(c2 == 3)
+            assert(not ox.gridview_key({}, {}, "Down", {}))
+            for _, sz in ipairs({ { 0, 0 }, { 1, 1 }, { -10, 30 }, { 1e5, 1e5 } }) do ox.gridview(ui, 0, 0, sz[1], sz[2], items, {}, {}) end
+            ox.gridview(ui, 0, 0, 100, 100, {}, {}, { empty = "none" })
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn tree_view() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas = {}
+            local ui = { w = 300, h = 300 }
+            function ui:rect() end  function ui:rrect() end  function ui:text() end  function ui:image() return true end
+            function ui:measure(s) return #(s or "") * 6, 12 end
+            function ui:push_clip() end  function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, y = y, w = w, t = t } end
+            local asked = 0
+            local roots = {
+                { label = "src", open = true, children = { { label = "main.rs" }, { label = "lib", children = { { label = "a.lua" } } } } },
+                { label = "lazy", children = function() asked = asked + 1; return { { label = "x" }, { label = "y" } } end },
+                { label = "README" },
+            }
+            local st = {}
+            local toggles, activated = {}, nil
+            local o = { on_toggle = function(n, open) toggles[#toggles + 1] = n.label .. (open and "+" or "-") end,
+                        on_activate = function(n) activated = n.label end, double_click = true }
+            local function labels(rows) local t = {}; for _, r in ipairs(rows) do t[#t + 1] = string.rep(" ", r.depth) .. r.node.label end; return table.concat(t, ",") end
+            local function draw() areas = {}; return ox.tree(ui, 0, 0, 300, 300, roots, st, o) end
+            local rows = draw()
+            assert(labels(rows) == "src, main.rs, lib,lazy,README", labels(rows))
+            assert(asked == 0, "lazy children are not asked for while closed")
+            -- keyboard: first row selected by default; Down, Right on a closed parent opens it
+            st.sel = "1"
+            ox.tree_key(st, "Down"); assert(st.sel == "1/1")
+            ox.tree_key(st, "Down"); assert(st.sel == "1/2")
+            ox.tree_key(st, "Right"); assert(toggles[1] == "lib+")
+            rows = draw(); assert(labels(rows) == "src, main.rs, lib,  a.lua,lazy,README", labels(rows))
+            ox.tree_key(st, "Right"); assert(st.sel == "1/2/1", "Right on an open parent enters it")
+            ox.tree_key(st, "Left"); assert(st.sel == "1/2", "Left on a leaf goes to the parent")
+            ox.tree_key(st, "Left"); assert(toggles[2] == "lib-")
+            draw(); ox.tree_key(st, "Down"); assert(st.sel == "2")
+            ox.tree_key(st, "space"); rows = draw()
+            assert(asked == 1 and labels(rows) == "src, main.rs, lib,lazy, x, y,README", labels(rows))
+            ox.tree_key(st, "space"); ox.tree_key(st, "space"); draw(); assert(asked == 1, "lazy children cached")
+            ox.tree_key(st, "End"); assert(st.sel == "3")
+            ox.tree_key(st, "Return"); assert(activated == "README")
+            assert(not ox.tree_key(st, "q"))
+            -- clicks: the arrow toggles, the row selects; double-click activates
+            rows = draw()
+            local arrow, row1
+            for _, a in ipairs(areas) do
+                if a.y == 0 and a.w == 16 then arrow = a end
+                if a.y == 0 and a.w > 16 and a.x > 0 then row1 = a end
+            end
+            arrow.t.click(); assert(toggles[#toggles] == "src-", "arrow toggles")
+            rows = draw(); assert(labels(rows) == "src,lazy, x, y,README", labels(rows))
+            for _, a in ipairs(areas) do if a.y == 24 and a.w > 16 and a.x > 0 then row1 = a end end
+            row1.t.click("left", 0, 0, 1); assert(st.sel == "2" and activated == "README", "single click only selects")
+            row1.t.click("left", 0, 0, 2); assert(activated == "lazy")
+            -- empty / degenerate
+            ox.tree(ui, 0, 0, 0, 0, {}, {}, {}); assert(not ox.tree_key({}, "Down"))
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

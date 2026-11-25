@@ -1115,3 +1115,5 @@ Shapes honour the clip. Before, `rrect` / `circle` / `polyline` / gradients igno
 
 `ox.richtext` (word-wrapped spans with code boxes, underline / strike, clickable links, alignment, long-word breaking) and `ox.markdown` on top of it (headings, paragraphs, nested / ordered / task lists, quotes, fenced code, rules, inline styles, links), with `ox.parse_markdown` / `ox.parse_inline`. snake_case underscores and lone `*` stay literal. Checked live (link click reached `on_link`). Tests: 88.
 
+`ox.gridview` + `ox.gridview_key` (virtualised cells, columns fit or fixed, stretched cells, keyboard by cell / row / page, view follows the selection) and `ox.tree` + `ox.tree_key` + `ox.tree_rows` (expand / collapse with the arrow, lazy children asked once, selection by key so it survives rows moving, Right / Left enter / leave like Qt). Checked live: a launcher grid of the real `ox.apps` entries and a lazy directory tree, both driven by keys. Tests: 90.
+

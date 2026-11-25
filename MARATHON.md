@@ -162,8 +162,8 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.notify(summary, body, opts)`: send desktop notifications over D-Bus (notify-send) with actions
 - [x] `ox.sound(name | path)`: freedesktop sound theme lookup + playback (QtMultimedia SoundEffect)
 - [x] `ox.markdown` / `ox.parse_markdown`: headings, emphasis, code, lists, links (Text.MarkdownText)
-- [ ] `ox.gridview` virtualised grid + keyboard (QML GridView: app grids, wallpaper pickers)
-- [ ] `ox.tree` + `ox.tree_key` (QML TreeView): expand / collapse, keyboard
+- [x] `ox.gridview` virtualised grid + keyboard (QML GridView: app grids, wallpaper pickers)
+- [x] `ox.tree` + `ox.tree_key` (QML TreeView): expand / collapse, keyboard
 - [ ] Horizontal + 2D scrolling: `ox.flick` (QML Flickable with contentWidth / contentHeight), horizontal `ox.list`
 - [ ] `ox.colorpicker` (QML ColorDialog): HSV square, hue + alpha bars, hex field
 - [ ] File chooser: `ox.portal.open_file / save_file` (xdg-desktop-portal, like Qt's FileDialog) + `ox.filepicker` widget fallback

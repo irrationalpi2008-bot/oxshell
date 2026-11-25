@@ -3416,6 +3416,237 @@ function ox.list_key(st, items, name, o, mods)
   return true
 end
 
+-- ── grid view ───────────────────────────────────────────────────────────────
+-- ox.gridview(ui, x, y, w, h, items, st, {cell_w = 96, cell_h = 96, cols = auto, spacing = 6, fill = true,
+--             draw_cell = fn(ui, item, x, y, w, h, selected, hovered, i), on_activate = fn(item, i),
+--             double_click, empty, label = fn(item), icon = fn(item), image = fn(item), smooth, redraw})
+-- A virtualised grid of cells (QML GridView: app grids, wallpaper / emoji pickers). st = {sel, offset}.
+-- Columns fit the width (`cols` forces a count; `fill` stretches cells to use the spare width). The default
+-- cell draws item.image (cover) or item.icon above item.label / item.name. Only visible rows are drawn.
+-- ox.gridview_key(st, items, name, {on_activate}) -> handled: arrows, Page_Up/Down, Home/End, Return.
+function ox.gridview(ui, x, y, w, h, items, st, o)
+  o = o or {}
+  local sp = o.spacing or 6
+  local avail = math.max(1, w - 8)   -- room for the scroll bar
+  local cw0, ch = o.cell_w or 96, o.cell_h or o.cell_w or 96
+  local cols = o.cols or math.max(1, math.floor((avail + sp) / (cw0 + sp)))
+  local cw = (o.fill ~= false or o.cols) and math.max(1, math.floor((avail - (cols - 1) * sp) / cols)) or cw0
+  local n = #items
+  local rows = math.ceil(n / cols)
+  local rh = ch + sp
+  st._cols, st._rows = cols, math.max(1, math.floor(h / rh))
+  st.sel = math.max(n > 0 and 1 or 0, math.min(n, st.sel or 1))
+  st.offset = st.offset or 0
+  if st._follow and st.sel > 0 then
+    scroll_stop(st)
+    local r = math.floor((st.sel - 1) / cols)
+    local top, bottom = r * rh, r * rh + ch
+    if top < st.offset then st.offset = top end
+    if bottom > st.offset + h then st.offset = bottom - h end
+    st._follow = nil
+  end
+  local label = o.label or function(it) return type(it) == "table" and (it.label or it.name) or (type(it) ~= "table" and tostring(it)) or nil end
+  local icon = o.icon or function(it) return type(it) == "table" and it.icon or nil end
+  local image = o.image or function(it) return type(it) == "table" and it.image or nil end
+  local draw_cell = o.draw_cell or function(ui, it, cx, cy, cw2, ch2, selected, hovered)
+    if selected or hovered then ui:rrect(cx, cy, cw2, ch2, 6, selected and (o.sel_color or ox.theme.pressed) or ox.theme.hover) end
+    local l = label(it)
+    local lh = l and 18 or 0
+    local img, ic = image(it), icon(it)
+    local pad = 6
+    local bw, bh = cw2 - 2 * pad, ch2 - 2 * pad - lh
+    if img and bw > 0 and bh > 0 then
+      ui:image(cx + pad, cy + pad, bw, bh, img, { cover = true, radius = 4 })
+    elseif ic and bw > 0 and bh > 0 then
+      local s = math.min(bw, bh, o.icon_size or 48)
+      ui:image(cx + (cw2 - s) / 2, cy + pad + (bh - s) / 2, s, s, ic)
+    end
+    if l then
+      local tw = ui:measure(l, { size = o.size, maxw = cw2 - 8 })
+      ox.textc(ui, cx + math.max(4, (cw2 - tw) / 2), cy + ch2 - lh - 4, lh, l, { size = o.size, maxw = cw2 - 8, color = o.color or ox.theme.fg })
+    end
+  end
+  if n == 0 and o.empty then
+    ox.textc(ui, x + 8, y, 24, tostring(o.empty), { color = o.empty_color or "#808080", maxw = w - 16 })
+  end
+  ox.scroll(ui, x, y, w, h, math.max(0, rows * rh - sp), st, function(ui, ox0, oy0)
+    local r0 = math.max(0, math.floor(st.offset / rh))
+    local r1 = math.min(rows - 1, math.floor((st.offset + h) / rh))
+    for r = r0, r1 do
+      for c = 0, cols - 1 do
+        local i = r * cols + c + 1
+        if i > n then break end
+        local cx, cy = ox0 + c * (cw + sp), oy0 + r * rh
+        draw_cell(ui, items[i], cx, cy, cw, ch, i == st.sel, ui:hover(cx, cy, cw, ch), i)
+        ui:area(cx, cy, cw, ch, { click = function(_, _, _, count)
+          st.sel = i
+          if o.on_activate and (not o.double_click or (count or 1) >= 2) then o.on_activate(items[i], i) end
+        end })
+      end
+    end
+  end, o)
+  return cols
+end
+function ox.gridview_key(st, items, name, o)
+  o = o or {}
+  local n = #items
+  if n == 0 then return false end
+  local cols = st._cols or 1
+  local page = (st._rows or 3) * cols
+  local s = st.sel or 1
+  if name == "Right" then s = s + 1
+  elseif name == "Left" then s = s - 1
+  elseif name == "Down" then s = s + cols <= n and s + cols or s
+  elseif name == "Up" then s = s - cols >= 1 and s - cols or s
+  elseif name == "Next" or name == "Page_Down" then s = s + page
+  elseif name == "Prior" or name == "Page_Up" then s = s - page
+  elseif name == "Home" then s = 1
+  elseif name == "End" then s = n
+  elseif name == "Return" or name == "KP_Enter" then
+    if o.on_activate and items[s] ~= nil then o.on_activate(items[s], s) end
+    return true
+  else return false end
+  st.sel = math.max(1, math.min(n, s))
+  st._follow = true
+  return true
+end
+
+-- ── tree view ───────────────────────────────────────────────────────────────
+-- ox.tree(ui, x, y, w, h, roots, st, {row_h = 24, indent = 16, key = fn(node, path) -> key, label = fn(node),
+--         icon = fn(node), on_activate = fn(node, key), on_toggle = fn(node, open), on_select = fn(node, key),
+--         double_click, color, sel_color})
+-- QML TreeView. A node is {label | name, icon, children = {...} | fn(node) -> {...} (asked once, when first
+-- opened), open = true (initially expanded)}. st = {sel = key, open = {[key] = bool}, offset}; keys default to
+-- node.id or the index path ("1/3/2"). Click the ▸ to expand, click a row to select (+ activate), double-click
+-- a parent toggles it. ox.tree_key(st, name, o) -> handled: Up/Down, Right = expand / first child,
+-- Left = collapse / parent, Return activates, space toggles, Home / End / Page keys.
+-- ox.tree_rows(roots, st, o) -> the visible rows {node, key, depth, parent, kids} (for custom drawing).
+local function tree_kids(node, key, st)
+  local c = type(node) == "table" and node.children
+  if type(c) == "function" then
+    st._kids = st._kids or {}
+    if st._kids[key] == nil then st._kids[key] = c(node) or {} end
+    return st._kids[key]
+  end
+  return c
+end
+function ox.tree_rows(roots, st, o)
+  o = o or {}
+  st.open = st.open or {}
+  local rows = {}
+  local function walk(list, depth, parent, prefix)
+    for i, node in ipairs(list or {}) do
+      local path = prefix and (prefix .. "/" .. i) or tostring(i)
+      local key = (o.key and o.key(node, path)) or (type(node) == "table" and node.id) or path
+      if st.open[key] == nil and type(node) == "table" and node.open then st.open[key] = true end
+      local has = type(node) == "table" and node.children ~= nil
+      local row = { node = node, key = key, depth = depth, parent = parent, has = has, open = has and st.open[key] == true }
+      rows[#rows + 1] = row
+      if row.open then
+        local kids = tree_kids(node, key, st)
+        row.kids = kids
+        if kids and #kids == 0 then row.empty = true end
+        walk(kids, depth + 1, row, path)
+      end
+    end
+  end
+  walk(roots, 0, nil, nil)
+  return rows
+end
+local function tree_toggle(st, row, o, open)
+  if not row or not row.has then return end
+  if open == nil then open = not row.open end
+  st.open[row.key] = open or nil
+  if not open then st.open[row.key] = false end
+  if o.on_toggle then o.on_toggle(row.node, open) end
+end
+function ox.tree(ui, x, y, w, h, roots, st, o)
+  o = o or {}
+  local rows = ox.tree_rows(roots, st, o)
+  st._rows_cache, st._o, st._roots_last = rows, o, roots
+  st._ls = st._ls or {}
+  local ls = st._ls
+  ls.offset = st.offset or ls.offset
+  -- the list's selection follows the key (rows move as nodes open and close)
+  ls.sel = 1
+  for i, r in ipairs(rows) do if r.key == st.sel then ls.sel = i; break end end
+  if st._follow then ls._follow = true; st._follow = nil end
+  local rh, ind = o.row_h or 24, o.indent or 16
+  local label = o.label or function(nd) return type(nd) == "table" and tostring(nd.label or nd.name or "") or tostring(nd) end
+  local icon = o.icon or function(nd) return type(nd) == "table" and nd.icon or nil end
+  ox.list(ui, x, y, w, h, rows, ls, {
+    row_h = rh, sections = false, smooth = o.smooth, redraw = o.redraw,
+    draw_row = function(ui, row, rx, ry, rw, rhh, selected, hovered, i)
+      if selected or hovered then ui:rect(rx, ry, rw, rhh, selected and (o.sel_color or ox.theme.pressed) or ox.theme.hover) end
+      local cx = rx + 4 + row.depth * ind
+      local fg = o.color or ox.theme.fg
+      if row.has then ox.textc(ui, cx, ry, rhh, row.open and "▾" or "▸", { color = ox.alpha(fg, 0.7) }) end
+      cx = cx + 16
+      local ic = icon(row.node)
+      if ic then ui:image(cx, ry + (rhh - 16) / 2, 16, 16, ic); cx = cx + 20 end
+      ox.textc(ui, cx, ry, rhh, label(row.node), { color = fg, maxw = rx + rw - cx - 4 })
+    end,
+  })
+  -- clicks: registered after the list so they win over its own row areas (later areas win)
+  local first = math.max(1, math.floor((ls.offset or 0) / rh) + 1)
+  local last = math.min(#rows, math.ceil(((ls.offset or 0) + h) / rh))
+  ui:push_clip(x, y, w, h)
+  for i = first, last do
+    local row = rows[i]
+    local ry = y + (i - 1) * rh - (ls.offset or 0)
+    local ax = x + 4 + row.depth * ind + (row.has and 14 or 0)
+    if row.has then
+      ui:area(ax - 16, ry, 16, rh, { click = function() st.sel = row.key; tree_toggle(st, row, o) end })
+    end
+    ui:area(ax, ry, math.max(0, x + w - 6 - ax), rh, { click = function(_, _, _, count)
+      st.sel = row.key
+      if o.on_select then o.on_select(row.node, row.key) end
+      if (count or 1) >= 2 and row.has and not o.on_activate then tree_toggle(st, row, o)
+      elseif o.on_activate and (not o.double_click or (count or 1) >= 2) then o.on_activate(row.node, row.key) end
+    end })
+  end
+  ui:pop_clip()
+  st.offset = ls.offset
+  return rows
+end
+function ox.tree_key(st, name, o)
+  o = o or st._o or {}
+  local rows = st._rows_cache
+  if not rows or #rows == 0 then return false end
+  local i = 1
+  for k, r in ipairs(rows) do if r.key == st.sel then i = k; break end end
+  local row = rows[i]
+  local function go(k)
+    k = math.max(1, math.min(#rows, k))
+    st.sel = rows[k].key
+    st._follow = true
+    if o.on_select then o.on_select(rows[k].node, rows[k].key) end
+  end
+  local page = (st._ls and st._ls._rows) or 10
+  if name == "Down" then go(i + 1)
+  elseif name == "Up" then go(i - 1)
+  elseif name == "Home" then go(1)
+  elseif name == "End" then go(#rows)
+  elseif name == "Next" or name == "Page_Down" then go(i + page)
+  elseif name == "Prior" or name == "Page_Up" then go(i - page)
+  elseif name == "Right" then
+    if row.has and not row.open then tree_toggle(st, row, o, true)
+    elseif row.has and rows[i + 1] and rows[i + 1].parent == row then go(i + 1) end
+  elseif name == "Left" then
+    if row.has and row.open then tree_toggle(st, row, o, false)
+    elseif row.parent then
+      for k, r in ipairs(rows) do if r == row.parent then go(k); break end end
+    end
+  elseif name == "space" then tree_toggle(st, row, o)
+  elseif name == "Return" or name == "KP_Enter" then
+    if o.on_activate then o.on_activate(row.node, row.key) else tree_toggle(st, row, o) end
+  else return false end
+  -- keep the cached rows usable for the next key before a redraw
+  st._rows_cache = ox.tree_rows(st._roots_last or {}, st, o)
+  if #st._rows_cache == 0 then st._rows_cache = rows end
+  return true
+end
+
 -- ── table ───────────────────────────────────────────────────────────────────
 -- ox.table(ui, x, y, w, h, rows, st, {columns = {{title, key | get = fn(row), w = px | grow = n,
 --          align = "left" | "right" | "center", format = fn(value, row)}, ...}, row_h = 24,

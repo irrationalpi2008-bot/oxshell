@@ -326,6 +326,15 @@ on_link })` renders Markdown (`Text.MarkdownText`): ATX / setext headings, parag
 from the freedesktop sound theme (names fall back by dropping the last dash part) or a file, through
 `pw-play` / `paplay` / `aplay` (QtMultimedia `SoundEffect`); `ox.sound_file(name)` only looks it up.
 
+**Grid and tree views.** `ox.gridview(ui, x, y, w, h, items, st, { cell_w = 96, cell_h = 96, cols, spacing,
+fill = true, draw_cell, on_activate, double_click, empty })` is a virtualised grid (QML `GridView`); the default
+cell draws `item.image` (cover) or `item.icon` above `item.label`. `ox.gridview_key(st, items, name, { on_activate })`
+moves by cell / row / page. `ox.tree(ui, x, y, w, h, roots, st, { on_activate, on_toggle, on_select, key, label,
+icon, double_click })` (QML `TreeView`): nodes are `{ label, icon, children = {...} | fn(node), open = true }`, lazy
+children are asked for once when first opened; `st.sel` is the selected node's key (`node.id` or its index path
+`"1/2"`), `st.open[key]` the expansion. `ox.tree_key(st, name)`: Up/Down, Right opens / enters, Left closes / goes
+to the parent, space toggles, Return activates. `ox.tree_rows(roots, st)` gives the visible rows for custom views.
+
 **Charts.** `ox.chart(ui, x, y, w, h, data, o)` draws line, area and bar series (QtCharts-lite): `data` is a list
 of numbers or of series `{ values, label, color, kind = "line" | "area" | "bar" }`. Options: `min` / `max` (auto with
 "nice" ticks otherwise), `labels` (x axis, thinned to fit), `format = fn(v)`, `stacked` bars, `title`, `legend`,

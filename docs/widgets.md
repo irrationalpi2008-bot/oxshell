@@ -29,6 +29,8 @@ text editors take `readonly`, `maxlength`, `filter` (see `ox.textedit` in api.md
 | `ox.textfield(ui,x,y,w,h,st,{secret})` | `st = {text, cursor, sel}` | keys → `ox.textedit` | IME via `ox.textedit_ime` |
 | `ox.textarea(ui,x,y,w,h,st)` | `st = {text, cursor, sel, offset}` | keys → `ox.textedit(…,{multiline=true})` | wraps, scrolls, undo |
 | `ox.list(ui,x,y,w,h,items,st,{row_h,draw_row})` | `st = {sel, offset}` | `on_activate(item, i)`, `on_reorder(from, to)` | keys → `ox.list_key` |
+| `ox.gridview(ui,x,y,w,h,items,st,{cell_w,cell_h})` | `st = {sel, offset}` | `on_activate(item, i)` | keys → `ox.gridview_key`; default cell: image / icon + label |
+| `ox.tree(ui,x,y,w,h,roots,st)` | `st = {sel = key, open = {[key] = bool}}` | `on_activate`, `on_toggle`, `on_select` | keys → `ox.tree_key`; lazy `children = fn(node)` |
 | `ox.table(ui,x,y,w,h,rows,st,{columns})` | `st = {sel, offset}`, `sort`, `rows` | `on_sort(col)`, `on_activate` | `ox.table_sorted` |
 | `ox.imageview(ui,x,y,w,h,src,st)` | `st = {zoom, px, py}` | – | wheel zoom, drag pan, double-click fit/1:1; keys → `ox.imageview_key` |
 | `ox.chart(ui,x,y,w,h,data,{kind,labels,stacked})` | – | – | line / area / bar, axes, legend, hover readout; returns plot rect + hovered index |

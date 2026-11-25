@@ -692,6 +692,56 @@ function ox.slider(ui, x, y, w, h, value, o)
   end
 end
 
+-- ox.rangeslider(ui, x, y, w, h, st, {min = 0, max = 1, step = (max-min)/20, minimum_gap = 0,
+--                accent, track, knob, on_change = fn(lo, hi), disabled})   (QML RangeSlider)
+-- st = { lo = .., hi = .. }; a press grabs the nearer handle (the lower one on a tie
+-- at the same spot unless the pointer is right of it); dragging moves only that handle.
+function ox.rangeslider(ui, x, y, w, h, st, o)
+  o = o or {}
+  local lo_b, hi_b = o.min or 0, o.max or 1
+  local step = o.step or (hi_b - lo_b) / 20
+  local gap = o.minimum_gap or 0
+  st.lo = math.max(lo_b, math.min(hi_b, st.lo or lo_b))
+  st.hi = math.max(st.lo, math.min(hi_b, st.hi or hi_b))
+  local off = o.disabled
+  local tc = function(k) return off and dim(th(o, k)) or th(o, k) end
+  local th_ = math.max(2, math.floor(h / 4))
+  local ty = y + math.floor((h - th_) / 2)
+  local kr = math.floor(h / 2) - 1
+  local tx, tw = x + kr, math.max(1, w - 2 * kr)
+  local function pos(v) return tx + tw * clamp01((v - lo_b) / (hi_b - lo_b)) end
+  ui:rrect(tx, ty, tw, th_, th_ / 2, tc("track"))
+  ui:rect(pos(st.lo), ty, math.max(0, pos(st.hi) - pos(st.lo)), th_, tc("accent"))
+  ui:circle(pos(st.lo), y + h / 2, kr, tc("knob"))
+  ui:circle(pos(st.hi), y + h / 2, kr, tc("knob"))
+  if off then return end
+  local function snap(v) return lo_b + math.floor((v - lo_b) / step + 0.5) * step end
+  local function set(which, v)
+    v = math.max(lo_b, math.min(hi_b, v))
+    if which == "lo" then v = math.min(v, st.hi - gap) else v = math.max(v, st.lo + gap) end
+    if v ~= st[which] then st[which] = v; if o.on_change then o.on_change(st.lo, st.hi) end end
+  end
+  ui:area(x, y, w, h, {
+    drag = function(mx)
+      local v = lo_b + clamp01((mx - tx) / tw) * (hi_b - lo_b)
+      if not st._grab then
+        -- nearer handle; when both are at the same spot, the side the pointer is on decides
+        local dl, dh = math.abs(v - st.lo), math.abs(v - st.hi)
+        st._grab = (dl < dh or (dl == dh and v <= st.lo)) and "lo" or "hi"
+      end
+      set(st._grab, v)
+    end,
+    release = function() st._grab = nil end,
+    wheel = function(d) set(st._grab or "hi", st[st._grab or "hi"] + (d == "up" and step or -step)) end,
+  })
+  if o.focus then
+    local id = o.id or "rangeslider"
+    o.focus:item(id, function() st._which = st._which == "hi" and "lo" or "hi" end,
+      function(dir) local k = st._which or "hi"; set(k, st[k] + dir * step) end)
+    o.focus:ring(ui, id, x, y, w, h, h / 2)
+  end
+end
+
 -- ox.toggle(ui, x, y, w, h, on, {accent, track, knob, on_change = fn(new)})
 function ox.toggle(ui, x, y, w, h, on, o)
   o = o or {}

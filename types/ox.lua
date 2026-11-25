@@ -403,6 +403,9 @@ function ox.dialog_key(d, name, mods) end
 function ox.calendar(ui, x, y, w, h, st, o) end
 ---@return {y: integer, m: integer, d: integer, inmonth: boolean}[][]
 function ox.calendar_weeks(year, month, week_start) end
+---@param st {lo?: number, hi?: number}
+---@param o? {min?: number, max?: number, step?: number, minimum_gap?: number, accent?: ox.Color, track?: ox.Color, knob?: ox.Color, on_change?: fun(lo: number, hi: number), disabled?: boolean, focus?: ox.Focus, id?: string}
+function ox.rangeslider(ui, x, y, w, h, st, o) end
 function ox.progress(ui, x, y, w, h, value, o) end
 ---@param o? {color?: ox.Color, track?: ox.Color, width?: number, speed?: number}
 function ox.spinner(ui, x, y, size, o) end

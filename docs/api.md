@@ -244,6 +244,7 @@ ox.button(ui, x, y, w, h, { label, icon, icon_size, bg, hover, pressed, color, r
 ox.slider(ui, x, y, w, h, value, { min = 0, max = 1, step, accent, track, knob,
                                    on_change = fn(v) })   -- drag / click / wheel
                                    -- vertical = true: min at the bottom (volume OSD)
+ox.rangeslider(ui, x, y, w, h, st, { min, max, step, minimum_gap, on_change = fn(lo, hi) })  -- st = { lo, hi }
 ox.toggle(ui, x, y, w, h, on, { accent, track, knob, on_change = fn(new) })
 ox.checkbox(ui, x, y, w, h, checked, { label, on_change = fn(new), focus, id })
 ox.radio(ui, x, y, w, h, selected, { label, on_select = fn(), focus, id })

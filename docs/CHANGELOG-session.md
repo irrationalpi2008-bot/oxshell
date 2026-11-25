@@ -993,3 +993,5 @@ measures nothing; an edit measures < 40 substrings out of ~350). Tests: 51.
 
 `ox.calendar` + `ox.calendar_weeks` (month grid, week start, today outline, header arrows, focusable). Tests: 53.
 examples/minimal: clicking the clock opens an `ox.calendar` popup (checked live).
+
+`ox.rangeslider(ui, x, y, w, h, st{lo,hi}, {min,max,step,minimum_gap,on_change})`: a press grabs the nearer handle, handles can't cross (or get closer than the gap). Tests: 54.

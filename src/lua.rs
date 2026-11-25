@@ -2918,6 +2918,44 @@ mod tests {
     }
 
     #[test]
+    fn range_slider() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas = {}
+            local ui = {}
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local st = { lo = 0.2, hi = 0.8 }
+            local got
+            local function draw() areas = {}; ox.rangeslider(ui, 0, 0, 102, 18, st, { on_change = function(a, b) got = { a, b } end }) end
+            draw()
+            -- track starts at kr = 8 and is 86 wide: x = 8 + 86 * v
+            areas[1].drag(8 + 86 * 0.3, 9)              -- nearer the low handle (0.2)
+            assert(math.abs(st.lo - 0.3) < 0.01 and st.hi == 0.8, st.lo)
+            areas[1].drag(8 + 86 * 0.9, 9)              -- same grab continues: lo cannot pass hi
+            assert(math.abs(st.lo - 0.8) < 1e-9 and st.hi == 0.8, "lo stops at hi: " .. st.lo)
+            areas[1].release(); assert(st._grab == nil)
+            areas[1].drag(8 + 86 * 0.95, 9)             -- now both at 0.8: pointer to the right picks hi
+            assert(math.abs(st.hi - 0.95) < 0.01 and math.abs(st.lo - 0.8) < 1e-9)
+            areas[1].release()
+            -- minimum gap
+            st = { lo = 0.2, hi = 0.5 }
+            areas = {}; ox.rangeslider(ui, 0, 0, 102, 18, st, { minimum_gap = 0.1 })
+            areas[1].drag(8 + 86 * 0.1, 9); areas[1].drag(8 + 86 * 0.49, 9)
+            assert(math.abs(st.lo - 0.4) < 1e-9, "gap kept: " .. st.lo)
+            areas[1].release()
+            -- disabled: no input
+            areas = {}; ox.rangeslider(ui, 0, 0, 102, 18, st, { disabled = true }); assert(#areas == 0)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

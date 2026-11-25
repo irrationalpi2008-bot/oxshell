@@ -100,7 +100,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.calendar` / `ox.calendar_weeks` (month grid for clock popups; checked live in examples/settings)
 - [ ] Refresh docs/SUMMARY.md for the owner (controls, sway, perf numbers, what needs them)
 - [x] `ox.calendar` in examples/minimal: click the clock
-- [ ] `ox.slider` range variant (two handles) — QML RangeSlider
+- [x] `ox.rangeslider` (two handles, minimum gap) — QML RangeSlider
 
 ## Next session — start here
 1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).

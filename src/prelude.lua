@@ -710,7 +710,10 @@ function ox.slider(ui, x, y, w, h, value, o)
         local v
         if vert then v = lo + (1 - clamp01((my - ty) / tl)) * (hi - lo)
         else v = lo + clamp01((mx - tx) / tl) * (hi - lo) end
-        if o.snap and step > 0 then v = math.min(hi, lo + math.floor((v - lo) / step + 0.5) * step) end
+        if o.snap and step > 0 then
+          local near = math.min(hi, lo + math.floor((v - lo) / step + 0.5) * step)
+          v = (hi - v < v - near) and hi or near   -- the end stays reachable when step doesn't divide the range
+        end
         set(v)
       end,
       wheel = function(d) set(value + (d == "up" and step or -step)) end,
@@ -957,10 +960,15 @@ function ox.progress(ui, x, y, w, h, value, o)
   local f = clamp01(value or 0)
   if f > 0 then ui:rrect(x, y, math.max(2 * r, w * f), h, r, th(o, "accent")) end
   if o.label then   -- true = "NN%", or any string / fn(value) -> string, centred on the bar
-    local text = o.label == true and string.format("%d%%", math.floor(f * 100 + 0.5))
-      or (type(o.label) == "function" and o.label(f) or tostring(o.label))
-    local tw, thh = ui:measure(text, { size = o.size })
-    ui:text(x + math.floor((w - tw) / 2), y + math.floor((h - thh) / 2), text, { color = o.label_color or ox.theme.fg, size = o.size })
+    local text
+    if o.label == true then text = string.format("%d%%", math.floor(f * 100 + 0.5))
+    elseif type(o.label) == "function" then text = o.label(f)
+    else text = o.label end
+    if text ~= nil and text ~= false then
+      text = tostring(text)
+      local tw, thh = ui:measure(text, { size = o.size })
+      ui:text(x + math.floor((w - tw) / 2), y + math.floor((h - thh) / 2), text, { color = o.label_color or ox.theme.fg, size = o.size })
+    end
   end
 end
 
@@ -1089,27 +1097,35 @@ end
 -- insert user-supplied text honouring the editor options: `filter` (a Lua character-class
 -- pattern such as "%d", or a function(text) -> text) and `maxlength` (codepoints). Returns
 -- true when something was inserted.
-function te.insert_limited(st, s, o)
+function te.insert_limited(st, s, o, with_undo)
   o = o or {}
   if o.readonly then return false end
   if o.filter then
     if type(o.filter) == "function" then s = o.filter(s) or ""
     else
+      -- string filters are Lua character-class patterns tested per character; they see
+      -- single-byte (ASCII) characters only, multibyte ones are rejected (use a function for those)
+      if not pcall(string.match, "", "^" .. o.filter .. "$") then
+        error(("ox.textedit: invalid filter pattern %q (use a character class such as \"%%d\" or \"[a-z]\")"):format(o.filter), 0)
+      end
       local kept = {}
       for _, c in utf8.codes(s) do
         local ch = utf8.char(c)
-        if ch:match("^" .. o.filter .. "$") or (o.multiline and ch == "\n") then kept[#kept + 1] = ch end
+        if (o.multiline and ch == "\n") or (#ch == 1 and ch:match("^" .. o.filter .. "$")) then kept[#kept + 1] = ch end
       end
       s = table.concat(kept)
     end
   end
   if o.maxlength then
     local a, b = te.range(st)
-    local room = o.maxlength - te.len(st.text) + ((a and b) and (b - a) or 0)
+    local n = te.len(st.text)
+    if b then b = math.min(b, n) end
+    local room = o.maxlength - n + ((a and b) and (b - a) or 0)
     if room <= 0 then return false end
     if te.len(s) > room then s = te.sub(s, 0, room) end
   end
   if s == "" then return false end
+  if with_undo then te.push_undo(st); st._ukind = nil end   -- only now: refused input leaves the history alone
   te.insert(st, s)
   return true
 end
@@ -1209,13 +1225,15 @@ local function textedit_impl(st, name, text, mods, o)
     end
     return "move"
   elseif ctrl and (name == "v" or name == "V") then
+    if o.readonly then return "move" end
     clip.paste(function(s)
+      if st._ro then return end   -- readonly was switched on while the clipboard was answering
       if o.multiline then s = s:gsub("\r\n?", "\n") else s = s:gsub("[\r\n]+", " ") end
       undo_sync(st)
-      te.push_undo(st); st._ukind = nil
-      if not te.insert_limited(st, s, o) then table.remove(st._undo) end   -- rejected: drop the pointless undo step
-      undo_mark(st)
-      if o.on_change then o.on_change(st.text) end
+      if te.insert_limited(st, s, o, true) then
+        undo_mark(st)
+        if o.on_change then o.on_change(st.text) end
+      end
     end)
     return "edit"
   elseif text and text ~= "" and not ctrl and not mods.alt and not mods.super then
@@ -1268,7 +1286,9 @@ function ox.textedit(st, name, text, mods, o)
   st.text = st.text or ""
   undo_sync(st)
   st._upushed = nil
+  st._ro = o and o.readonly or nil
   if mods.ctrl and (name == "z" or name == "Z" or name == "y" or name == "Y") then
+    if o and o.readonly then return "move" end
     local redo = name == "y" or name == "Y" or mods.shift
     if (redo and te.redo(st)) or (not redo and te.undo(st)) then
       undo_mark(st)
@@ -1305,17 +1325,17 @@ end
 -- preedit (shown underlined by ox.textfield). Returns true if text changed.
 function ox.textedit_ime(st, ev, o)
   st.text = st.text or ""
-  local pushed = false
   local n = te.len(st.text)
   st.cursor = math.max(0, math.min(n, st.cursor or n))
-  local changed = false
+  if st.sel then st.sel = math.max(0, math.min(n, st.sel)) end
   local ro = o and o.readonly
-  if not ro and ((ev.delete_before or 0) > 0 or (ev.delete_after or 0) > 0 or (ev.commit and ev.commit ~= "")) then
-    undo_sync(st)
-    te.push_undo(st); st._ukind = nil   -- an IME commit is its own undo step
-    pushed = true
-  end
+  st._ro = ro or nil
+  local changed = false
+  local pushed = false
   if not ro and ((ev.delete_before or 0) > 0 or (ev.delete_after or 0) > 0) then
+    undo_sync(st)
+    te.push_undo(st); st._ukind = nil   -- surrounding-text deletes + commit are one undo step
+    pushed = true
     -- lengths are in bytes: walk codepoints until that many bytes are covered
     local a, b, bytes = st.cursor, st.cursor, 0
     while a > 0 and bytes < (ev.delete_before or 0) do
@@ -1328,13 +1348,15 @@ function ox.textedit_ime(st, ev, o)
     st.text = te.sub(st.text, 0, a) .. te.sub(st.text, b, n)
     st.cursor, st.sel, changed = a, nil, true
   end
-  if ev.commit and ev.commit ~= "" then
+  if not ro and ev.commit and ev.commit ~= "" then
     local c = ev.commit
     if not (o and o.multiline) then c = c:gsub("[\r\n]", "") end
-    if c ~= "" and te.insert_limited(st, c, o) then changed = true end
+    if c ~= "" then
+      if not pushed then undo_sync(st) end
+      if te.insert_limited(st, c, o, not pushed) then changed = true end
+    end
   end
-  st.preedit = (ev.preedit ~= "" and ev.preedit) or nil
-  if pushed and not changed and st._undo then table.remove(st._undo) end   -- nothing happened: no undo step
+  st.preedit = (not ro and ev.preedit ~= "" and ev.preedit) or nil   -- nothing to compose into when readonly
   if changed then undo_mark(st) end
   return changed
 end

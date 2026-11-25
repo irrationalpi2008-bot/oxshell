@@ -1050,3 +1050,7 @@ ox.sway reconnect checked: after the fake sway server was killed and restarted, 
 `ox.slider{snap = true}` (drag snaps to `step`, end stays reachable), tristate `ox.checkbox` (`checked = "partial"` draws a dash, a click turns it on), `ox.progress{label}`. Tests: 65.
 
 Final pass: check-api found ox.table / ox.table_sorted missing from types/ox.lua (fixed); all 14 examples start; goldens match; no broken doc links; a 6-round scripted soak of examples/settings (~520 frames of hover + tab clicks) kept RSS at 19.9 → 20.0 MB and the Lua heap at 0.5–0.7 MB (flat).
+
+## Review of round 6 (fifth subagent) — fixed
+
+Undo / redo keys and late async pastes respect `readonly`; refused paste / IME input no longer clears the redo stack or drops the oldest undo step (the undo entry is only pushed once the input is accepted); string filters are ASCII character classes with a clear error for malformed patterns; a stale selection can't push IME text past `maxlength`; slider `snap` still reaches `max`; progress `label` functions returning nil draw nothing; readonly fields show no IME preedit. Test `review_round6_fixes`. Tests: 66.

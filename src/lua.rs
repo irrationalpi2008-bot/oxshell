@@ -3584,6 +3584,78 @@ mod tests {
     }
 
     #[test]
+    fn review_round6_fixes() {
+        let l = lua();
+        l.load(
+            r##"
+            local clip = { copy = function() end }
+            -- 1: undo / redo keys are refused when readonly
+            local st = { text = "", cursor = 0 }
+            for _, c in ipairs({ "a", "b", "c" }) do ox.textedit(st, c, c, {}, {}) end
+            ox.textedit(st, "z", "z", { ctrl = true }, { readonly = true }); assert(st.text == "abc")
+            ox.textedit(st, "z", "z", { ctrl = true }, {}); assert(st.text == "")
+            ox.textedit(st, "y", "y", { ctrl = true }, { readonly = true }); assert(st.text == "", "redo refused too")
+            ox.textedit(st, "y", "y", { ctrl = true }, {}); assert(st.text == "abc")
+            -- 2: a refused paste / IME commit keeps both stacks
+            st = { text = "", cursor = 0 }
+            for _, c in ipairs({ "1", "2" }) do ox.textedit(st, c, c, {}, {}) end
+            ox.textedit(st, "z", "z", { ctrl = true }, {})            -- text "", redo has 1
+            local o = { filter = "%d", clipboard = { copy = function() end, paste = function(cb) cb("xyz") end } }
+            local undo_n, redo_n = #(st._undo or {}), #(st._redo or {})
+            ox.textedit(st, "v", nil, { ctrl = true }, o)
+            ox.textedit_ime(st, { commit = "q", preedit = "" }, o)
+            assert(#(st._undo or {}) == undo_n and #(st._redo or {}) == redo_n, "refused input leaves history alone")
+            -- a full undo stack keeps its oldest entry when input is refused
+            st = { text = "", cursor = 0, _undo = {} }
+            for i = 1, 100 do st._undo[i] = { text = "t" .. i, cursor = 0 } end
+            ox.textedit(st, "v", nil, { ctrl = true }, o)
+            assert(#st._undo == 100 and st._undo[1].text == "t1")
+            -- 3: readonly turned on while the clipboard answers; readonly never even starts a paste
+            local pending
+            st = { text = "abc", cursor = 1 }
+            ox.textedit(st, "v", nil, { ctrl = true }, { clipboard = { copy = function() end, paste = function(cb) pending = cb end } })
+            ox.textedit(st, "Left", nil, {}, { readonly = true })       -- the caller's next frame: readonly now
+            pending("ZZ"); assert(st.text == "abc", "late paste ignored: " .. st.text)
+            local started = false
+            ox.textedit(st, "v", nil, { ctrl = true }, { readonly = true, clipboard = { copy = function() end, paste = function() started = true end } })
+            assert(not started)
+            -- 4: filters: ASCII character classes only; multibyte rejected, malformed patterns fail clearly
+            st = { text = "", cursor = 0 }
+            ox.textedit(st, "é", "é", {}, { filter = "[a-z]" }); assert(st.text == "")
+            ox.textedit(st, "q", "q", {}, { filter = "[a-z]" }); assert(st.text == "q")
+            local ok, err = pcall(ox.textedit, st, "q", "q", {}, { filter = "[" })
+            assert(not ok and tostring(err):find("invalid filter pattern"), tostring(err))
+            ox.textedit(st, "é", "é", {}, { filter = function(t) return t end }); assert(st.text == "qé", "function filters see everything")
+            -- 5: a stale selection can't make IME exceed maxlength
+            st = { text = "ab", cursor = 2, sel = 6 }
+            ox.textedit_ime(st, { commit = "xyz12", preedit = "" }, { maxlength = 3 })
+            assert(te_len == nil and utf8.len(st.text) <= 3, st.text)
+            -- 8: readonly shows no preedit
+            st = { text = "a", cursor = 1 }
+            ox.textedit_ime(st, { preedit = "ni" }, { readonly = true }); assert(st.preedit == nil)
+            ox.textedit_ime(st, { preedit = "ni" }, {}); assert(st.preedit == "ni")
+
+            -- 6: slider snap reaches max when the step doesn't divide the range
+            local areas = {}
+            local ui = { measure = function(_, s) return #(s or "") * 7, 14 end, text = function() end, rect = function() end, rrect = function() end,
+                         circle = function() end, hover = function() return false end }
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local v = 0
+            ox.slider(ui, 0, 0, 102, 18, 0, { step = 0.3, snap = true, on_change = function(n) v = n end })
+            areas[1].drag(8 + 86 * 0.99, 9); assert(v == 1, "max reachable: " .. v)
+            areas[1].drag(8 + 86 * 0.62, 9); assert(math.abs(v - 0.6) < 1e-9, "still snaps: " .. v)
+            -- 7: progress label functions returning nil draw nothing
+            local texts = {}
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            ox.progress(ui, 0, 0, 100, 10, 0.5, { label = function() return nil end })
+            assert(#texts == 0, "no 'function: 0x…' text")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

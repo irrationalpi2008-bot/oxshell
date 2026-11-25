@@ -375,8 +375,8 @@ ox.textedit(field, name, text, mods, { on_submit = fn(text), on_cancel = fn(),
 ```
 
 `ox.textedit` options `readonly = true` (moves and copy work, edits are refused), `maxlength = n`
-(codepoints; paste / IME are truncated) and `filter = "%d"` (a Lua character-class pattern, or
-`fn(text) -> text`; QML `validator` for digits-only fields) apply to typing, paste and IME alike;
+(codepoints; paste / IME are truncated) and `filter = "%d"` (a Lua character-class pattern tested per ASCII character, malformed patterns raise a clear error; or
+`fn(text) -> text`, which also sees multibyte text; QML `validator` for digits-only fields) apply to typing, paste and IME alike;
 pass the same table to `ox.textedit_ime`.
 
 `ox.textedit` has undo / redo built in: Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y (typing

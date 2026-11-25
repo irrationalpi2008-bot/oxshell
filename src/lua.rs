@@ -2603,6 +2603,43 @@ mod tests {
     }
 
     #[test]
+    fn smooth_scroll() {
+        let l = lua();
+        l.load(
+            r##"
+            local now = 0
+            function ox.now() return now end
+            local areas = {}
+            local ui = {}
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:rrect() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local st = {}
+            local redraws = 0
+            local function draw() areas = {}; ox.scroll(ui, 0, 0, 100, 100, 1000, st, function() end,
+                { smooth = 100, step = 40, redraw = function() redraws = redraws + 1 end }) end
+            draw()
+            areas[1].scroll(0, 1, true)             -- one notch down: target 40, still at 0
+            assert(st.offset == 0 and st._target == 40)
+            now = 0.05; flush(); assert(st.offset > 0 and st.offset < 40, "mid-glide " .. st.offset)
+            areas[1].scroll(0, 1, true)             -- second notch while gliding: target 80
+            assert(st._target == 80)
+            now = 0.3; flush()
+            assert(math.abs(st.offset - 80) < 1e-6 and st._target == nil, "arrived: " .. st.offset)
+            assert(redraws > 0)
+            -- touchpad (not notched) scrolling stays immediate and cancels a glide
+            areas[1].scroll(0, 1, true)
+            areas[1].scroll(0, 10, false)
+            assert(st.offset == 90 and st._cancel == nil)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

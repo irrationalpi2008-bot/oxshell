@@ -720,7 +720,8 @@ function ox.progress(ui, x, y, w, h, value, o)
   if f > 0 then ui:rrect(x, y, math.max(2 * r, w * f), h, r, th(o, "accent")) end
 end
 
--- ox.scroll(ui, x, y, w, h, content_h, state, draw(ui, x, y_shifted), {step=40, bar=true})
+-- ox.scroll(ui, x, y, w, h, content_h, state, draw(ui, x, y_shifted), {step=40, bar=true,
+--           smooth = false | true | ms (glide between wheel notches), redraw = fn (reactive panels)})
 -- Clips to the viewport, scrolls with the wheel; `state.offset` persists.
 -- Areas outside the viewport are clipped away too; nests inside other clips.
 function ox.scroll(ui, x, y, w, h, content_h, state, draw, o)
@@ -732,6 +733,20 @@ function ox.scroll(ui, x, y, w, h, content_h, state, draw, o)
     local step = o.step or 40
     -- pixel-exact for touchpads, `step` per notch for wheels
     ui:area(x, y, w, h, { scroll = function(_, dy, notched)
+      if notched and o.smooth then
+        -- glide to the new target instead of jumping (repeated notches accumulate)
+        local target = math.max(0, math.min(maxo, (state._target or state.offset) + dy * step))
+        state._target = target
+        if state._cancel then state._cancel() end
+        local from = state.offset
+        state._cancel = ox.animate(o.smooth == true and 150 or o.smooth, function(t)
+          state.offset = from + (target - from) * t
+          if o.redraw then o.redraw() end
+        end, { done = function() state._target, state._cancel = nil, nil end })
+        return
+      end
+      state._target = nil
+      if state._cancel then state._cancel(); state._cancel = nil end
       state.offset = math.max(0, math.min(maxo, state.offset + (notched and dy * step or dy)))
     end })
   end

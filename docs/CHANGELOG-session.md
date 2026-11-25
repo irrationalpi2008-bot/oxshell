@@ -954,3 +954,7 @@ previous instance, not oxshell). `Text::new` costs ~23 ms (font scan) + ~29 ms
 (three `fc-match` runs, serial); a background preload thread plus a face
 warm-up shape pass did not change the first-frame time measurably (the machine
 was noisy, ±40 ms), so it was reverted rather than kept as unproven complexity.
+
+`ox.list{on_reorder = fn(from, to)}`: drag rows over each other; `ox.scroll{smooth = true | ms}`
+glides between wheel notches (accumulating, touchpad input stays immediate and cancels the glide).
+Tests: 48.

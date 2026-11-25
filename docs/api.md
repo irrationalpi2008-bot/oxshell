@@ -248,7 +248,9 @@ ox.dropdown(ui, x, y, w, h, st, { parent = panel, items = {"a", {label = "B", va
             on_change = fn(value, i), placeholder, focus, id })   -- st = { value }
 ox.progress(ui, x, y, w, h, value01, { accent, track, radius })
 ox.scroll(ui, x, y, w, h, content_h, state, function(ui, x, y_shifted) ... end,
-          { step = 40, bar = true, bar_color })   -- state.offset persists
+          { step = 40, bar = true, bar_color, smooth = false | true | ms, redraw = fn })
+                                          -- state.offset persists; smooth glides between wheel notches
+                                          -- (`redraw` is for reactive panels; ox.list passes its options through)
 ox.list(ui, x, y, w, h, items, st, { row_h = 24, label = fn(item), on_activate = fn(item, i),
         draw_row = fn(ui, item, x, y, w, h, selected, hovered), double_click })
 ox.list_key(st, items, key_name, { on_activate, page }) -> handled

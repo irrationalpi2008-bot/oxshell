@@ -894,3 +894,12 @@ yet exercised nested and there is no unit test yet.
 primary, Escape = cancel, Tab / arrows move between buttons). Unit-tested;
 the widgets gallery has a spinbox and a "quit…" confirmation dialog (checked
 live). Tests: 39.
+
+## ox.sway
+
+`require("ox.sway")` speaks i3/sway IPC ($SWAYSOCK / $I3SOCK): workspaces,
+outputs, focused window, binding mode, `command()`, `focus_workspace()`,
+`ox.on("sway", …)` events, reconnect after 2 s. `ox.socket(path, {i3 = true})`
+reads the binary frames (unit-tested `i3_frames`). Checked against
+`contrib/fake-sway.py` in the nested sandbox (workspace switch round trip,
+title event); not against a real sway. Tests: 40.

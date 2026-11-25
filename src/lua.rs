@@ -317,6 +317,29 @@ fn for_each_line(r: impl Read, mut f: impl FnMut(String) -> bool) {
     }
 }
 
+/// i3 / sway IPC framing: "i3-ipc" + u32 length + u32 type (native endian) + payload.
+/// Calls f(type, payload) per message until EOF, a bad header, or f returns false.
+fn i3_frames(mut r: impl Read, mut f: impl FnMut(u32, String) -> bool) {
+    loop {
+        let mut head = [0u8; 14];
+        if r.read_exact(&mut head).is_err() || &head[..6] != b"i3-ipc" {
+            break;
+        }
+        let len = u32::from_ne_bytes(head[6..10].try_into().unwrap()) as usize;
+        let ty = u32::from_ne_bytes(head[10..14].try_into().unwrap());
+        if len > 64 << 20 {
+            break;
+        }
+        let mut body = vec![0u8; len];
+        if r.read_exact(&mut body).is_err() {
+            break;
+        }
+        if !f(ty, String::from_utf8_lossy(&body).into_owned()) {
+            break;
+        }
+    }
+}
+
 /// SIGTERM a child's whole process group (spawned children lead their own group).
 pub fn kill_group(pid: u32) {
     if pid > 0 && pid <= i32::MAX as u32 {
@@ -683,6 +706,7 @@ const PRELUDE: &str = include_str!("prelude.lua");
 const LIBS: &[(&str, &str)] = &[
     ("ox.niri", include_str!("lib/niri.lua")),
     ("ox.hyprland", include_str!("lib/hyprland.lua")),
+    ("ox.sway", include_str!("lib/sway.lua")),
     ("ox.upower", include_str!("lib/upower.lua")),
     ("ox.apps", include_str!("lib/apps.lua")),
     ("ox.bluetooth", include_str!("lib/bluetooth.lua")),
@@ -978,7 +1002,8 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         })?,
     )?;
 
-    // ox.socket(path, {line=fn, exit=fn}) -> id : persistent unix-socket line reader
+    // ox.socket(path, {line=fn, exit=fn, i3=false}) -> id : persistent unix-socket line reader
+    // (i3 = true: i3/sway IPC frames, line("<type>\t<payload>"))
     ox.set(
         "socket",
         lua.create_function(|lua, (path, t): (String, Option<Table>)| {
@@ -988,13 +1013,18 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             let on_exit = t.as_ref().map(|t| t.get::<Option<Function>>("exit")).transpose()?.flatten();
             let on_line = on_line.map(|f| lua.create_registry_value(f)).transpose()?;
             let on_exit = on_exit.map(|f| lua.create_registry_value(f)).transpose()?;
+            let i3 = t.as_ref().map(|t| t.get::<Option<bool>>("i3")).transpose()?.flatten().unwrap_or(false);
             let mut h = host(lua);
             let id = h.id();
             h.procs.insert(id, Proc { pid: 0, on_line, on_exit, stdin: None });
             h.sockets.insert(id, s);
             let tx = h.tx.clone();
             thread(move || {
-                for_each_line(reader, |l| tx.send(Msg::Line(id, l)).is_ok());
+                if i3 {
+                    i3_frames(reader, |ty, payload| tx.send(Msg::Line(id, format!("{ty}\t{payload}"))).is_ok());
+                } else {
+                    for_each_line(reader, |l| tx.send(Msg::Line(id, l)).is_ok());
+                }
                 let _ = tx.send(Msg::Exit(id, 0, None));
             });
             Ok(id)
@@ -1925,6 +1955,31 @@ mod tests {
         let t3: mlua::Table = l.load(r#"return { blur = false, exclusive = 12 }"#).eval().unwrap();
         let o3 = super::parse_opts(&t3, Some(o2)).unwrap();
         assert_eq!((o3.blur, o3.exclusive), (None, 12));
+    }
+
+    #[test]
+    fn i3_framing() {
+        let mut data = vec![];
+        for (ty, body) in [(0u32, "[{\"success\":true}]"), (0x8000_0000u32, "{\"change\":\"focus\"}")] {
+            data.extend_from_slice(b"i3-ipc");
+            data.extend_from_slice(&(body.len() as u32).to_ne_bytes());
+            data.extend_from_slice(&ty.to_ne_bytes());
+            data.extend_from_slice(body.as_bytes());
+        }
+        let mut got = vec![];
+        super::i3_frames(&data[..], |t, p| {
+            got.push((t, p));
+            true
+        });
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[1], (0x8000_0000, "{\"change\":\"focus\"}".to_string()));
+        // garbage header stops the reader
+        let mut n = 0;
+        super::i3_frames(&b"nonsense-nonsense"[..], |_, _| {
+            n += 1;
+            true
+        });
+        assert_eq!(n, 0);
     }
 
     #[test]

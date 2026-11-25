@@ -377,6 +377,7 @@ ox.fetch(url, { method, headers = {}, body, timeout = 15 }, function(res, err) e
 ox.download(url, path, function(ok, err) end, { timeout = 60, headers = {} })   -- binary-safe, atomic
 
 local s = ox.socket(path, { line = fn(l), exit = fn() })   -- persistent unix socket
+-- { i3 = true } reads i3/sway IPC frames instead: line("<type>\t<payload>"); send frames with ox.send (see ox.sway)
 ox.send(s, data) -> ok
 ox.request(path, data, function(reply, err) end)          -- connect, send, read to EOF
 ```
@@ -604,6 +605,11 @@ local hypr = require("ox.hyprland")    -- hypr.available, hypr.workspaces, hypr.
                                         -- hypr.request("j/clients", fn), hypr.dispatch("workspace", "3")
                                         -- events: ox.on("hyprland", fn(event, data))
                                         -- (tested against a fake Hyprland IPC, not a real Hyprland)
+local sway = require("ox.sway")        -- sway / i3 ($SWAYSOCK / $I3SOCK): sway.available, sway.workspaces,
+                                        -- sway.outputs, sway.active_ws, sway.active, sway.mode, sway.title(),
+                                        -- sway.class(), sway.on_monitor(name), sway.command("workspace number 2", fn),
+                                        -- sway.focus_workspace(n); events: ox.on("sway", fn(event, data))
+                                        -- (tested against contrib/fake-sway.py, not a real sway)
 local up = require("ox.upower")        -- up.percent, up.state, up.time_to_empty, up.time_to_full, up.present
                                         -- events: ox.on("upower", fn(U))
 local apps = require("ox.apps")        -- apps.list() -> entries; apps.launch(entry, {terminal = {"kitty"}})

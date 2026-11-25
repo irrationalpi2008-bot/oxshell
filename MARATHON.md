@@ -113,6 +113,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 
 - [x] Robustness test: every widget at 36 width×height combinations (0, negative, 1, 3, 17, 1e6) and with empty data — no errors, no hangs
 - [x] regress.sh: settings window golden
+- [x] Property tests: textedit fuzz, textarea layout, ox.layout, calendar weeks
 
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.

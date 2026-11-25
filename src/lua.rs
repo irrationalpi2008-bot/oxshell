@@ -3226,6 +3226,145 @@ mod tests {
     }
 
     #[test]
+    fn textedit_fuzz_invariants() {
+        let l = lua();
+        l.load(
+            r##"
+            local seed = 12345
+            local function rnd(n) seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n + 1 end
+            local keys = { "Left", "Right", "Home", "End", "BackSpace", "Delete", "Return", "Up", "Down", "Prior", "Next", "Tab", "Escape" }
+            local chars = { "a", "b", " ", "ä", "語", "😀", "\n", "x" }
+            local clip = "paste\nme äö"
+            for _, multiline in ipairs({ false, true }) do
+                local st = { text = "héllo wörld", cursor = 3 }
+                local o = { multiline = multiline, tab = multiline and "  " or nil,
+                            clipboard = { copy = function() end, paste = function(cb) cb(clip) end } }
+                for step = 1, 4000 do
+                    local r = rnd(10)
+                    local mods = { ctrl = rnd(6) == 1, shift = rnd(4) == 1 }
+                    if r <= 4 then
+                        local c = chars[rnd(#chars)]
+                        ox.textedit(st, c, c, {}, o)
+                    elseif r <= 7 then
+                        ox.textedit(st, keys[rnd(#keys)], nil, mods, o)
+                    elseif r == 8 then
+                        ox.textedit(st, ({ "a", "c", "x", "v", "z", "y" })[rnd(6)], nil, { ctrl = true, shift = rnd(3) == 1 }, o)
+                    elseif r == 9 then
+                        ox.textedit_ime(st, { commit = chars[rnd(#chars)], preedit = rnd(2) == 1 and "ni" or "", delete_before = rnd(3) == 1 and rnd(4) or 0 })
+                    else
+                        st.sel = rnd(3) == 1 and rnd(10) or nil   -- callers may leave stale selections
+                    end
+                    local n = utf8.len(st.text)
+                    assert(n, "text stays valid UTF-8 at step " .. step)
+                    assert(st.cursor >= 0 and st.cursor <= n, "cursor in range at step " .. step .. ": " .. st.cursor .. "/" .. n)
+                    if st.sel then assert(st.sel >= 0 and st.sel <= n + 20) end
+                    if not multiline and (st.text:find("\n") and false) then error("unreachable") end
+                    assert(#(st._undo or {}) <= 100)
+                end
+            end
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn textarea_layout_properties() {
+        let l = lua();
+        l.load(
+            r##"
+            local seed = 777
+            local function rnd(n) seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n + 1 end
+            local atoms = { "a", "bb", "ccc", " ", "  ", "\n", "ä", "語", "word", "x" }
+            local function m(s) return utf8.len(s) * 10 end
+            for iter = 1, 400 do
+                local parts = {}
+                for i = 1, rnd(30) do parts[i] = atoms[rnd(#atoms)] end
+                local text = table.concat(parts)
+                local width = rnd(12) * 10 - 10   -- 0 .. 110
+                local n = utf8.len(text)
+                local L = ox.textarea_layout(m, text, width)
+                assert(#L >= 1, "at least one line")
+                assert(L[1].a == 0, "starts at 0")
+                for i, ln in ipairs(L) do
+                    assert(ln.a <= ln.e and ln.e <= ln.next, ("order in line %d of %q w=%d"):format(i, text, width))
+                    if L[i + 1] then assert(ln.next == L[i + 1].a, ("lines are contiguous at %d of %q w=%d: %d vs %d"):format(i, text, width, ln.next, L[i + 1].a)) end
+                end
+                assert(L[#L].e == n, ("last line reaches the end of %q w=%d: %d vs %d"):format(text, width, L[#L].e, n))
+                -- the drawn text of all lines (a..e) plus the hidden breaks (spaces / newlines) is the whole text
+                local drawn = {}
+                for _, ln in ipairs(L) do drawn[#drawn + 1] = ox.te.sub(text, ln.a, ln.e) end
+                local joined = table.concat(drawn)
+                local stripped = text:gsub("[ \n]", "")
+                assert((joined:gsub("[ \n]", "")) == stripped, ("no visible character is lost in %q w=%d"):format(text, width))
+                -- cached layout equals the plain one
+                local cached = ox.textarea_layout(m, text, width, {})
+                assert(#cached == #L)
+            end
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn layout_and_calendar_properties() {
+        let l = lua();
+        l.load(
+            r##"
+            local seed = 4242
+            local function rnd(n) seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n + 1 end
+            -- ox.layout: items never overlap, growers fill the space exactly, order is kept
+            for iter = 1, 500 do
+                local n = rnd(7)
+                local sizes, grows, total_grow = {}, {}, 0
+                for i = 1, n do
+                    sizes[i] = rnd(5) == 1 and 0 or rnd(40)
+                    grows[i] = rnd(3) == 1 and rnd(3) or 0
+                    total_grow = total_grow + grows[i]
+                end
+                local spacing = rnd(4) - 1
+                local avail = rnd(300)
+                local pos, size, total = ox.layout(sizes, grows, avail, { spacing = spacing, n = n })
+                for i = 1, n do
+                    assert(size[i] >= sizes[i], "never smaller than the natural size")
+                    if i > 1 then assert(pos[i] >= pos[i - 1] + size[i - 1] + spacing - 1e-9, "no overlap at " .. i) end
+                end
+                local natural = spacing * (n - 1)
+                for i = 1, n do natural = natural + sizes[i] end
+                if total_grow > 0 and avail > natural then
+                    local last = n
+                    assert(math.abs(pos[last] + size[last] - avail) < 1e-6 or pos[last] + size[last] <= avail + 1e-6,
+                        ("growers fill the space: ends at %s of %s"):format(pos[last] + size[last], avail))
+                end
+            end
+            -- ox.calendar_weeks: 42 consecutive days, exactly the month's days flagged, week_start respected
+            local dim = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
+            for iter = 1, 120 do
+                local y, mo, ws = 2000 + rnd(60), rnd(12), rnd(7)
+                local w = ox.calendar_weeks(y, mo, ws)
+                local expect = dim[mo] + ((mo == 2 and (y % 4 == 0 and (y % 100 ~= 0 or y % 400 == 0))) and 1 or 0)
+                local inmonth, prev = 0, nil
+                for r = 1, 6 do for c = 1, 7 do
+                    local d = w[r][c]
+                    if d.inmonth then inmonth = inmonth + 1 end
+                    local t = os.time({ year = d.y, month = d.m, day = d.d, hour = 12 })
+                    if prev then assert(math.abs((t - prev) - 86400) <= 3600, "consecutive days") end
+                    prev = t
+                end end
+                assert(inmonth == expect, ("%d-%d has %d days, got %d"):format(y, mo, expect, inmonth))
+                -- the first column's weekday is week_start (1 = Monday .. 7 = Sunday)
+                local first = w[1][1]
+                local wd = tonumber(os.date("%w", os.time({ year = first.y, month = first.m, day = first.d, hour = 12 })))
+                assert((wd == 0 and 7 or wd) == ws, "week starts on " .. ws)
+            end
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

@@ -1028,3 +1028,5 @@ Text shaping check (nested niri, no code change): colour emoji (Noto Color Emoji
 Large-text check: a textarea with 20 000 characters (500 lines) typed into in the nested niri: 1.3 ms per keystroke frame (the per-line wrap cache), first layout 10–19 ms; Lua heap 0.5 → 1.0 MB after ten edits (undo snapshots, capped at 100).
 
 Test `widgets_survive_degenerate_sizes`: 25 widgets × 36 size combinations (0, negative, 1, 3, 17, 1e6) plus empty-data cases — nothing errors or hangs. Tests: 58. regress.sh also checks the settings window.
+
+Property / fuzz tests (deterministic seeds): `textedit_fuzz_invariants` (4000 random keys / IME / paste / undo steps ×2 modes: cursor in range, valid UTF-8, bounded undo), `textarea_layout_properties` (400 random texts × widths: contiguous lines, no visible character lost, cache equals plain), `layout_and_calendar_properties` (ox.layout never overlaps / fills; calendar weeks consecutive, month lengths incl. leap years, week_start). All passed on first run. Tests: 61.

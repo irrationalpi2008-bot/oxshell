@@ -904,6 +904,7 @@ dependencies = [
 name = "oxshell"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "chrono",
  "cosmic-text",
  "image",

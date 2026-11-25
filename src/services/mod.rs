@@ -5,6 +5,7 @@
 pub mod dbus;
 mod mpris;
 mod notify;
+mod polkit;
 mod tray;
 
 use crate::lua::Msg;
@@ -106,6 +107,31 @@ pub fn install(lua: &Lua, tx: Sender<Msg>) -> mlua::Result<()> {
         "notification_action",
         lua.create_function(|_, (id, key): (u32, String)| {
             notify::action(id, &key);
+            Ok(())
+        })?,
+    )?;
+
+    // ── polkit agent ──
+    let t = tx.clone();
+    svc.set("polkit", lua.create_function(move |_, ()| polkit::start(t.clone()).map_err(err))?)?;
+    svc.set(
+        "polkit_respond",
+        lua.create_function(|_, (id, user, password): (u64, String, mlua::LuaString)| {
+            polkit::respond(id, user, String::from_utf8_lossy(&password.as_bytes()).into_owned());
+            Ok(())
+        })?,
+    )?;
+    svc.set(
+        "polkit_cancel",
+        lua.create_function(|_, id: u64| {
+            polkit::cancel(id);
+            Ok(())
+        })?,
+    )?;
+    svc.set(
+        "polkit_stop",
+        lua.create_function(|_, ()| {
+            polkit::stop();
             Ok(())
         })?,
     )?;

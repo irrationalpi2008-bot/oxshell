@@ -292,3 +292,20 @@ long-running `pactl subscribe`; device/server events re-read everything
   sandbox): password typed before the prompt, wrong password → error and
   cleared field, retry → success → `start_session` with the configured
   command/env → greeter exits. No PAM involved.
+
+## polkit agent
+
+- `src/services/polkit.rs`: AuthenticationAgent object on the system bus,
+  registered for $XDG_SESSION_ID. BeginAuthentication is an async zbus method
+  that waits (async-channel, already a zbus dependency — no download) until
+  Lua answers. `polkit_respond` runs polkit-agent-helper-1 (cookie on stdin,
+  password on the PAM prompt, SUCCESS/FAILURE), password bytes zeroed after.
+- examples/polkit: dialog with queueing, PAM messages, retry, cancel.
+  `OXSHELL_POLKIT_DRYRUN=1` skips registration (for theming / tests).
+- Tested: helper conversation with a fake helper (unit test); dialog in
+  dry-run with fake events (request → failure message → cancel).
+- NOT tested: registering on the real system bus and a real request. The
+  session has no polkit agent right now, so a test registration would have
+  received real prompts; the attempt was blocked by the tool's permission
+  policy and I didn't work around it. Needs a manual check:
+  `oxshell -p examples/polkit` then `pkexec true` (cancel or type your password).

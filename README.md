@@ -106,6 +106,7 @@ Editing any `.lua` file in the config directory hot-reloads the shell.
 | `Mpris`                           | `ox.services.mpris()` → `ox.on("mpris")`              |
 | `SystemTray` (+ menus)            | `ox.services.tray()` → `ox.on("tray")`, DBusMenu      |
 | `WlSessionLock` + PAM             | `ox.lock{draw, key}`, `ox.authenticate`, `ox.unlock`  |
+| `PolkitAgent`                     | `ox.services.polkit()` + `examples/polkit`            |
 | `Greetd`                          | `ox.greetd`, `require("ox.greeter")`, `examples/greeter` |
 | `ToplevelManager`                 | `ox.toplevels()`, `ox.toplevel(id, action)`           |
 | `IdleMonitor` / `IdleInhibitor`   | `ox.idle(ms, {idle, resume})`, `panel:inhibit_idle()` |
@@ -146,7 +147,7 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 
 ## Not (yet) included
 
-Polkit agent, native PipeWire bindings (`ox.audio` drives `pactl`),
+Native PipeWire bindings (`ox.audio` drives `pactl`),
 Bluetooth/NetworkManager *control* (state is available read-only through
 `ox.bluetooth` / `ox.network`; actions via `ox.dbus` or CLIs),
 rich text markup, IME (text-input-v3), GPU rendering.

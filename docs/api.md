@@ -309,6 +309,12 @@ ox.on("tray", function(items) end)     -- {key, service, path, id, title, status
 ox.services.tray_activate(service, path, method?)  -- "Activate" | "SecondaryActivate" | "ContextMenu"
 ox.services.tray_menu(key, service, menu)          -- -> ox.on("tray-menu", {key, service, menu, items})
 ox.services.tray_menu_click(service, menu, id)
+ox.services.polkit()                       -- become the session's polkit agent (system bus)
+ox.on("polkit", function(req) end)         -- req = {id, action_id, message, icon, details, users}
+ox.services.polkit_respond(id, user, password)  -- runs polkit-agent-helper-1 (PAM) for `user`
+ox.on("polkit-message", fn{id, kind, text})  ox.on("polkit-done", fn{id, ok})   -- ok=false: retry or cancel
+ox.services.polkit_cancel(id)              ox.on("polkit-cancel", fn{id})      -- requester gave up
+ox.services.polkit_stop()                  -- unregister (also automatic on exit)
 ```
 
 If another daemon owns a well-known name (e.g. a running notification

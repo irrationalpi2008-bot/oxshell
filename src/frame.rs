@@ -769,13 +769,31 @@ pub fn rasterize(frame: &Frame, pix: &mut PixmapMut) {
 
 /// Render `frame` into a `pw`×`ph` BGRA (wl_shm Argb8888) buffer that holds an
 /// older frame, repainting only `damage`. `bounds` = `op_bounds` of the frame.
+#[cfg(test)]
 pub fn render(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut [u8], pw: i32, ph: i32, damage: &Damage) {
+    render_with_opacity(frame, bounds, canvas, pw, ph, damage, 255)
+}
+
+/// premultiplied channel × panel opacity (0..=255); 255 = unchanged
+#[inline]
+fn fade(v: u8, a: u32) -> u8 {
+    if a == 255 { v } else { ((v as u32 * a + 127) / 255) as u8 }
+}
+
+/// `render` with the whole panel faded by `alpha` (0..=255). Applied to every
+/// written pixel after rasterising, the same way in full and partial redraws.
+pub fn render_with_opacity(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut [u8], pw: i32, ph: i32, damage: &Damage, alpha: u32) {
     if *damage == Damage::Full {
         if let Some(mut pm) = PixmapMut::from_bytes(canvas, pw as u32, ph as u32) {
             rasterize(frame, &mut pm);
         }
         for px in canvas.chunks_exact_mut(4) {
             px.swap(0, 2);
+            if alpha != 255 {
+                for c in px.iter_mut() {
+                    *c = fade(*c, alpha);
+                }
+            }
         }
         return;
     }
@@ -823,10 +841,10 @@ pub fn render(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut [u8], pw: i3
             let s0 = (sy + y) * srow + sx * 4;
             let dst = &mut canvas[d0..d0 + w * 4];
             for (d, s) in dst.chunks_exact_mut(4).zip(src[s0..s0 + w * 4].chunks_exact(4)) {
-                d[0] = s[2];
-                d[1] = s[1];
-                d[2] = s[0];
-                d[3] = s[3];
+                d[0] = fade(s[2], alpha);
+                d[1] = fade(s[1], alpha);
+                d[2] = fade(s[0], alpha);
+                d[3] = fade(s[3], alpha);
             }
         }
     }
@@ -1105,6 +1123,29 @@ mod tests {
             Op::Image { x, y, cover, radius, .. } => format!("img {x} {y} cover={cover} r={radius}"),
             Op::Clip(c) => format!("clip {c:?}"),
             Op::Shape { path, c, stroke, grad } => format!("shape {:?} {c:?} stroke {stroke} grad {}", path.bounds(), grad.is_some()),
+        }
+    }
+
+    #[test]
+    fn faded_partial_matches_faded_full() {
+        let a = [61, 255, 127, 255];
+        for scale in [1.0, 1.25] {
+            let (pw, ph) = geom(scale);
+            let (fo, fnew) = (frame(bar(scale, "12:00:01", false, a), scale), frame(bar(scale, "12:00:02", true, a), scale));
+            let ob = op_bounds(&fo.ops, scale, &mut fo.text.borrow_mut(), pw, ph);
+            let nb = op_bounds(&fnew.ops, scale, &mut fnew.text.borrow_mut(), pw, ph);
+            let mut c = vec![0u8; (pw * ph * 4) as usize];
+            render_with_opacity(&fo, &ob, &mut c, pw, ph, &Damage::Full, 128);
+            let d = diff(&fo.ops, &ob, &fnew.ops, &nb, pw, ph);
+            render_with_opacity(&fnew, &nb, &mut c, pw, ph, &d, 128);
+            let mut want = vec![0u8; (pw * ph * 4) as usize];
+            render_with_opacity(&fnew, &nb, &mut want, pw, ph, &Damage::Full, 128);
+            assert!(c == want, "scale {scale}");
+            // and fading really scales premultiplied channels
+            let mut full = vec![0u8; (pw * ph * 4) as usize];
+            render_with_opacity(&fnew, &nb, &mut full, pw, ph, &Damage::Full, 255);
+            let i = full.iter().position(|v| *v > 200).unwrap();
+            assert_eq!(want[i] as u32, (full[i] as u32 * 128 + 127) / 255);
         }
     }
 

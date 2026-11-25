@@ -88,6 +88,8 @@ pub struct PanelOpts {
     /// compositor-side background blur (ext-background-effect): None = off,
     /// Some(empty) = whole surface, else these logical rects
     pub blur: Option<Vec<[i32; 4]>>,
+    /// whole-panel opacity 0..1 (fades), applied at composition
+    pub opacity: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -458,7 +460,11 @@ pub fn parse_opts(t: &Table, base: Option<PanelOpts>) -> mlua::Result<PanelOpts>
         offset: (0, 0),
         grab: true,
         blur: None,
+        opacity: 1.0,
     });
+    if let Some(v) = t.get::<Option<f32>>("opacity")? {
+        o.opacity = if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 };
+    }
     match t.get::<Value>("blur")? {
         Value::Boolean(b) => o.blur = b.then(Vec::new),
         Value::Table(list) => {
@@ -590,7 +596,7 @@ impl UserData for PanelRef {
                 && o.keyboard == old.keyboard
                 && o.passthrough == old.passthrough;
             let changed = o.width != old.width || o.height != old.height || o.margin != old.margin || o.exclusive != old.exclusive;
-            let blur_changed = o.blur != old.blur;
+            let blur_changed = o.blur != old.blur || o.opacity != old.opacity;
             *this.0.opts.borrow_mut() = o;
             if let Some(k) = t.get::<Option<Function>>("key")? {
                 *this.0.on_key.borrow_mut() = Some(lua.create_registry_value(k)?);

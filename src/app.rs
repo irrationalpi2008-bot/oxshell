@@ -119,6 +119,8 @@ struct Panel {
     prev_ops: Vec<frame::Op>,
     prev_bounds: Vec<Option<frame::IRect>>,
     prev_geom: (u32, u32, f32),
+    /// opacity (0..=255) the current buffer contents were drawn with
+    prev_alpha: u32,
     /// persistent front/back buffers (not for lazy panels)
     bufs: Vec<PanelBuf>,
     /// when both buffers were first found held by the compositor
@@ -456,6 +458,7 @@ impl App {
             prev_ops: vec![],
             prev_bounds: vec![],
             prev_geom: (0, 0, 0.0),
+            prev_alpha: 255,
             bufs: vec![],
             busy_since: None,
             inhibitor: None,
@@ -970,7 +973,8 @@ impl App {
         self.ime_rect(i, frame.ime_cursor);
         let (pw, ph) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
         let p = &mut self.panels[i];
-        let blur_same = blur_want(p, w, h) == p.blur.as_ref().map(|(_, r)| r.clone());
+        let alpha = (p.spec.opts.borrow().opacity * 255.0).round() as u32;
+        let blur_same = blur_want(p, w, h) == p.blur.as_ref().map(|(_, r)| r.clone()) && alpha == p.prev_alpha;
         if blur_same && p.prev_geom == (pw, ph, scale) && frame::same_ops(&p.prev_ops, &frame.ops) {
             // nothing visible changed: no rasterize, no commit, no frame
             // callback (idle panels go fully quiet). Handlers may be new
@@ -985,7 +989,7 @@ impl App {
         let geom_same = p.prev_geom == (pw, ph, scale);
         let bounds = frame::op_bounds(&frame.ops, scale, &mut self.text.borrow_mut(), ipw, iph);
         // what changed since the last committed frame (= what the compositor must repaint)
-        let damage = if lazy || !geom_same {
+        let damage = if lazy || !geom_same || alpha != p.prev_alpha {
             frame::Damage::Full
         } else {
             frame::diff(&p.prev_ops, &p.prev_bounds, &frame.ops, &bounds, ipw, iph)
@@ -1067,7 +1071,7 @@ impl App {
                 (&temp, canvas)
             }
         };
-        frame::render(&frame, &bounds, canvas, ipw, iph, &repaint);
+        frame::render_with_opacity(&frame, &bounds, canvas, ipw, iph, &repaint, alpha);
         let surf = p.layer.wl();
         match &p.frac {
             Some((_, vp)) => {
@@ -1122,6 +1126,7 @@ impl App {
         p.prev_ops = if unique_img { vec![] } else { frame.ops };
         p.prev_bounds = if unique_img { vec![] } else { bounds };
         p.prev_geom = if unique_img { (0, 0, 0.0) } else { (pw, ph, scale) };
+        p.prev_alpha = alpha;
         p.dirty = false;
         if p.spec.opts.borrow().lazy {
             trim();

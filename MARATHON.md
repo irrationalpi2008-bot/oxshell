@@ -42,7 +42,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] docs/api.md: table of contents (the page is long now)
 - [ ] (deferred) Drag-and-drop drops on panels — needs a fake drag source with its own surface + pointer grab to test; rarely used by shells
 - [x] Region screenshots (`{region = {x, y, w, h}}`) + `ox.pick_color(output, x, y, fn(hex))`
-- [ ] Panel `opacity` (0..1, e.g. fade-in/out with `ox.animate`), exact under damage tracking
+- [x] Panel `opacity` (0..1, e.g. fade-in/out with `ox.animate`), exact under damage tracking
 - [ ] Notifications: expose `synchronous` / `x-canonical-private-synchronous` (OSD-style replace) hints
 
 ## Needs human

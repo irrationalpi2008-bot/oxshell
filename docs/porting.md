@@ -43,6 +43,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `layer.effect: DropShadow` | `ox.shadow(ui, ...)` before the box |
 | background blur (Hyprland `layerrule = blur`) | `blur = true` on the panel (ext-background-effect, e.g. niri) |
 | `ClippingRectangle` | `ui:push_clip` / `ui:pop_clip` (rectangular), `{radius}` on images |
+| `opacity` on a window | `opacity = 0..1` on the panel, `p:set{ opacity = … }` |
 | `NumberAnimation`, `Behavior on x` | `ox.animate(ms, fn(t), { ease })` updating your state |
 | property bindings | read state in `draw`; for reactive panels use `ox.state{}` |
 | `Connections { target: …; function onX() }` | `ox.on("event", fn)` |

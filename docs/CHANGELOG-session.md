@@ -676,3 +676,12 @@ picks on the render gallery matched grim exactly. Found while testing: two
 picks in the same instant shared a key (now a counter), and tiny-skia's
 `Pixmap::pixel` only checks the linear index (x = width wrapped to the next
 row) — `image_pixel` bounds-checks (unit test).
+
+## Panel opacity
+
+`opacity = 0..1` (and `p:set{opacity}`): every written pixel is scaled
+(premultiplied) when copied into the shm buffer, identically in full and
+partial redraws; an opacity change forces full damage and is never skipped as
+an identical frame. Unit test (partial at 128 == full at 128 at scales
+1/1.25); nested: red at 0.5 over #404040 → (160,32,32), animated to 1 →
+(255,0,0).

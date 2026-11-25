@@ -132,7 +132,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.list{empty = "No results"}`: placeholder text when there are no items (launchers, notification lists)
 - [x] `ox.dropdown` items with `disabled = true` (greyed, unselectable) through ox.menu
 - [x] `ox.table_key(st, rows, name, o)`: list keys + Left/Right to move the sort column, Space to sort
-- [ ] `ox.menu` items with `icon` (image name / path drawn left of the label)
+- [x] `ox.menu` items with `icon` (left gutter)
 - [ ] Test: dialog + dropdown + menu keyboard interplay under the focus helper (fuzz random key sequences, no errors)
 
 ## Next session — start here

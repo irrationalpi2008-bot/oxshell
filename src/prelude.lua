@@ -2604,7 +2604,7 @@ end
 -- local m = ox.menu{ parent = panel, items = {...} or fn() -> {...},
 --   anchor = "bottom left", gravity = "bottom right", offset = {0, 4},
 --   width = 160 (minimum; grows to fit), row_h = 26, bg, fg, dim, hover, accent, on_close }
--- items: "-" (separator) | { label, on_click = fn(), checked = bool, disabled = bool,
+-- items: "-" (separator) | { label, on_click = fn(), checked = bool, icon = "name-or-path", disabled = bool,
 --                            shortcut = "Ctrl+Q", items = submenu (table or fn) }
 -- m:open({x, y, w, h})   -- rect in parent coordinates (e.g. the button)
 -- m:toggle(rect), m:close(), m.visible
@@ -2706,7 +2706,7 @@ function ox.menu(o)
     draw = function(ui)
       local items = M.items
       local check = false
-      for _, it in ipairs(items) do if type(it) == "table" and it.checked ~= nil then check = true end end
+      for _, it in ipairs(items) do if type(it) == "table" and (it.checked ~= nil or it.icon) then check = true end end
       local gutter = check and 20 or 0
       -- grow to fit the widest row
       local need = M.w
@@ -2739,7 +2739,8 @@ function ox.menu(o)
           local on = (M.sel == i or M.open_sub_i == i) and usable(it)
           if on then ui:rrect(x, y, w, rh, 4, col("hover", ox.theme.hover)) end
           local fg = it.disabled and col("dim", "#808080") or col("fg", ox.theme.fg)
-          if it.checked then ox.textc(ui, x + 6, y, rh, "✓", { color = col("accent", ox.theme.accent) }) end
+          if it.icon and ui.image then ui:image(x + 4, y + math.floor((rh - 16) / 2), 16, 16, it.icon)
+          elseif it.checked then ox.textc(ui, x + 6, y, rh, "✓", { color = col("accent", ox.theme.accent) }) end
           ox.textc(ui, x + 8 + gutter, y, rh, it.label or "", { color = fg })
           if it.shortcut then
             local sw = ui:measure(it.shortcut)

@@ -283,7 +283,7 @@ ends a drag does not activate).
 `on_sort` tells you the column, you re-sort and pass the new `sort`. Keyboard: `ox.table_key(st, rows, name, { columns = n, on_sort, on_activate })` (Up/Down/Page/Home/End/Return like `ox.list_key`, Left/Right choose a header column in `st.col`, Space sorts by it). `resizable = true` lets the user drag the gap right of a header to set that column's width (kept in `st.colw`). See the Data tab of `examples/settings`.
 
 `ox.menu{ parent = panel, items = {...} | fn() }` is a popup menu (QML
-`Menu`): items are `"-"` (separator) or `{ label, on_click, checked, disabled,
+`Menu`): items are `"-"` (separator) or `{ label, on_click, checked, icon, disabled,
 shortcut, items = submenu }`. `m:open(rect)` / `m:toggle(rect)` show it under
 `rect` (parent coordinates); `m:close()`, `m.visible`. It grows to fit its
 labels, submenus open on hover (and close after 250 ms on another item), and

@@ -2067,6 +2067,14 @@ mod tests {
             assert(sub.visible, "still open right away")
             now = 0.1; draw(root); assert(sub.visible, "still open after 100 ms")
             now = 0.3; draw(root); assert(not sub.visible, "closed after resting 250 ms")
+            -- icons: drawn in the left gutter (instead of the check mark), widening the rows
+            local imgs = {}
+            function ui:image(x, y, w, h, src) imgs[#imgs + 1] = src end
+            local im = ox.menu{ parent = {}, items = { { label = "Terminal", icon = "utilities-terminal" }, { label = "Plain" } } }
+            local ip = pops[#pops]
+            im:open({ x = 0, y = 0, w = 10, h = 10 }); draw(ip)
+            assert(imgs[1] == "utilities-terminal" and #imgs == 1, "icon drawn once")
+            ui.image = nil
             -- type-ahead: letters jump to the next matching usable item
             m:open({ x = 0, y = 0, w = 10, h = 10 }); draw(root)
             root.spec.key("m", "m"); assert(m.sel == 6, "m -> more: " .. tostring(m.sel))

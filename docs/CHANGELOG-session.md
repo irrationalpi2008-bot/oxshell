@@ -764,3 +764,11 @@ symlinks are followed, permissions kept. Unit test.
 
 `oxshell -c NAME msg shell stats` → JSON with frames, bytes_damaged, draws,
 rss_kb, panels, lua_kb. Checked on examples/hello.
+
+## minimal: power menu
+
+⏻ in the bar opens a popup (lock, log out, suspend, reboot, power off via
+ox.session); log out / reboot / power off need a second click ("Really
+reboot?"). Tested only against the fake logind (OXSHELL_LOGIN1_BUS=session):
+first Reboot click sent nothing, second sent Reboot(true), Suspend sent at
+once.

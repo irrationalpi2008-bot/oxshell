@@ -117,6 +117,8 @@ bar = ox.panel{
       right[#right + 1] = { text = (bat.state == "charging" and "⚡" or "▮") .. " " .. bat.percent .. "%", color = col }
     end
     right[#right + 1] = { text = ox.time("%a %d  %H:%M"), bold = true }
+    right[#right + 1] = { text = "⏻", color = C.dim, hover_color = C.bad, pad = 4,
+                          on = { click = function(_, x) power_open(x) end } }
     local _, rw = ox.hbox(ui, right, { x = ui.w - 12, align = "right", h = ui.h, spacing = 12, color = C.fg })
 
     local maxw = ui.w - 2 * math.max(lw, rw) - 60
@@ -124,6 +126,45 @@ bar = ox.panel{
       local o = { color = C.dim, maxw = maxw }
       local tw = ui:measure(wm.title(), o)
       ox.textc(ui, (ui.w - tw) / 2, 0, ui.h, wm.title(), o)
+    end
+  end,
+}
+
+-- power menu: logind via ox.session; destructive actions need a second click
+local session = require("ox.session")
+local power_items = {
+  { "Lock", session.lock },
+  { "Log out", session.logout, true },
+  { "Suspend", session.suspend },
+  { "Reboot", session.reboot, true },
+  { "Power off", session.poweroff, true },
+}
+local armed  -- label waiting for its confirming click
+local pmenu
+function power_open(x)
+  armed = nil
+  pmenu:set{ rect = { x = math.floor(x) - 10, y = 0, w = 20, h = 30 } }
+  pmenu:show()
+end
+pmenu = ox.popup{
+  parent = bar, rect = { x = 0, y = 0, w = 20, h = 30 }, anchor = "bottom", gravity = "bottom left",
+  offset = { 0, 2 }, width = 180, height = #power_items * 28 + 8,
+  draw = function(ui)
+    ui:rrect(0, 0, ui.w, ui.h, 6, "#1f2335")
+    ui:rrect(0, 0, ui.w, ui.h, 6, "#3b4261", 1)
+    for i, it in ipairs(power_items) do
+      local label, act, confirm = it[1], it[2], it[3]
+      local y = 4 + (i - 1) * 28
+      local is_armed = armed == label
+      ox.button(ui, 4, y, ui.w - 8, 26, {
+        label = is_armed and ("Really " .. label:lower() .. "?") or label,
+        bg = is_armed and C.bad or "#1f2335", color = is_armed and C.bg or C.fg,
+        on_click = function()
+          if confirm and not is_armed then armed = label; return end
+          pmenu:hide()
+          act(function(err) if err then io.stderr:write("power menu: " .. err .. "\n") end end)
+        end,
+      })
     end
   end,
 }

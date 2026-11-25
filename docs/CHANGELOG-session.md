@@ -797,3 +797,9 @@ startup timings from then on are not meaningful.
 `contrib/check-api.sh` lists every `ox.*` function at runtime (in the
 sandbox) and fails if `types/ox.lua` lacks one. Found `ox.redraw` missing;
 now annotated; check passes.
+
+## ox.download
+
+Binary-safe download via curl to `path.part`, renamed when complete; HTTP
+errors fail. Tested: 300 KB random file byte-identical; a 404 → (false,
+"curl exit 22") and no partial file left.

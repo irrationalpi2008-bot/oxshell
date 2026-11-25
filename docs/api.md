@@ -317,7 +317,8 @@ ox.close_stdin(id)                     -- EOF
 ox.kill(id)
 ox.sh(argv) -> stdout                  -- BLOCKING; only for tiny one-off reads
 ox.fetch(url, { method, headers = {}, body, timeout = 15 }, function(res, err) end)
-                                       -- HTTP via curl: res = {status, body, json}
+                                       -- HTTP via curl: res = {status, body, json} (text)
+ox.download(url, path, function(ok, err) end, { timeout = 60, headers = {} })   -- binary-safe, atomic
 
 local s = ox.socket(path, { line = fn(l), exit = fn() })   -- persistent unix socket
 ox.send(s, data) -> ok

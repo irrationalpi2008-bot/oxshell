@@ -58,7 +58,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Warn once when a config calls blocking `os.execute` / `io.popen` (they freeze the shell)
 - [x] docs/SUMMARY.md: short what's-new for the owner (the changelog is long)
 - [x] `contrib/check-api.sh`: runtime `ox.*` vs `types/ox.lua` (found and fixed `ox.redraw`)
-- [ ] `ox.download(url, path, fn)` for binary downloads (ox.fetch is text-only)
+- [x] `ox.download(url, path, fn)` for binary downloads (ox.fetch is text-only)
 - [ ] regress.sh: add the windows example's bar + an open popup
 
 ## Needs human

@@ -1084,3 +1084,24 @@ do
     io.popen = function(...) warn("io.popen", "ox.run / ox.spawn"); return popen(...) end
   end
 end
+
+-- ox.download(url, path, function(ok, err) end, {timeout = 60, headers = {}})
+-- Binary-safe download via curl into path (written to path.part, renamed
+-- when complete; HTTP errors count as failures).
+function ox.download(url, path, cb, o)
+  o = o or {}
+  local dest = tostring(path):gsub("^~", ox.env("HOME") or "~")
+  local part = dest .. ".part"
+  local argv = { "curl", "-sS", "-L", "--fail", "--create-dirs", "--max-time", tostring(o.timeout or 60), "-o", part }
+  for k, v in pairs(o.headers or {}) do argv[#argv + 1] = "-H"; argv[#argv + 1] = k .. ": " .. v end
+  argv[#argv + 1] = "--"
+  argv[#argv + 1] = url
+  return ox.run(argv, function(_, code)
+    if code == 0 and os.rename(part, dest) then
+      if cb then cb(true) end
+    else
+      os.remove(part)
+      if cb then cb(false, "download failed (curl exit " .. tostring(code) .. ")") end
+    end
+  end)
+end

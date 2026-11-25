@@ -15,6 +15,10 @@ pub struct Images {
     /// decoded icons/images by (source, px): image and last-use tick
     cache: HashMap<(String, u32), (Option<Rc<Pixmap>>, u64)>,
     tick: u64,
+    /// tick at the start of the previous frame: entries used since then are
+    /// never evicted (a frame drawing more than the budget must not thrash)
+    frame_start: u64,
+    prev_frame_start: u64,
     raw: HashMap<String, Rc<Pixmap>>,
     themes: HashMap<String, Option<Theme>>,
     icon_paths: HashMap<String, Option<PathBuf>>,
@@ -54,6 +58,8 @@ impl Images {
         Images {
             cache: HashMap::new(),
             tick: 0,
+            frame_start: 0,
+            prev_frame_start: 0,
             raw: HashMap::new(),
             themes: HashMap::new(),
             icon_paths: HashMap::new(),
@@ -256,6 +262,12 @@ impl Images {
         img
     }
 
+    /// Call once per redraw round.
+    pub fn next_frame(&mut self) {
+        self.prev_frame_start = self.frame_start;
+        self.frame_start = self.tick;
+    }
+
     /// Keep decoded images within a byte budget (and a count limit for misses),
     /// dropping the least recently used first. Images still drawn stay alive
     /// through their Rc anyway; this only bounds what the cache itself holds.
@@ -276,9 +288,12 @@ impl Images {
             .collect();
         order.sort_by_key(|e| e.1);
         let mut n = self.cache.len();
-        for (k, _, b) in order {
+        for (k, t, b) in order {
             if total <= BUDGET && n <= MAX_ENTRIES {
                 break;
+            }
+            if t > self.prev_frame_start {
+                break; // in use this frame or the last one: over budget, but no thrash
             }
             self.cache.remove(&k);
             total -= b;
@@ -365,8 +380,9 @@ mod cache_tests {
             pm.save_png(&p).unwrap();
             paths.push(p.to_str().unwrap().to_string());
         }
-        // 1024 px each = 4 MB decoded: a 16 MB budget keeps 4
+        // 1024 px each = 4 MB decoded: a 16 MB budget keeps 4 (one image per frame)
         for p in &paths {
+            im.next_frame();
             assert!(im.get(p, 1024).is_some());
         }
         let total: usize = im.cache.values().map(|(p, _)| p.as_ref().map_or(0, |p| p.data().len())).sum();
@@ -374,10 +390,46 @@ mod cache_tests {
         assert_eq!(im.cache.len(), 4);
         // the most recent ones survive; touching an old survivor keeps it
         assert!(im.cache.contains_key(&(paths[9].clone(), 1024)));
+        im.next_frame();
         let _ = im.get(&paths[6], 1024);
+        im.next_frame();
+        im.next_frame();
         let _ = im.get(&paths[0], 1024); // reload evicts the LRU (7), not 6
         assert!(im.cache.contains_key(&(paths[6].clone(), 1024)));
         assert!(!im.cache.contains_key(&(paths[7].clone(), 1024)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cache_does_not_thrash_within_a_frame() {
+        let dir = std::env::temp_dir().join(format!("oximg2-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut im = Images::new();
+        let mut paths = vec![];
+        for i in 0..6 {
+            let p = dir.join(format!("{i}.png"));
+            Pixmap::new(1024, 1024).unwrap().save_png(&p).unwrap();
+            paths.push(p.to_str().unwrap().to_string());
+        }
+        // a frame that draws 6 × 4 MB = 24 MB (over the 16 MB budget), twice:
+        // the second frame must hit the cache for every image
+        for _ in 0..2 {
+            im.next_frame();
+            for p in &paths {
+                let _ = im.get(p, 1024);
+            }
+        }
+        let rcs: Vec<_> = paths.iter().map(|p| im.get(p, 1024).unwrap()).collect();
+        im.next_frame();
+        for (p, rc) in paths.iter().zip(&rcs) {
+            assert!(Rc::ptr_eq(rc, &im.get(p, 1024).unwrap()), "re-decoded {p}");
+        }
+        // once they stop being drawn they are trimmed back under budget
+        im.next_frame();
+        im.next_frame();
+        let _ = im.get(&paths[0], 512);
+        let total: usize = im.cache.values().map(|(p, _)| p.as_ref().map_or(0, |p| p.data().len())).sum();
+        assert!(total <= 16 << 20, "{total}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

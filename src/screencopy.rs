@@ -71,7 +71,8 @@ impl Dispatch2<ZwlrScreencopyFrameV1, App> for FrameData {
 /// (box-filtered), flipped when `y_invert`.
 pub fn to_pixmap(data: &[u8], w: u32, h: u32, stride: u32, opaque: bool, y_invert: bool, scale: f32) -> Option<Pixmap> {
     let scale = scale.clamp(0.01, 1.0);
-    let step = (1.0 / scale).round().max(1.0) as u32;
+    // never step past the buffer (small region captures with a small scale)
+    let step = ((1.0 / scale).round().max(1.0) as u32).min(w.min(h)).max(1);
     let (ow, oh) = ((w / step).max(1), (h / step).max(1));
     let mut pm = Pixmap::new(ow, oh)?;
     let out = pm.data_mut();
@@ -79,11 +80,11 @@ pub fn to_pixmap(data: &[u8], w: u32, h: u32, stride: u32, opaque: bool, y_inver
         for ox in 0..ow {
             let mut acc = [0u32; 4];
             for dy in 0..step {
-                let sy = oy * step + dy;
+                let sy = (oy * step + dy).min(h - 1);
                 let sy = if y_invert { h - 1 - sy } else { sy };
                 let row = (sy * stride) as usize;
                 for dx in 0..step {
-                    let i = row + ((ox * step + dx) * 4) as usize;
+                    let i = row + ((ox * step + dx).min(w - 1) * 4) as usize;
                     let a = if opaque { 255 } else { data[i + 3] as u32 };
                     acc[0] += data[i + 2] as u32;
                     acc[1] += data[i + 1] as u32;
@@ -171,6 +172,12 @@ mod tests {
         assert_eq!(&fl.data()[16..20], &[0, 255, 0, 255], "green moved to the bottom row");
         let r = apply_transform(up, T::_90);
         assert_eq!((r.width(), r.height()), (2, 4));
+        // a 2x2 region at scale 0.25 (step would be 4): no out-of-bounds read
+        let tiny = vec![9u8; 2 * 8];
+        for inv in [false, true] {
+            let p = to_pixmap(&tiny, 2, 2, 8, true, inv, 0.25).unwrap();
+            assert_eq!((p.width(), p.height()), (1, 1));
+        }
     }
 }
 

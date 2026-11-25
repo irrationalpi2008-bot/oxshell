@@ -499,7 +499,9 @@ ox.dbus.call({ bus, dest, path, iface, method, sig = "su", args = { "x", 1 } },
              function(results, err) end)          -- results is a list
 local w = ox.dbus.watch({ bus, rule = "type='signal',interface='...'" },
               function(msg) end)                  -- {sender, path, iface, member, args}
-ox.dbus.unwatch(w)                                -- stop it
+ox.dbus.unwatch(w)                                -- stop it (callbacks stop at once; the
+                                                  -- watcher thread exits at the next matching
+                                                  -- message, so prefer long-lived watches)
 ```
 
 Signatures support basic types, `v` (inferred), arrays, `a{..}` dicts and

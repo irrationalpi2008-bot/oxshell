@@ -727,3 +727,29 @@ adjustment; the focused widget gets an accent ring; text fields focus with
 the ring (and on click). examples/widgets uses it. Unit test of the cycle;
 nested: Tab → button, Return → clicked, Tab×2 → slider ring, Right×2 →
 0.40 → 0.50, Shift+Tab wraps; regress.sh unchanged.
+
+## Fixes from the second independent review (aceb892..)
+
+1. **Crash:** `ox.screenshot` with a small `region` and the default scale
+   (2×2 at 0.25 → step 4) read past the shm buffer → abort. Step and indices
+   are clamped (unit test).
+2. `ox.fetch` truncated request bodies larger than the pipe buffer (one
+   non-blocking write, result ignored) → bodies are pumped in pieces;
+   tested with 1 MB (all 1,000,004 echoed bytes back). Documented that
+   response bodies are text lines.
+3. `blur = true` on a compositor without ext-background-effect made every
+   frame look changed (never idle) → wanted blur counts as none there.
+4. Image cache could thrash (evict + re-decode every frame) when one frame
+   draws more than the 16 MB budget → entries used this or the previous
+   frame are never evicted; unit test (6 × 4 MB images, second frame hits
+   the cache, later trimmed back under budget).
+5. `ox.dbus.unwatch`: the unwatched-id set no longer grows forever; the
+   watcher thread still only exits at its next matching message
+   (documented — zbus's blocking iterator can't be interrupted).
+6. `ox.watch` on a symlink never fired for edits of the target, a removed
+   parent directory killed the watch silently, and same-second same-size
+   edits were missed → watches the link's and the target's directory, falls
+   back to polling on IN_IGNORED, compares whole contents. Tested all three.
+7. `ox.mirror` `stop()` during an in-flight capture leaked the pixmap → a
+   stopped flag frees late captures.
+Everything re-verified: 29 tests, regress.sh unchanged, termshell clean.

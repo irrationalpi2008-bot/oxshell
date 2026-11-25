@@ -1030,16 +1030,34 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         "_inotify",
         lua.create_function(|lua, (path, f): (String, Function)| {
             let path = expand(&path);
-            let (Some(dir), Some(name)) = (path.parent().map(|d| d.to_path_buf()), path.file_name().map(|n| n.to_os_string())) else {
+            // watch the directory of the path itself and, for a symlink, of its
+            // target too (dotfile setups): (directory, file name) pairs
+            let mut targets: Vec<(PathBuf, std::ffi::OsString)> = vec![];
+            for p in [Some(path.clone()), std::fs::canonicalize(&path).ok()].into_iter().flatten() {
+                if let (Some(d), Some(n)) = (p.parent(), p.file_name()) {
+                    let t = (d.to_path_buf(), n.to_os_string());
+                    if !targets.contains(&t) {
+                        targets.push(t);
+                    }
+                }
+            }
+            if targets.is_empty() {
                 return Ok(None);
-            };
+            }
             let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
             if fd < 0 {
                 return Ok(None);
             }
-            let cdir = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(dir.as_os_str())).map_err(mlua::Error::external)?;
             let mask = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_ATTRIB;
-            if unsafe { libc::inotify_add_watch(fd, cdir.as_ptr(), mask) } < 0 {
+            let mut wds: Vec<(i32, std::ffi::OsString)> = vec![];
+            for (d, n) in &targets {
+                let Ok(cdir) = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(d.as_os_str())) else { continue };
+                let wd = unsafe { libc::inotify_add_watch(fd, cdir.as_ptr(), mask) };
+                if wd >= 0 {
+                    wds.push((wd, n.clone()));
+                }
+            }
+            if wds.is_empty() {
                 unsafe { libc::close(fd) };
                 return Ok(None);
             }
@@ -1051,6 +1069,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 let mut buf = [0u8; 4096];
                 let mut last_sent = std::time::Instant::now() - Duration::from_secs(1);
                 let mut pending = false;
+                let mut alive = wds.len();
                 while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                     let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
                     let r = unsafe { libc::poll(&mut p, 1, if pending { 50 } else { 1000 }) };
@@ -1058,13 +1077,22 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                         let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
                         let mut off = 0usize;
                         while n > 0 && off + 16 <= n as usize {
+                            let wd = i32::from_ne_bytes(buf[off..off + 4].try_into().unwrap());
+                            let ev_mask = u32::from_ne_bytes(buf[off + 4..off + 8].try_into().unwrap());
                             let len = u32::from_ne_bytes(buf[off + 12..off + 16].try_into().unwrap()) as usize;
                             let nm = &buf[off + 16..(off + 16 + len).min(n as usize)];
                             let nm = &nm[..nm.iter().position(|b| *b == 0).unwrap_or(nm.len())];
-                            if nm == std::os::unix::ffi::OsStrExt::as_bytes(name.as_os_str()) {
+                            if ev_mask & libc::IN_IGNORED != 0 {
+                                alive = alive.saturating_sub(1); // directory removed: this watch is gone
+                            } else if wds.iter().any(|(w, name)| *w == wd && nm == std::os::unix::ffi::OsStrExt::as_bytes(name.as_os_str())) {
                                 pending = true;
                             }
                             off += 16 + len;
+                        }
+                        if alive == 0 {
+                            // tell Lua to fall back to polling, then stop
+                            let _ = tx.send(Msg::Callback(id, serde_json::json!(["lost"])));
+                            break;
                         }
                     } else if pending && last_sent.elapsed() >= Duration::from_millis(50) {
                         pending = false;

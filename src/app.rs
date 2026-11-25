@@ -899,6 +899,7 @@ impl App {
                 }
             }
         }
+        self.images.borrow_mut().next_frame();
         for i in 0..self.panels.len() {
             let p = &self.panels[i];
             let stalled = p.frame_pending.is_some_and(|t| t.elapsed().as_millis() > 1000);
@@ -974,7 +975,7 @@ impl App {
         let (pw, ph) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
         let p = &mut self.panels[i];
         let alpha = (p.spec.opts.borrow().opacity * 255.0).round() as u32;
-        let blur_same = blur_want(p, w, h) == p.blur.as_ref().map(|(_, r)| r.clone()) && alpha == p.prev_alpha;
+        let blur_same = blur_want(p, w, h, self.blur_mgr.is_some()) == p.blur.as_ref().map(|(_, r)| r.clone()) && alpha == p.prev_alpha;
         if blur_same && p.prev_geom == (pw, ph, scale) && frame::same_ops(&p.prev_ops, &frame.ops) {
             // nothing visible changed: no rasterize, no commit, no frame
             // callback (idle panels go fully quiet). Handlers may be new
@@ -1090,7 +1091,7 @@ impl App {
         }
         surf.frame(&self.qh, FrameCallbackData(surf.clone()));
         // background blur: double-buffered state, goes out with this commit
-        let want = blur_want(p, w, h);
+        let want = blur_want(p, w, h, self.blur_mgr.is_some());
         let have = p.blur.as_ref().map(|(_, r)| r.clone());
         if want != have {
             match (want, self.blur_mgr.as_ref()) {
@@ -1250,7 +1251,12 @@ fn positioner(xdg: &XdgShell, o: &crate::lua::PanelOpts) -> Option<XdgPositioner
 }
 
 /// Blur rects a panel asks for (surface coordinates), None = no blur.
-fn blur_want(p: &Panel, w: u32, h: u32) -> Option<Vec<[i32; 4]>> {
+fn blur_want(p: &Panel, w: u32, h: u32, supported: bool) -> Option<Vec<[i32; 4]>> {
+    // without ext-background-effect there is nothing to set: wanting blur
+    // must not make every frame look "changed"
+    if !supported {
+        return None;
+    }
     p.spec.opts.borrow().blur.clone().map(|r| if r.is_empty() { vec![[0, 0, w as i32, h as i32]] } else { r })
 }
 

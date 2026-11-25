@@ -179,21 +179,39 @@ function ox.watch(path, fn, ms)
   check()
   local p = tostring(path)
   if ox._inotify and not p:match("^/proc/") and not p:match("^/sys/") then
-    -- changes within one second keep the same mtime: compare contents too
-    local function changed()
-      local st = ox.stat(path)
+    -- compare whole contents: edits within one second can keep mtime and size
+    local last_data = ox.read(path)
+    local poll_id
+    local function changed(why)
+      if why == "lost" then
+        -- the watched directory went away: keep going by polling
+        poll_id = ox.every(ms or 1000, check)
+        return
+      end
       local data = ox.read(path)
-      local key = (st and (st.mtime .. ":" .. st.size) or "missing") .. "#" .. #(data or "") .. (data or ""):sub(1, 64)
-      if key ~= last then last = key; fn(data) end
+      if data ~= last_data then
+        last_data = data
+        local st = ox.stat(path)
+        last = st and (st.mtime .. ":" .. st.size) or "missing"
+        fn(data)
+      end
     end
     local id = ox._inotify(path, changed)
-    if id then inotify_ids[id] = true; return id end
+    if id then
+      inotify_ids[id] = function() if poll_id then ox.cancel(poll_id) end end
+      return id
+    end
   end
   return ox.every(ms or 1000, check)
 end
 local native_cancel = ox.cancel
 function ox.cancel(id)
-  if inotify_ids[id] then inotify_ids[id] = nil; return ox._inotify_cancel(id) end
+  local extra = inotify_ids[id]
+  if extra then
+    inotify_ids[id] = nil
+    extra()
+    return ox._inotify_cancel(id)
+  end
   return native_cancel(id)
 end
 
@@ -960,18 +978,21 @@ end
 function ox.mirror(output, o)
   o = o or {}
   local m = { key = o.key or ("mirror:" .. (output or "")), frames = 0 }
-  local busy, id = false, nil
+  local busy, id, stopped = false, nil, false
   local function grab()
-    if busy then return end
+    if busy or stopped then return end
     busy = true
     ox.screenshot(output, { scale = o.scale or 0.2, blur = o.blur or 0, key = m.key }, function(k, err)
       busy = false
+      -- a capture that finishes after stop() must not leave its image behind
+      if stopped then if k then ox.forget_image(k) end return end
       if k then m.frames = m.frames + 1 else m.error = err end
     end)
   end
   grab()
   id = ox.every(math.max(50, math.floor(1000 / (o.fps or 2))), grab)
   function m.stop()
+    stopped = true
     if id then ox.cancel(id); id = nil end
     ox.forget_image(m.key)
   end
@@ -984,6 +1005,8 @@ end
 -- res = {status, body, json (when opts.json or the body parses as JSON)}.
 -- Runs curl in the background (the body goes over stdin, never on the
 -- command line); err is set for network errors, not for HTTP 4xx/5xx.
+-- Response bodies are read as UTF-8 text lines (binary data and \r are not
+-- preserved; download files with ox.run({"curl", "-o", path, url}) instead).
 function ox.fetch(url, o, cb)
   if type(o) == "function" then cb, o = o, {} end
   o = o or {}
@@ -1005,7 +1028,19 @@ function ox.fetch(url, o, cb)
       if o.json ~= false then res.json = ox.json.decode(res.body) end
       cb(res)
     end })
-  if o.body then ox.send(id, o.body); ox.close_stdin(id) end
+  if o.body then
+    -- stdin is non-blocking: a body bigger than the pipe goes out in pieces
+    local rest, tries = o.body, 0
+    local function pump()
+      local ok, n = ox.send(id, rest)
+      if ok then return ox.close_stdin(id) end
+      rest = rest:sub((n or 0) + 1)
+      tries = (n or 0) > 0 and 0 or tries + 1
+      if tries > 500 then return ox.close_stdin(id) end   -- curl stopped reading (~5 s)
+      ox.timer(10, pump)
+    end
+    pump()
+  end
   return id
 end
 

@@ -351,6 +351,9 @@ pub fn install(lua: &Lua, ox: &Table, tx: Sender<Msg>) -> mlua::Result<()> {
                         break;
                     }
                 }
+                if let Ok(mut u) = UNWATCHED.lock() {
+                    u.remove(&id);
+                }
             });
             Ok(id)
         })?,

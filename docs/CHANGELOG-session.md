@@ -528,3 +528,15 @@ region is double-buffered with the next commit; changing it with `p:set{}`
 forces a commit even when the drawn frame is identical; the effect object
 is destroyed before its surface. Tested nested: translucent panel over the
 render gallery, blurred vs not.
+
+## Final state (marathon end)
+
+- `cargo build --release`: no warnings. `cargo test`: 23 passed (was 8 at
+  the start of the first session).
+- All 14 example configs start nested without errors, 12–22 MB RSS.
+- termshell: 0.20 % idle CPU, 22 MB RSS idle, 26 MB after a 60 s stress run
+  (theme cycling, launcher, bar cycle); screen after stress = fresh start
+  except the clock's seconds digit.
+- Live-untested on purpose: polkit registration on the real system bus,
+  backlight `set`, Wi-Fi `connect_wifi` (real NetworkManager), real IMEs and
+  real BlueZ/NM (fakes used), multi-output setups.

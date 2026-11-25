@@ -2119,6 +2119,86 @@ mod tests {
     }
 
     #[test]
+    fn textarea_layout_and_editing() {
+        let l = lua();
+        l.load(
+            r##"
+            -- every character is 10 px wide
+            local function m(s) return utf8.len(s) * 10 end
+            local L = ox.textarea_layout(m, "hello world foo", 80)
+            -- "hello " (6) fits; "hello world" (11 chars) does not -> break after the space
+            assert(#L == 3 and L[1].a == 0 and L[1].next == 6 and L[1].e == 5, "wrap at space: " .. #L)
+            assert(L[2].a == 6 and L[2].next == 12 and L[3].a == 12 and L[3].e == 15)
+            -- long word: broken by characters
+            L = ox.textarea_layout(m, "abcdefghijkl", 50)
+            assert(#L == 3 and L[1].next == 5 and L[2].a == 5 and L[3].e == 12, "char wrap " .. #L)
+            -- hard newlines, empty lines and a trailing newline
+            L = ox.textarea_layout(m, "a\n\nb\n", 100)
+            assert(#L == 4, "4 lines, got " .. #L)
+            assert(L[1].hard and L[2].a == 2 and L[2].e == 2 and L[3].a == 3 and L[4].a == 5 and not L[4].hard)
+            assert(#ox.textarea_layout(m, "", 100) == 1)
+            -- unicode counts codepoints
+            L = ox.textarea_layout(m, "äöü äöü", 40)
+            assert(#L == 2 and L[1].next == 4)
+
+            -- ox.textedit multiline: Return inserts, Ctrl+Return submits, paste keeps newlines
+            local st, sub = { text = "ab", cursor = 2 }, nil
+            local o = { multiline = true, on_submit = function(t) sub = t end,
+                        clipboard = { copy = function() end, paste = function(cb) cb("x\r\ny") end } }
+            assert(ox.textedit(st, "Return", nil, {}, o) == "edit" and st.text == "ab\n" and st.cursor == 3)
+            assert(ox.textedit(st, "Return", nil, { ctrl = true }, o) == "submit" and sub == "ab\n")
+            ox.textedit(st, "v", "v", { ctrl = true }, o)
+            assert(st.text == "ab\nx\ny", st.text)
+
+            -- full widget with a fake ui: 10 px per char, 14 px lines
+            local rects, areas = {}, {}
+            local ui = { w = 200, h = 100 }
+            function ui:measure(s) return utf8.len(s) * 10, 14 end
+            function ui:text() end
+            function ui:rect(x, y, w, h) rects[#rects + 1] = { x, y, w, h } end
+            function ui:rrect() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local ta = { text = "one two three four five six seven", cursor = 0 }
+            local function draw() rects, areas = {}, {}; ox.textarea(ui, 0, 0, 100, 56, ta, { pad = 2 }) end
+            draw()
+            -- inner width = 100 - 2 - 4 - 6 = 88 -> 8 chars per line
+            local lay = ta._lay
+            assert(#lay >= 4, "wrapped into " .. #lay)
+            -- Down moves one wrapped line, keeping the column
+            ta.cursor = 2; draw()
+            ox.textedit(ta, "Down", nil, {}, o); draw()
+            assert(ta.cursor == lay[2].a + 2, "down keeps column: " .. ta.cursor)
+            ox.textedit(ta, "Up", nil, {}, o); draw()
+            assert(ta.cursor == 2, "up returns: " .. ta.cursor)
+            ox.textedit(ta, "Up", nil, {}, o); draw()
+            assert(ta.cursor == 0, "up on the first line goes to the start")
+            ox.textedit(ta, "End", nil, {}, o); draw()
+            assert(ta.cursor == lay[1].e, "End = end of the visual line")
+            ox.textedit(ta, "Home", nil, {}, o); draw()
+            assert(ta.cursor == 0)
+            ox.textedit(ta, "End", nil, { ctrl = true }, o); draw()
+            assert(ta.cursor == #ta.text, "Ctrl+End = end of text")
+            -- shift+Up extends the selection
+            ox.textedit(ta, "Up", nil, { shift = true }, o); draw()
+            assert(ta.sel == #ta.text and ta.cursor < ta.sel)
+            -- the view follows the cursor down (content is taller than the box)
+            assert(ta.offset > 0, "scrolled to keep the cursor visible: " .. tostring(ta.offset))
+            -- clicking places the cursor on the clicked wrapped line
+            ta.sel = nil; ta.offset = 0; draw()
+            local a = areas[#areas]
+            a.drag(2 + 30, 2 + 14 + 3)   -- second line, column 3
+            draw()
+            assert(ta.cursor == lay[2].a + 3, "click placed the cursor: " .. ta.cursor)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

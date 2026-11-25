@@ -143,6 +143,7 @@ counts as a change.
 | `ui:rrect(x, y, w, h, radius, color, stroke?)` | rounded rectangle (filled, or stroked with width); `color` may be a gradient |
 | `ui:gradient(x, y, w, h, gradient, radius?)` | gradient-filled (rounded) rectangle |
 | `ui:circle(cx, cy, r, color, stroke?)` | circle (`color` may be a gradient) |
+| `ui:polyline({x1, y1, x2, y2, ...}, color, width?)` | stroked open path with round caps (e.g. a checkmark) |
 | `ui:text(x, y, s, opts) -> w` | text at top-left `x,y`; returns width |
 | `ui:measure(s, opts) -> w, h` | size without drawing |
 | `ui:image(x, y, w, h, src, {cover, opacity, cache}) -> ok` | icon name, file path, `file://` URL, or `ox.argb` key; SVG/PNG/JPEG/WebP. Default fit is *contain*; `cover = true` crops to fill; `radius = r` rounds the corners (r = w/2: circle avatar). Cover images are not cached (use them in `lazy` panels); `cache = true` keeps one, e.g. for a lock screen wallpaper |
@@ -237,7 +238,12 @@ ox.button(ui, x, y, w, h, { label, icon, icon_size, bg, hover, pressed, color, r
                             size, font, bold, on_click = fn(btn) }) -> hovered
 ox.slider(ui, x, y, w, h, value, { min = 0, max = 1, step, accent, track, knob,
                                    on_change = fn(v) })   -- drag / click / wheel
+                                   -- vertical = true: min at the bottom (volume OSD)
 ox.toggle(ui, x, y, w, h, on, { accent, track, knob, on_change = fn(new) })
+ox.checkbox(ui, x, y, w, h, checked, { label, on_change = fn(new), focus, id })
+ox.radio(ui, x, y, w, h, selected, { label, on_select = fn(), focus, id })
+ox.dropdown(ui, x, y, w, h, st, { parent = panel, items = {"a", {label = "B", value = 2}},
+            on_change = fn(value, i), placeholder, focus, id })   -- st = { value }
 ox.progress(ui, x, y, w, h, value01, { accent, track, radius })
 ox.scroll(ui, x, y, w, h, content_h, state, function(ui, x, y_shifted) ... end,
           { step = 40, bar = true, bar_color })   -- state.offset persists
@@ -260,6 +266,21 @@ shortcut, items = submenu }`. `m:open(rect)` / `m:toggle(rect)` show it under
 labels, submenus open on hover (and close after 250 ms on another item), and
 the keyboard works: Up/Down, Return/space, Right/Left into/out of submenus,
 Escape. See `examples/windows`.
+
+`ox.dropdown` (QML `ComboBox`) is a button showing the current value that
+opens an `ox.menu` below it with a checkmark on the selected item; `st.value`
+holds the selection (a string item is its own value). While focused and
+closed, Left/Right (or Up/Down) and the wheel step through the items.
+`ox.checkbox` / `ox.radio` make the whole box (label included) clickable and
+register with `ox.focus` (Return / space toggle).
+
+`ox.textarea(ui, x, y, w, h, st, { placeholder, pad, size, focus, id, ... })`
+(QML `TextArea`) is a word-wrapped multi-line editor with `st = { text, cursor,
+sel, offset }`. Keys go through `ox.textedit(st, name, text, mods, { multiline =
+true })`: Return inserts a newline (Ctrl+Return = submit), Up/Down/Page keys
+move by wrapped line (keeping the column), Home/End go to the line start/end.
+Click, drag and double click (word) select, the wheel scrolls and the view
+follows the cursor. IME works like in `ox.textfield`.
 
 `ox.tooltip` shows `text` (may contain `\n`) once the pointer has rested on
 the box for `delay` ms. With `parent` set to the panel being drawn it is a

@@ -12,8 +12,11 @@ local st = {
   volume = 0.4, bright = 70, wifi = true, dnd = false, clicks = 0,
   scroll = { offset = 0 },
   field = { text = "hello, wörld", cursor = 12 },
+  area = { text = "A multi-line text area: it wraps long lines at word boundaries,\nkeeps the column on Up / Down and scrolls.", cursor = 0 },
+  drop = { value = "tokyo" }, theme_menu = nil,
+  check_a = true, check_b = false, radio = "b", vol = 0.6,
 }
-local W, H = 460, 400
+local W, H = 460, 640
 
 local F = ox.focus()
 F:set("field")   -- typing goes to the text field until Tab moves on
@@ -25,13 +28,17 @@ panel = ox.panel{
   -- every Lua callback (input still redraws the panel it hits)
   reactive = true,
   -- input methods (fcitx5 / ibus via text-input-v3): commit / preedit text
-  ime = function(ev) if F:is("field") then ox.textedit_ime(st.field, ev) end end,
+  ime = function(ev)
+    if F:is("field") then ox.textedit_ime(st.field, ev)
+    elseif F:is("area") then ox.textedit_ime(st.area, ev) end
+  end,
   key = function(name, text, mods)
     if name == "Escape" then return ox.quit() end
     -- paste arrives asynchronously, outside input handling: redraw then
     -- Tab / Shift+Tab move the focus ring; Return/space activate; arrows adjust sliders
     if F:key(name, mods) then return end
     if F:is("field") then ox.textedit(st.field, name, text, mods, { on_change = function() panel:redraw() end }) end
+    if F:is("area") then ox.textedit(st.area, name, text, mods, { multiline = true, on_change = function() panel:redraw() end }) end
   end,
   draw = function(ui)
     F:begin()
@@ -82,9 +89,66 @@ panel = ox.panel{
           end },
         }, { x = x, y = y, w = w, h = h, spacing = 8 })
       end },
+      { h = 26, draw = function(ui, x, y, w, h)
+        ox.row(ui, {
+          { w = 70, text = "theme", color = "#9aa5ce" },
+          { w = 150, draw = function(ui, x, y, w, h)
+            ox.dropdown(ui, x, y, w, h, st.drop, { parent = panel, focus = F, id = "drop",
+              items = { { label = "Tokyo Night", value = "tokyo" }, { label = "Gruvbox", value = "gruvbox" },
+                        { label = "Nord", value = "nord" }, { label = "Solarized", value = "solar" } } })
+          end },
+          { w = 10 },
+          { w = 70, draw = function(ui, x, y, w, h)
+            ox.button(ui, x, y, w, h, { label = "menu ▾", focus = F, id = "menu", on_click = function()
+              st.menu = st.menu or ox.menu{ parent = panel, width = 140, items = {
+                { label = "Copy", shortcut = "Ctrl+C" }, { label = "Paste", shortcut = "Ctrl+V" }, "-",
+                { label = "Wrap lines", checked = true },
+                { label = "More", items = { { label = "Sub one" }, { label = "Sub two" } } },
+                { label = "Disabled", disabled = true } } }
+              st.menu:toggle({ x = x, y = y, w = w, h = h })
+            end })
+            ox.tooltip(ui, x, y, w, h, "ox.menu: separators, checks, submenus", { parent = panel })
+          end },
+        }, { x = x, y = y, w = w, h = h, spacing = 8 })
+      end },
+      { h = 22, draw = function(ui, x, y, w, h)
+        ox.row(ui, {
+          { w = 150, draw = function(ui, x, y, w, h)
+            ox.checkbox(ui, x, y, w, h, st.check_a, { label = "checkbox A", focus = F, id = "ca",
+              on_change = function(v) st.check_a = v end })
+          end },
+          { w = 150, draw = function(ui, x, y, w, h)
+            ox.checkbox(ui, x, y, w, h, st.check_b, { label = "checkbox B", focus = F, id = "cb",
+              on_change = function(v) st.check_b = v end })
+          end },
+        }, { x = x, y = y, w = w, h = h, spacing = 8 })
+      end },
+      { h = 22, draw = function(ui, x, y, w, h)
+        ox.row(ui, {
+          { w = 100, draw = function(ui, x, y, w, h)
+            ox.radio(ui, x, y, w, h, st.radio == "a", { label = "radio a", focus = F, id = "ra", on_select = function() st.radio = "a" end })
+          end },
+          { w = 100, draw = function(ui, x, y, w, h)
+            ox.radio(ui, x, y, w, h, st.radio == "b", { label = "radio b", focus = F, id = "rb", on_select = function() st.radio = "b" end })
+          end },
+          { w = 100, draw = function(ui, x, y, w, h)
+            ox.radio(ui, x, y, w, h, st.radio == "c", { label = "radio c", focus = F, id = "rc", on_select = function() st.radio = "c" end })
+          end },
+        }, { x = x, y = y, w = w, h = h, spacing = 8 })
+      end },
       { h = 10, draw = function(ui, x, y, w, h) ox.progress(ui, x, y + 3, w, 4, st.volume) end },
       { h = 28, draw = function(ui, x, y, w, h)
         ox.textfield(ui, x, y, w, h, st.field, { focus = F, id = "field", placeholder = "type here" })
+      end },
+      { h = 90, draw = function(ui, x, y, w, h)
+        ox.row(ui, {
+          { grow = 1, draw = function(ui, x, y, w, h)
+            ox.textarea(ui, x, y, w, h, st.area, { focus = F, id = "area", placeholder = "multi-line text" })
+          end },
+          { w = 20, draw = function(ui, x, y, w, h)
+            ox.slider(ui, x, y, w, h, st.vol, { vertical = true, focus = F, id = "vslider", on_change = function(v) st.vol = v end })
+          end },
+        }, { x = x, y = y, w = w, h = h, spacing = 8 })
       end },
       { grow = 1, draw = function(ui, x, y, w, h)
         ui:rrect(x, y, w, h, 4, "#16161e")

@@ -365,10 +365,17 @@ function ox.textc(ui, x, y, h, s, o) end
 ox.theme = { fg = "", bg = "", hover = "", pressed = "", accent = "", track = "", knob = "", radius = 4 }
 ---@param o? {label?: string, icon?: string, icon_size?: number, bg?: ox.Color, hover?: ox.Color, pressed?: ox.Color, color?: ox.Color, radius?: number, size?: number, font?: string, bold?: boolean, on_click?: fun(b: ox.Button)} @return boolean hovered
 function ox.button(ui, x, y, w, h, o) end
----@param o? {min?: number, max?: number, step?: number, accent?: ox.Color, track?: ox.Color, knob?: ox.Color, on_change?: fun(v: number)}
+---@param o? {min?: number, max?: number, step?: number, vertical?: boolean, accent?: ox.Color, track?: ox.Color, knob?: ox.Color, on_change?: fun(v: number)}
 function ox.slider(ui, x, y, w, h, value, o) end
 ---@param o? {accent?: ox.Color, track?: ox.Color, knob?: ox.Color, on_change?: fun(on: boolean)}
 function ox.toggle(ui, x, y, w, h, on, o) end
+---@param o? {label?: string, size?: number, size_text?: number, color?: ox.Color, accent?: ox.Color, on_change?: fun(checked: boolean), focus?: ox.Focus, id?: string}
+function ox.checkbox(ui, x, y, w, h, checked, o) end
+---@param o? {label?: string, size?: number, size_text?: number, color?: ox.Color, accent?: ox.Color, on_select?: fun(), focus?: ox.Focus, id?: string}
+function ox.radio(ui, x, y, w, h, selected, o) end
+---@param st {value?: any}
+---@param o {parent: ox.Panel, items: (string|{label: string, value?: any})[]|fun(): table, on_change?: fun(value: any, i: integer), placeholder?: string, color?: ox.Color, focus?: ox.Focus, id?: string, row_h?: number, bg?: ox.Color, fg?: ox.Color, hover?: ox.Color, accent?: ox.Color}
+function ox.dropdown(ui, x, y, w, h, st, o) end
 function ox.progress(ui, x, y, w, h, value, o) end
 ---@param state {offset?: number} @param draw fun(ui: ox.UI, x: number, y: number)
 function ox.scroll(ui, x, y, w, h, content_h, state, draw, o) end
@@ -391,6 +398,12 @@ function ox.tooltip(ui, x, y, w, h, text, o) end
 function ox.menu(o) end
 ---@param st ox.TextState
 function ox.textfield(ui, x, y, w, h, st, o) end
+---@param st ox.TextState|{offset?: number}
+---@param o? {focused?: boolean, placeholder?: string, color?: ox.Color, bg?: ox.Color, border?: ox.Color, accent?: ox.Color, sel_color?: ox.Color, size?: number, font?: string, pad?: number, focus?: ox.Focus, id?: string, on_click?: fun()}
+function ox.textarea(ui, x, y, w, h, st, o) end
+---@param measure fun(s: string): number
+---@return {a: integer, e: integer, next: integer, hard: boolean}[]
+function ox.textarea_layout(measure, text, width) end
 ---@class ox.Focus
 ---@field current string|nil
 local Focus = {}

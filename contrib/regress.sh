@@ -20,7 +20,7 @@ fi
 # name | example | crop x0,y0,x1,y1 | optional pointer action before the shot
 cases=(
   "render|examples/render|40,40,560,370|"
-  "widgets|examples/widgets|40,40,500,440|"
+  "widgets|examples/widgets|40,40,500,680|"
   "windows-menu|examples/windows|0,0,400,240|click 40 14"
 )
 fail=0

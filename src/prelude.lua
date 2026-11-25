@@ -724,7 +724,7 @@ local function move(st, to, shift)
 end
 
 -- ox.textedit(state, keyname, text, mods, {clipboard = {copy = fn(s), paste = fn(cb)},
---             on_submit = fn(text), on_cancel = fn()}) -> "edit" | "move" | "submit" | "cancel" | nil
+--             on_submit = fn(text), on_cancel = fn(), multiline = false}) -> "edit" | "move" | "submit" | "cancel" | nil
 -- Feed it the panel's key(name, text, mods) arguments. Clipboard defaults to
 -- wl-copy / wl-paste (paste is asynchronous).
 -- native clipboard (wlr-data-control) first, wl-copy / wl-paste as fallback
@@ -761,6 +761,14 @@ function ox.textedit(st, name, text, mods, o)
     if b and not shift and not ctrl then move(st, b, false)
     else move(st, ctrl and te.word_right(st.text, st.cursor) or math.min(n, st.cursor + 1), shift) end
     return "move"
+  elseif o.multiline and (name == "Up" or name == "Down" or name == "Prior" or name == "Next"
+      or name == "Page_Up" or name == "Page_Down" or name == "KP_Up" or name == "KP_Down") then
+    -- needs the wrapped layout: ox.textarea resolves it on its next draw
+    st._v = { name = (name:gsub("^KP_", "")), shift = shift }
+    return "move"
+  elseif o.multiline and not ctrl and (name == "Home" or name == "KP_Home" or name == "End" or name == "KP_End") then
+    st._v = { name = (name:gsub("^KP_", "")), shift = shift }
+    return "move"
   elseif name == "Home" or name == "KP_Home" then move(st, 0, shift); return "move"
   elseif name == "End" or name == "KP_End" then move(st, n, shift); return "move"
   elseif name == "BackSpace" then
@@ -770,6 +778,9 @@ function ox.textedit(st, name, text, mods, o)
   elseif name == "Delete" or name == "KP_Delete" then
     if te.range(st) then delete_to(st, st.cursor)
     elseif st.cursor < n then delete_to(st, ctrl and te.word_right(st.text, st.cursor) or st.cursor + 1) end
+    return "edit"
+  elseif o.multiline and (name == "Return" or name == "KP_Enter") and not ctrl then
+    te.insert(st, "\n")
     return "edit"
   elseif name == "Return" or name == "KP_Enter" then
     if o.on_submit then o.on_submit(st.text) end
@@ -790,7 +801,7 @@ function ox.textedit(st, name, text, mods, o)
     return "move"
   elseif ctrl and (name == "v" or name == "V") then
     clip.paste(function(s)
-      s = s:gsub("[\r\n]+", " ")
+      if o.multiline then s = s:gsub("\r\n?", "\n") else s = s:gsub("[\r\n]+", " ") end
       te.insert(st, s)
       if o.on_change then o.on_change(st.text) end
     end)
@@ -931,6 +942,211 @@ function ox.textfield(ui, x, y, w, h, st, o)
     drag = function(mx) st._px = mx; if not st._dragging then st._dragging = true; st._press = true end end,
     release = function() st._dragging = nil; st._anchor = nil end,
   })
+end
+
+-- ── text area ───────────────────────────────────────────────────────────────
+-- ox.textarea(ui, x, y, w, h, state, {focused, placeholder, color, bg, border, accent,
+--             sel_color, size, font, pad = 6, focus, id, on_click})
+-- Multi-line, word-wrapped editor. state = { text, cursor, sel } as for
+-- ox.textfield; state.offset is the vertical scroll in pixels. Feed keys with
+--   ox.textedit(st, name, text, mods, { multiline = true, on_change = ... })
+-- (Return inserts a newline, Ctrl+Return submits; Up / Down / Page keys move by
+-- wrapped line and Home / End go to the line start / end - resolved on the next
+-- draw, where the layout is known). Click / drag / double-click select; the
+-- wheel scrolls; the view follows the cursor while you type.
+-- ox.textarea_layout(measure, text, width) -> lines {a, e, next}: codepoint
+-- indices; the caret may sit at a..e on a line; `next` is where the following
+-- line starts. Pure (tested without a UI).
+function ox.textarea_layout(measure, text, width)
+  local lines = {}
+  local pos = 0
+  local logical = {}
+  for l in (text .. "\n"):gmatch("(.-)\n") do logical[#logical + 1] = l end
+  for li, l in ipairs(logical) do
+    local len = te.len(l)
+    local s = 0
+    while true do
+      if measure(te.sub(l, s, len)) <= width then
+        lines[#lines + 1] = { a = pos + s, e = pos + len, next = pos + len + 1, hard = li < #logical }
+        break
+      end
+      -- largest k whose first k chars fit (at least one char per line)
+      local lo, hi = 1, len - s
+      while lo < hi do
+        local mid = (lo + hi + 1) // 2
+        if measure(te.sub(l, s, s + mid)) <= width then lo = mid else hi = mid - 1 end
+      end
+      local cut = lo
+      -- prefer breaking after the last space inside the fitting part
+      local seg = te.sub(l, s, s + lo)
+      local sp = seg:match("^.*() ")
+      if sp then
+        local k = utf8.len(seg, 1, sp) or sp
+        if k > 0 then cut = k end
+      end
+      lines[#lines + 1] = { a = pos + s, e = pos + s + cut - 1, next = pos + s + cut, hard = false }
+      if cut < 1 then cut = 1 end
+      s = s + cut
+    end
+    pos = pos + len + 1
+  end
+  return lines
+end
+local function area_line(lay, pos)
+  for i, L in ipairs(lay) do if pos <= L.e then return i end end
+  return #lay
+end
+function ox.textarea(ui, x, y, w, h, st, o)
+  o = o or {}
+  st.text = st.text or ""
+  local n = te.len(st.text)
+  st.cursor = math.max(0, math.min(n, st.cursor or n))
+  if st.sel then st.sel = math.max(0, math.min(n, st.sel)) end
+  local focused = o.focused ~= false
+  local fid = o.id or "textarea"
+  if o.focus then
+    o.focus:item(fid)
+    if o.focused == nil then focused = o.focus:is(fid) end
+  end
+  local pad = o.pad or 6
+  local topts = { color = o.color or ox.theme.fg, size = o.size, font = o.font }
+  local _, lh = ui:measure("Ag", topts)
+  lh = math.ceil(lh)
+  local cx, cy, cw, ch = x + 1, y + 1, w - 2, h - 2
+  local inner = math.max(10, cw - 2 * pad - 6)   -- room for the scroll bar
+  local function measure(str) return (ui:measure(str, topts)) end
+  -- layout, cached while text / width / font stay the same
+  local key = inner .. "|" .. tostring(o.size) .. "|" .. tostring(o.font)
+  if st._lay_text ~= st.text or st._lay_key ~= key then
+    st._lay, st._lay_text, st._lay_key = ox.textarea_layout(measure, st.text, inner), st.text, key
+  end
+  local lay = st._lay
+  local function pos_at(i, px)   -- caret index on line i nearest to pixel offset px
+    local L = lay[i]
+    return L.a + math.min(hit(ui, te.sub(st.text, L.a, L.e), px, topts), L.e - L.a)
+  end
+  local function x_of(pos)
+    local L = lay[area_line(lay, pos)]
+    return measure(te.sub(st.text, L.a, pos))
+  end
+  local function set_cursor(to, shift)
+    if shift then st.sel = st.sel or st.cursor else st.sel = nil end
+    st.cursor = to
+    if st.sel == st.cursor then st.sel = nil end
+  end
+  -- deferred keyboard moves (need the layout)
+  local rows = math.max(1, math.floor(ch / lh))
+  if st._v then
+    local v = st._v; st._v = nil
+    local i = area_line(lay, st.cursor)
+    if st._want == nil or st._wantcur ~= st.cursor then st._want = x_of(st.cursor) end
+    local want = st._want
+    local to
+    if v.name == "Home" then to = lay[i].a; want = nil
+    elseif v.name == "End" then to = lay[i].e; want = nil
+    else
+      local d = (v.name == "Up" or v.name == "Prior" or v.name == "Page_Up") and -1 or 1
+      local step = (v.name == "Up" or v.name == "Down") and 1 or math.max(1, rows - 1)
+      local j = i + d * step
+      if j < 1 then to = 0; want = nil
+      elseif j > #lay then to = n; want = nil
+      else to = pos_at(j, want) end
+    end
+    set_cursor(to, v.shift)
+    st._want, st._wantcur = want, want and st.cursor or nil
+    st._follow = true
+  end
+  -- pointer input from the last event, resolved here where the layout is known
+  if st._py then
+    local i = math.max(1, math.min(#lay, math.floor(st._py / lh) + 1))
+    local to = pos_at(i, st._px)
+    if st._press then st.sel, st._anchor = nil, to
+    elseif st._anchor and to ~= st._anchor then st.sel = st._anchor end
+    st.cursor = to
+    if st.sel == st.cursor then st.sel = nil end
+    st._px, st._py, st._press = nil, nil, nil
+    st._want = nil
+  end
+  if st._dbl then
+    local cnt = st._dbl; st._dbl = nil
+    if cnt == 2 then
+      local b = te.word_right(st.text, st.cursor)
+      local a = te.word_left(st.text, b)
+      if a < b then st.sel, st.cursor = a, b end
+    elseif cnt >= 3 then
+      local L = lay[area_line(lay, st.cursor)]
+      if L.a < L.e then st.sel, st.cursor = L.a, L.e end
+    end
+  end
+  local ci = area_line(lay, st.cursor)
+  -- keep the cursor in view when it (or the text) changed
+  local content_h = #lay * lh + 2 * pad
+  if st._follow or st._seen_cursor ~= st.cursor or st._seen_text ~= st.text then
+    local top, bottom = pad + (ci - 1) * lh, pad + ci * lh
+    st.offset = st.offset or 0
+    if top - pad < st.offset then st.offset = top - pad end
+    if bottom + pad > st.offset + ch then st.offset = bottom + pad - ch end
+    st._follow = nil
+  end
+  st._seen_cursor, st._seen_text = st.cursor, st.text
+  ui:rrect(x, y, w, h, ox.theme.radius, o.bg or ox.theme.bg)
+  ui:rrect(x, y, w, h, ox.theme.radius, focused and (o.accent or ox.theme.accent) or (o.border or ox.theme.track), 1)
+  local first_draw = true
+  ox.scroll(ui, cx, cy, cw, ch, content_h, st, function(ui, _, sy)
+    local tx = x + pad
+    local ty0 = sy + pad
+    local a, b = te.range(st)
+    local pre = focused and st.preedit or nil
+    local show_ph = st.text == "" and o.placeholder and not pre
+    local first = math.max(1, math.floor((cy - ty0) / lh) + 1)
+    local last = math.min(#lay, math.ceil((cy + ch - ty0) / lh))
+    for i = first, last do
+      local L = lay[i]
+      local ly = ty0 + (i - 1) * lh
+      local line = te.sub(st.text, L.a, L.e)
+      if a and focused and b > L.a and a <= L.e + (L.hard and 0 or 1) then
+        local s0, e0 = math.max(a, L.a), math.min(b, L.e)
+        local sx = measure(te.sub(st.text, L.a, s0))
+        local ex = measure(te.sub(st.text, L.a, e0))
+        if b > L.e then   -- the break (newline / wrapped space) is selected too
+          ex = L.hard and ex + 4 or measure(te.sub(st.text, L.a, math.min(b, L.next)))
+        end
+        if ex > sx then ui:rect(tx + sx, ly, ex - sx, lh, o.sel_color or ox.theme.pressed) end
+      end
+      if show_ph and i == 1 then
+        ui:text(tx, ly, o.placeholder, { color = o.placeholder_color or ox.theme.track, size = o.size, font = o.font })
+      elseif line ~= "" then
+        ui:text(tx, ly, line, topts)
+      end
+    end
+    if focused and ci >= first and ci <= last then
+      local L = lay[ci]
+      local ly = ty0 + (ci - 1) * lh
+      local cxp = tx + measure(te.sub(st.text, L.a, st.cursor))
+      if pre then
+        local pw = measure(pre)
+        ui:rect(cxp, ly, pw, lh, o.bg or ox.theme.bg)
+        ui:text(cxp, ly, pre, topts)
+        ui:rect(cxp, ly + lh - 1, pw, 1, topts.color)
+        cxp = cxp + pw
+      end
+      ui:rect(cxp, ly, 1, lh, o.accent or ox.theme.accent)
+      if ui.ime_cursor then ui:ime_cursor(cxp, ly, 1, lh) end
+    end
+    ui:area(cx, sy, cw - 6, math.max(content_h, ch), {
+      cursor = "text",
+      click = function(_, _, _, count)
+        if o.focus then o.focus:set(fid) end
+        if count and count >= 2 then st._dbl = count end
+        if o.on_click then o.on_click() end
+      end,
+      drag = function(mx, my)
+        st._px, st._py = mx - (x + pad), my - (sy + pad)
+        if not st._dragging then st._dragging = true; st._press = true end
+      end,
+      release = function() st._dragging = nil; st._anchor = nil end,
+    })
+  end, o)
 end
 
 -- ── reactive state ──────────────────────────────────────────────────────────

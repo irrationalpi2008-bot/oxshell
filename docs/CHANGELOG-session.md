@@ -491,3 +491,19 @@ clipboard writers give up after 5 s instead of blocking forever on a reader
 that never reads.
 Rechecked nested: lockscreen screenshot + blur, render gallery (rounded
 image), widgets copy/paste.
+
+## Marathon summary (checkpoint, 11:30)
+
+Added since the first session: virtual-pointer/IME test tooling; reactive
+panels; nested clips; exact glyph damage + randomized pixel-exact fuzz test
+(found and fixed 3 partial-redraw bugs); xdg windows and popups (incl.
+popups of popups); foreign toplevels, ext-workspace, idle notify/inhibit,
+cursor shapes, wlr-data-control clipboard, screencopy + blur, text-input-v3;
+audio (pactl), greetd, polkit agent, backlight, notification images, MPRIS
+position/seek, process stdin; gradients, rounded images, italics,
+markup/spans, shadows; LuaLS types, porting guide, examples index.
+Memory: generic font families −15 MB per config; termshell idle CPU
+0.48 % → 0.20 % with no periodic process spawns.
+Not verified live (by design or blocked): polkit registration on the real
+system bus, backlight/BT/NM setters on real hardware, multi-output layouts
+(nested niri has one output), real IMEs (tested with a fake input method).

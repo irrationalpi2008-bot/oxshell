@@ -372,6 +372,10 @@ icon or in-memory image (`ox.screenshot` key) by median cut — `{"#rrggbb", …
 transparent pixels ignored (Quickshell `ColorQuantizer`; wallpaper-based themes). `ox.luminance(hex)` and
 `ox.contrast_color(bg, light, dark)` pick readable text for a colour.
 
+`ox.theme_from_image(src, { dark = true, apply = false })` builds a whole `ox.theme` (bg, fg, accent, hover,
+pressed, track, knob) from an image's palette — the most vivid colour becomes the accent, the dominant one tints
+the background (wallpaper-based theming like matugen / Material You).
+
 **Colour picker.** `ox.colorpicker(ui, x, y, w, h, st, { alpha, swatches = {"#hex", …}, on_change = fn(hex, st) })`
 (QML `ColorDialog`, inline): saturation / value square, hue bar, optional alpha bar over a checkerboard, a preview
 with the hex value and swatches. `st = { h, s, v, a }`; assign `st.color = "#rrggbb"` to load one. Helpers:
@@ -859,6 +863,10 @@ local N = require("ox.notifcenter").start{ max = 100, timeout = 5000, popups = 3
                                         -- N.dnd / N.set_dnd(true | "all"), N.unread, N.mark_read(), N.groups(),
                                         -- N.dismiss(id), N.dismiss_popup(id), N.invoke(id, key), N.clear()
                                         -- (stack-tag / replaces updates in place)  events: ox.on("notifcenter", fn(N))
+local W = require("ox.wallpaper")      -- W.set(path, { transition = "fade" | "wipe" | "grow" | "slide" | "none",
+                                        --   duration = 700, fit = "cover" | "contain", bg, screen = "all" }),
+                                        -- W.current, W.busy, W.state_file = "~/.local/state/…" + W.restore()
+                                        -- (one lazy background-layer panel per screen)  events: ox.on("wallpaper", fn(path))
 local S = require("ox.sysinfo").start{ interval = 2000, history = 60, disks = { "/", "~" } }
                                         -- S.cpu %, S.cores {%...}, S.mem {total, used, available, percent}, S.swap,
                                         -- S.load {1, 5, 15}, S.uptime, S.net {rx_rate, tx_rate, ifaces}, S.disks[path]

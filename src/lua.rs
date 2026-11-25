@@ -746,6 +746,7 @@ const LIBS: &[(&str, &str)] = &[
     ("ox.power_profiles", include_str!("lib/power_profiles.lua")),
     ("ox.cliphist", include_str!("lib/cliphist.lua")),
     ("ox.notifcenter", include_str!("lib/notifcenter.lua")),
+    ("ox.wallpaper", include_str!("lib/wallpaper.lua")),
     ("ox.session", include_str!("lib/session.lua")),
 ];
 
@@ -5663,6 +5664,68 @@ Sub
             areas[1].t.click(); assert(acted and not rs.open, "action runs and closes")
             rs.off = 0; reset(); ox.swipe_row(ui, 0, 0, 300, 40, rs, ro)
             areas[#areas].t.drag(100, 20); areas[#areas].t.release(); assert(clicked, "a tap is a click")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn wallpaper_and_theme() {
+        let l = lua();
+        l.globals().set("WP", include_str!("lib/wallpaper.lua")).unwrap();
+        l.load(
+            r##"
+            local spec, redraws, writes = nil, 0, {}
+            local P = { redraw = function() redraws = redraws + 1 end }
+            function ox.panel(s) spec = s; return P end
+            function ox.env() return "/h" end
+            function ox.write(p, d) writes[p] = d end
+            function ox.read(p) return writes[p] end
+            function ox.trim(s) return s end
+            local emitted
+            function ox.emit(n, v) if n == "wallpaper" then emitted = v end end
+            local now = 0
+            function ox.now() return now end
+            local reps = {}
+            function ox.every(ms, f) ox._id = ox._id + 1; reps[ox._id] = f; return ox._id end
+            function ox.cancel(id) reps[id] = nil end
+            local function run(dt) now = now + dt; for _, f in pairs(reps) do f() end end
+            local W = load(WP, "wp")()
+            W.state_file = "~/wp"
+            W.set("~/a.jpg")
+            assert(spec.layer == "background" and spec.lazy and spec.screen == "all" and W.current == "/h/a.jpg" and not W.busy)
+            assert(writes["/h/wp"] == "/h/a.jpg" and emitted == "/h/a.jpg")
+            local imgs, clips = {}, {}
+            local ui = { w = 1000, h = 500 }
+            function ui:rect() end
+            function ui:image(x, y, w, h, src, o) imgs[#imgs + 1] = { x = x, src = src, a = o.opacity } end
+            function ui:push_clip(x, y, w, h, r) clips[#clips + 1] = { w = w, r = r } end
+            function ui:pop_clip() end
+            local function draw() imgs, clips = {}, {}; spec.draw(ui) end
+            draw(); assert(#imgs == 1 and imgs[1].src == "/h/a.jpg")
+            -- fade: old fully, new with the eased progress
+            W.set("~/b.jpg", { transition = "fade", duration = 1000 }); assert(W.busy)
+            run(0.5); draw(); assert(#imgs == 2 and imgs[1].src == "/h/a.jpg" and imgs[2].a > 0.2 and imgs[2].a < 0.8)
+            run(1); draw(); assert(not W.busy and #imgs == 1 and imgs[1].src == "/h/b.jpg")
+            -- grow: a rounded clip that widens; wipe: a clip from the left; slide: both images moving
+            W.set("~/c.jpg", { transition = "grow" }); run(0.35); draw(); assert(clips[1] and clips[1].r and clips[1].r > 0)
+            run(1); W.set("~/d.jpg", { transition = "wipe" }); run(0.35); draw(); assert(clips[1].w > 0 and clips[1].w < 1000 and not clips[1].r)
+            run(1); W.set("~/e.jpg", { transition = "slide" }); run(0.35); draw(); assert(imgs[1].x < 0 and imgs[2].x > 0)
+            run(1); local r0 = redraws; W.set("~/e.jpg"); assert(redraws == r0, "same wallpaper: nothing to do")
+            -- restore from the state file
+            local W2 = load(WP, "wp2")(); W2.state_file = "~/wp"; assert(W2.restore() and W2.current == "/h/e.jpg")
+
+            -- theme from an image's palette
+            function ox.palette() return { "#203040", "#e05080", "#c0c0c0" }, { 0.6, 0.3, 0.1 } end
+            local t = ox.theme_from_image("x.jpg")
+            local _, s = ox.hex_to_hsv(t.accent); local h = ox.hex_to_hsv(t.accent)
+            assert(s >= 0.45 and math.abs(h - select(1, ox.hex_to_hsv("#e05080"))) < 2, "the vivid colour is the accent: " .. t.accent)
+            assert(ox.luminance(t.bg) < 0.05 and ox.luminance(t.fg) > 0.7, "dark theme")
+            local lt = ox.theme_from_image("x.jpg", { dark = false, apply = true })
+            assert(ox.luminance(lt.bg) > 0.8 and ox.theme.bg == lt.bg, "light + applied")
+            function ox.palette() return {}, {} end
+            assert(ox.theme_from_image("none") == nil)
             "##,
         )
         .exec()

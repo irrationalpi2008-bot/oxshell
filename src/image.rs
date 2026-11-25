@@ -25,7 +25,9 @@ pub struct Images {
     raw: HashMap<String, Rc<Pixmap>>,
     themes: HashMap<String, Option<Theme>>,
     icon_paths: HashMap<String, Option<PathBuf>>,
-    cover: Option<((String, u32, u32), Rc<Pixmap>)>,
+    /// cached cover copies (cache = true): the two most recent, so a crossfade between two wallpapers
+    /// doesn't decode one of them every frame
+    cover: Vec<((String, u32, u32), Rc<Pixmap>)>,
     sizes: HashMap<String, Option<(u32, u32)>>,
     /// decoded animations by (path, px), most recently used first (byte-capped)
     anims: Vec<AnimEntry>,
@@ -79,7 +81,7 @@ impl Images {
             raw: HashMap::new(),
             themes: HashMap::new(),
             icon_paths: HashMap::new(),
-            cover: None,
+            cover: vec![],
             sizes: HashMap::new(),
             anims: vec![],
             not_anim: Default::default(),
@@ -199,9 +201,7 @@ impl Images {
 
     /// The cached cover copy is derived from `key`: forget it with the source.
     fn drop_cover_of(&mut self, key: &str) {
-        if self.cover.as_ref().is_some_and(|(k, _)| k.0 == key) {
-            self.cover = None;
-        }
+        self.cover.retain(|(k, _)| k.0 != key);
     }
 
     pub fn insert_argb(&mut self, key: &str, w: u32, h: u32, argb: &[u8]) {
@@ -222,14 +222,16 @@ impl Images {
 
     /// Large images (wallpapers) scaled to cover w x h. Only the scaled copy is kept.
     /// Not cached by default: a full-screen image is several MB and is normally
-    /// drawn by lazy panels. `cache = true` keeps exactly one (for panels that
+    /// drawn by lazy panels. `cache = true` keeps the two most recent (for panels that
     /// redraw often, e.g. a lock screen with a wallpaper).
     pub fn get_cover(&mut self, src: &str, w: u32, h: u32, cache: bool) -> Option<Rc<Pixmap>> {
         if cache
-            && let Some((k, img)) = &self.cover
-                && k.0 == src && k.1 == w && k.2 == h {
-                    return Some(img.clone());
-                }
+            && let Some(i) = self.cover.iter().position(|(k, _)| k.0 == src && k.1 == w && k.2 == h) {
+                let e = self.cover.remove(i);
+                let img = e.1.clone();
+                self.cover.insert(0, e);
+                return Some(img);
+            }
         let img = if let Some(r) = self.raw.get(src) {
             // in-memory images (screenshots, ox.argb): scale + crop to cover w x h
             cover_pixmap(r, w, h).map(Rc::new)
@@ -237,15 +239,16 @@ impl Images {
             let path = crate::lua::expand(src.strip_prefix("file://").unwrap_or(src));
             load_cover(&path, w, h).map(Rc::new)
         };
-        if cache {
-            self.cover = img.clone().map(|i| ((src.to_string(), w, h), i));
+        if cache && let Some(i) = img.clone() {
+            self.cover.insert(0, ((src.to_string(), w, h), i));
+            self.cover.truncate(2);
         }
         img
     }
 
     /// Drop the cached cover image (call when the panel using it goes away).
     pub fn drop_cover(&mut self) {
-        self.cover = None;
+        self.cover.clear();
     }
 
     /// The frames of an animated image file, scaled to fit `px` (None when it isn't animated or can't be

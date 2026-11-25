@@ -4669,6 +4669,37 @@ function ox.contrast_color(bg, light, dark)
   return ratio(l, ox.luminance(light)) >= ratio(l, ox.luminance(dark)) and light or dark
 end
 
+-- ox.theme_from_image(src, {dark = true, apply = false}) -> theme table (bg, fg, accent, hover, pressed, track,
+-- knob, radius) from the image's palette: the most vivid colour becomes the accent, the dominant one tints the
+-- background (Material-You-style wallpaper theming). `apply = true` also copies it into ox.theme.
+function ox.theme_from_image(src, o)
+  o = o or {}
+  local dark = o.dark ~= false
+  local cols, weights = ox.palette(src, { count = 8 })
+  if #cols == 0 then return nil end
+  local best, bscore = cols[1], -1
+  for i, c in ipairs(cols) do
+    local _, s, v = ox.hex_to_hsv(c)
+    -- vivid and not too dark / light, with a little weight for how common it is
+    local score = s * (1 - math.abs(v - 0.75)) + (weights[i] or 0) * 0.3
+    if score > bscore then best, bscore = c, score end
+  end
+  local h, s = ox.hex_to_hsv(best)
+  local accent = ox.hsv_to_hex(h, math.max(0.45, math.min(0.8, s)), dark and 0.92 or 0.6)
+  local base_h, base_s = ox.hex_to_hsv(cols[1])
+  local function tone(v, sat) return ox.hsv_to_hex(base_h, math.min(base_s, sat), v) end
+  local t
+  if dark then
+    t = { bg = tone(0.13, 0.35), fg = ox.hsv_to_hex(h, 0.08, 0.93), hover = tone(0.2, 0.3), pressed = tone(0.27, 0.3),
+          track = tone(0.3, 0.25), knob = "#f0f0f0", accent = accent, radius = 6 }
+  else
+    t = { bg = tone(0.97, 0.06), fg = ox.hsv_to_hex(h, 0.3, 0.18), hover = tone(0.9, 0.1), pressed = tone(0.84, 0.12),
+          track = tone(0.78, 0.12), knob = "#ffffff", accent = accent, radius = 6 }
+  end
+  if o.apply then for k, v in pairs(t) do ox.theme[k] = v end end
+  return t
+end
+
 -- ox.colorpicker(ui, x, y, w, h, st, {alpha = false, swatches = {"#hex", ...}, on_change = fn(hex, st), bar = 18})
 --   -> hex   (QML ColorDialog, inline)
 -- st = {h, s, v, a} (HSV, 0..360 / 0..1); set st.color = "#hex" to load a colour (read once, then cleared).

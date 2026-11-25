@@ -133,6 +133,7 @@ error in a small panel (also shown when the config fails at startup).
 | `Bluetooth`, `Networking`         | `require("ox.bluetooth")`, `require("ox.network")` (state + actions) |
 | power menu (systemctl / loginctl) | `require("ox.session")` (logind: suspend, reboot, lock requests…) |
 | brightness (brightnessctl)        | `require("ox.backlight")` (sysfs + logind)            |
+| wallpaper daemon (swww / hyprpaper) | `require("ox.wallpaper")` (transitions: fade, wipe, grow, slide) + `ox.theme_from_image` |
 | clipboard history (cliphist)      | `require("ox.cliphist")` (wlr-data-control, persistent, pins) |
 | notification centre (swaync / dunst history) | `require("ox.notifcenter")` (history, popups, DND, groups) |
 | system monitor (btop / `/proc` scripts) | `require("ox.sysinfo")` (CPU, memory, load, net rates, disks, temperatures + history) |

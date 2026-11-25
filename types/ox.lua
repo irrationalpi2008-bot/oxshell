@@ -533,6 +533,9 @@ function ox.image_frames(src, px) end
 ---@param o? {count?: integer, size?: integer}
 ---@return string[] colors, number[] weights
 function ox.palette(src, o) end
+---@param o? {dark?: boolean, apply?: boolean}
+---@return table|nil theme
+function ox.theme_from_image(src, o) end
 ---@return number 0..1
 function ox.luminance(hex) end
 ---@return string

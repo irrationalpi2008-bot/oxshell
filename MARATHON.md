@@ -105,17 +105,17 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.rangeslider` (two handles, minimum gap) — QML RangeSlider
 
 ## Next session — start here
-1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).
-2. `ox.dropdown` on top of `ox.menu` (selected value shown on the button, checkmark on current item).
-3. `ox.checkbox` / `ox.radio`, registered with `ox.focus`.
-4. `ox.textarea` (biggest item: wrap, visual-line Up/Down, scroll-follow cursor, IME).
-5. Vertical slider, then refresh examples/widgets with all new controls and `contrib/regress.sh --update`.
-6. Optional: use `ox.list` in the tutorial launcher / termshell launcher; deferred drag-and-drop.
+1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.
+2. Use `ox.list` / `ox.table` in the termshell launcher and the tutorial launcher (replaces hand-rolled scrolling).
+3. Keyboard handling for `ox.table` (Up/Down/Return through `ox.list_key`, sort with the keyboard) and column resizing by dragging header edges.
+4. Wayland drag-and-drop on panels (deferred: needs a fake drag source with its own surface + pointer grab to test).
+5. Animate `ox.toggle` knob / `ox.tabbar` underline with `ox.smooth` (needs per-widget state ids).
+6. More compositor modules? (labwc / river / dwl via ext-workspace already work through `ox.workspaces()`.)
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)
 - Push the repo / publish anything
 - polkit agent on the real system bus (`oxshell -p examples/polkit`, then `pkexec true`)
-- Real Hyprland session check (module was only tested against a fake IPC)
+- Real Hyprland and real sway session checks (modules were only tested against fake IPC servers: contrib/fake-hyprland.py, contrib/fake-sway.py)
 - Touch screen check (tap = click, drag = drag handlers)
 - Multi-monitor check (nested niri has one output); backlight `set`; `connect_wifi` on a real network

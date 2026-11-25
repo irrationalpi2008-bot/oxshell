@@ -4,7 +4,7 @@
 //! keeps getting drawn; entries unused for a few frames are dropped, so a
 //! ticking clock never grows the cache.
 
-use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight, Wrap};
+use cosmic_text::{Align, Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight, Wrap};
 use std::collections::HashMap;
 
 #[derive(Hash, PartialEq, Eq, Clone, Debug)]
@@ -17,6 +17,19 @@ pub struct Key {
     pub italic: bool,
     /// wrap width in physical px (0 = single line)
     pub wrap: u32,
+    /// line alignment inside the wrap width: 0 left, 1 center, 2 right, 3 justify
+    pub align: u8,
+    /// line height in percent of the font size (0 = the default 130 %)
+    pub line_height: u16,
+    /// letter spacing in thousandths of an em
+    pub spacing: i16,
+}
+
+#[cfg(test)]
+impl Key {
+    pub fn plain(text: &str, family: &str, size: u32) -> Key {
+        Key { text: text.into(), family: family.into(), size, bold: false, italic: false, wrap: 0, align: 0, line_height: 0, spacing: 0 }
+    }
 }
 
 struct Entry {
@@ -66,7 +79,8 @@ impl Text {
     fn ensure(&mut self, key: &Key) -> &mut Entry {
         if !self.cache.contains_key(key) {
             let px = (key.size as f32 / 100.0).max(1.0);
-            let metrics = Metrics::new(px, (px * 1.3).ceil());
+            let lh = if key.line_height > 0 { key.line_height as f32 / 100.0 } else { 1.3 };
+            let metrics = Metrics::new(px, (px * lh).ceil().max(1.0));
             let mut buf = Buffer::new(&mut self.fs, metrics);
             if key.wrap > 0 {
                 buf.set_size(Some(key.wrap as f32), None);
@@ -84,11 +98,25 @@ impl Text {
                 "serif" => g(2, Family::Serif),
                 f => Family::Name(f),
             };
-            let attrs = Attrs::new()
+            let mut attrs = Attrs::new()
                 .family(family)
                 .weight(if key.bold { Weight::BOLD } else { Weight::NORMAL })
                 .style(if key.italic { Style::Italic } else { Style::Normal });
+            if key.spacing != 0 {
+                attrs = attrs.letter_spacing(key.spacing as f32 / 1000.0);
+            }
             buf.set_text(&key.text, &attrs, Shaping::Advanced, None);
+            let align = match key.align {
+                1 => Some(Align::Center),
+                2 => Some(Align::Right),
+                3 => Some(Align::Justified),
+                _ => None,
+            };
+            if align.is_some() && key.wrap > 0 {
+                for line in buf.lines.iter_mut() {
+                    line.set_align(align);
+                }
+            }
             buf.shape_until_scroll(&mut self.fs, false);
             let (mut w, mut h) = (0f32, 0f32);
             for run in buf.layout_runs() {
@@ -97,6 +125,10 @@ impl Text {
             }
             if h == 0.0 {
                 h = metrics.line_height;
+            }
+            // aligned text spans the whole wrap width
+            if key.align != 0 && key.wrap > 0 {
+                w = w.max(key.wrap as f32);
             }
             self.cache.insert(key.clone(), Entry { buf, w, h, used: self.generation, ink: None });
         }

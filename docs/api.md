@@ -156,7 +156,9 @@ counts as a change.
 | `ui:hover(x, y, w, h) -> bool` | pointer inside? (panels redraw on motion) |
 | `ui:pointer() -> x, y` | pointer position in the panel, nil when it is elsewhere |
 
-Text opts: `{ color, font, size, bold, italic, maxw (ellipsize), wrap (wrap width) }`.
+Text opts: `{ color, font, size, bold, italic, maxw (ellipsize), wrap (wrap width), align = "left" | "center" |
+"right" | "justify" (lines inside the wrap width), line_height (multiple of the size, default 1.3), letter_spacing
+(px) }` (QML `horizontalAlignment`, `lineHeight`, `font.letterSpacing`).
 
 Everything — shapes, paths, text, images — is clipped by `ui:clip` / `ui:push_clip`.
 

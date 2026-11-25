@@ -360,7 +360,26 @@ impl Frame {
             .unwrap_or(0);
         // cosmic-text asserts on a zero line height: clamp silly sizes from Lua
         let size = if size.is_finite() { size.clamp(1.0, 2000.0) } else { 12.0 };
-        Key { text: s.to_string(), family, size: (size * self.scale * 100.0).round().max(100.0) as u32, bold, italic, wrap }
+        let align = match opts.as_ref().and_then(|o| o.get::<Option<String>>("align").ok().flatten()).as_deref() {
+            Some("center") => 1,
+            Some("right") => 2,
+            Some("justify") => 3,
+            _ => 0,
+        };
+        let line_height = opts
+            .as_ref()
+            .and_then(|o| o.get::<Option<f32>>("line_height").ok().flatten())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| (v * 100.0).round().clamp(10.0, 1000.0) as u16)
+            .unwrap_or(0);
+        // letter spacing in logical px -> thousandths of an em
+        let spacing = opts
+            .as_ref()
+            .and_then(|o| o.get::<Option<f32>>("letter_spacing").ok().flatten())
+            .filter(|v| v.is_finite())
+            .map(|v| (v / size * 1000.0).round().clamp(-500.0, 5000.0) as i16)
+            .unwrap_or(0);
+        Key { text: s.to_string(), family, size: (size * self.scale * 100.0).round().max(100.0) as u32, bold, italic, wrap, align, line_height, spacing }
     }
 
     /// Logical (w, h) of a key.
@@ -1194,7 +1213,7 @@ mod tests {
     use super::*;
 
     fn key(t: &str) -> Key {
-        Key { text: t.into(), family: "monospace".into(), size: 1300, bold: false, italic: false, wrap: 0 }
+        Key::plain(t, "monospace", 1300)
     }
 
     fn sample(c: Rgba) -> Vec<Op> {
@@ -1247,7 +1266,7 @@ mod tests {
     }
 
     fn txt(x: f32, y: f32, s: &str, scale: f32, c: Rgba) -> Op {
-        Op::Text { x, y, key: Key { text: s.into(), family: "monospace".into(), size: (13.0 * scale * 100.0) as u32, bold: false, italic: false, wrap: 0 }, c }
+        Op::Text { x, y, key: Key::plain(s, "monospace", (13.0 * scale * 100.0) as u32), c }
     }
 
     fn shape(x: f32, y: f32, w: f32, h: f32, r: f32, scale: f32, c: Rgba, stroke: f32) -> Op {
@@ -1625,6 +1644,32 @@ mod tests {
         let mut new = bar_clone(&base);
         new.push(layer);
         check(base, new, 1.0);
+    }
+
+    #[test]
+    fn text_layout_options() {
+        let text = TEXT.with(|t| t.clone());
+        let mut e = text.borrow_mut();
+        let base = Key::plain("hello world wraps here", "monospace", 1300);
+        let (w0, _) = e.measure(&base);
+        // letter spacing widens the line
+        let spaced = Key { spacing: 200, ..base.clone() };
+        assert!(e.measure(&spaced).0 > w0 + 10.0, "{} vs {}", e.measure(&spaced).0, w0);
+        // line height: two wrapped lines at 200 % are taller than at the default 130 %
+        let wrapped = Key { wrap: 80, ..base.clone() };
+        let (_, h1) = e.measure(&wrapped);
+        let tall = Key { line_height: 200, ..wrapped.clone() };
+        let (_, h2) = e.measure(&tall);
+        assert!(h2 > h1 * 1.3, "{h2} vs {h1}");
+        // alignment: right-aligned glyphs end near the wrap edge, centred ones are shifted right of left-aligned
+        let ink_l = e.ink(&wrapped).unwrap();
+        let ink_r = e.ink(&Key { align: 2, ..wrapped.clone() }).unwrap();
+        let ink_c = e.ink(&Key { align: 1, ..wrapped.clone() }).unwrap();
+        assert!(ink_r[2] >= 74 && ink_r[2] <= 81, "right edge {:?}", ink_r);
+        assert!(ink_c[0] > ink_l[0] || ink_c[2] > ink_l[2], "{ink_c:?} vs {ink_l:?}");
+        assert_eq!(e.measure(&Key { align: 1, ..wrapped.clone() }).0, 80.0, "aligned text spans the wrap width");
+        // alignment without a wrap width changes nothing
+        assert_eq!(e.measure(&Key { align: 2, ..base.clone() }).0, w0);
     }
 
     #[test]

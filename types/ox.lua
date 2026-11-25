@@ -18,6 +18,9 @@
 ---@field italic? boolean
 ---@field maxw? number   ellipsize to this width
 ---@field wrap? number   wrap at this width
+---@field align? "left"|"center"|"right"|"justify"   lines inside the wrap width
+---@field line_height? number   multiple of the font size (default 1.3)
+---@field letter_spacing? number   px
 
 ---@class ox.ImageOpts
 ---@field cover? boolean   crop to fill instead of fit

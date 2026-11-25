@@ -14,10 +14,14 @@ local st = {
   field = { text = "hello, wörld", cursor = 12 },
   area = { text = "A multi-line text area: it wraps long lines at word boundaries,\nkeeps the column on Up / Down and scrolls.", cursor = 0 },
   drop = { value = "tokyo" }, theme_menu = nil,
-  check_a = true, check_b = false, radio = "b", vol = 0.6,
+  count = 3, confirm = false, check_a = true, check_b = false, radio = "b", vol = 0.6,
 }
 local W, H = 460, 640
 
+st.dialog = { title = "Quit the gallery?", text = "Every control here is plain Lua.\nNothing is saved.",
+  on_cancel = function() st.confirm = false end,
+  buttons = { { label = "Stay", on_click = function() st.confirm = false end },
+              { label = "Quit", primary = true, on_click = function() ox.quit() end } } }
 local F = ox.focus()
 F:set("field")   -- typing goes to the text field until Tab moves on
 local panel
@@ -33,6 +37,7 @@ panel = ox.panel{
     elseif F:is("area") then ox.textedit_ime(st.area, ev) end
   end,
   key = function(name, text, mods)
+    if st.confirm then return ox.dialog_key(st.dialog, name, mods) end
     if name == "Escape" then return ox.quit() end
     -- paste arrives asynchronously, outside input handling: redraw then
     -- Tab / Shift+Tab move the focus ring; Return/space activate; arrows adjust sliders
@@ -136,6 +141,18 @@ panel = ox.panel{
           end },
         }, { x = x, y = y, w = w, h = h, spacing = 8 })
       end },
+      { h = 26, draw = function(ui, x, y, w, h)
+        ox.row(ui, {
+          { w = 70, text = "count", color = "#9aa5ce" },
+          { w = 110, draw = function(ui, x, y, w, h)
+            ox.spinbox(ui, x, y, w, h, st.count, { min = 0, max = 10, focus = F, id = "spin", on_change = function(v) st.count = v end })
+          end },
+          { w = 10 },
+          { w = 110, draw = function(ui, x, y, w, h)
+            ox.button(ui, x, y, w, h, { label = "quit…", focus = F, id = "quit", on_click = function() st.confirm = true end })
+          end },
+        }, { x = x, y = y, w = w, h = h, spacing = 8 })
+      end },
       { h = 10, draw = function(ui, x, y, w, h) ox.progress(ui, x, y + 3, w, 4, st.volume) end },
       { h = 28, draw = function(ui, x, y, w, h)
         ox.textfield(ui, x, y, w, h, st.field, { focus = F, id = "field", placeholder = "type here" })
@@ -164,6 +181,7 @@ panel = ox.panel{
         end)
       end },
     }, { x = 0, y = 0, w = ui.w, h = ui.h, padding = 14, spacing = 10 })
+    if st.confirm then ox.dialog(ui, st.dialog) end
   end,
 }
 ox.ipc("widgets", {

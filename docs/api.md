@@ -271,6 +271,13 @@ Escape. See `examples/windows`.
 opens an `ox.menu` below it with a checkmark on the selected item; `st.value`
 holds the selection (a string item is its own value). While focused and
 closed, Left/Right (or Up/Down) and the wheel step through the items.
+`ox.spinbox(ui, x, y, w, h, value, { min, max, step, format, on_change })`
+(QML `SpinBox`: − value +, wheel steps), `ox.tabbar(ui, x, y, w, h, tabs,
+active, { on_select = fn(i, tab) })` (QML `TabBar`; returns the x range of
+each tab) and `ox.dialog(ui, { title, text, buttons = {{label, on_click,
+primary}}, on_cancel })` (QML `Dialog`: modal box on a dimmed backdrop, draw it
+last; forward keys with `ox.dialog_key(d, name, mods)`: Return = primary
+button, Escape = cancel, Tab/Left/Right move) are built the same way.
 `ox.checkbox` / `ox.radio` make the whole box (label included) clickable and
 register with `ox.focus` (Return / space toggle).
 

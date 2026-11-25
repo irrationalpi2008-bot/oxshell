@@ -376,6 +376,15 @@ function ox.radio(ui, x, y, w, h, selected, o) end
 ---@param st {value?: any}
 ---@param o {parent: ox.Panel, items: (string|{label: string, value?: any})[]|fun(): table, on_change?: fun(value: any, i: integer), placeholder?: string, color?: ox.Color, focus?: ox.Focus, id?: string, row_h?: number, bg?: ox.Color, fg?: ox.Color, hover?: ox.Color, accent?: ox.Color}
 function ox.dropdown(ui, x, y, w, h, st, o) end
+---@param o? {min?: number, max?: number, step?: number, format?: fun(v: number): string, on_change?: fun(v: number), focus?: ox.Focus, id?: string, color?: ox.Color, bg?: ox.Color}
+function ox.spinbox(ui, x, y, w, h, value, o) end
+---@param tabs (string|{label: string})[] @param o? {on_select?: fun(i: integer, tab: any), pad?: number, accent?: ox.Color, color?: ox.Color, focus?: ox.Focus, id?: string}
+---@return number[][] ranges x0, x1 of each tab
+function ox.tabbar(ui, x, y, w, h, tabs, active, o) end
+---@param d {title?: string, text?: string, buttons: {label: string, on_click?: fun(b: table), primary?: boolean}[], width?: number, on_cancel?: fun(), bg?: ox.Color, border?: ox.Color, dim?: ox.Color, sel?: integer}
+function ox.dialog(ui, d) end
+---@return boolean handled
+function ox.dialog_key(d, name, mods) end
 function ox.progress(ui, x, y, w, h, value, o) end
 ---@param state {offset?: number} @param draw fun(ui: ox.UI, x: number, y: number)
 function ox.scroll(ui, x, y, w, h, content_h, state, draw, o) end

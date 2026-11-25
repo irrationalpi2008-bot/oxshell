@@ -2199,6 +2199,62 @@ mod tests {
     }
 
     #[test]
+    fn spinbox_tabbar_dialog() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas, texts = {}, {}
+            local ui = { w = 300, h = 200 }
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:hover() return false end
+            function ui:pointer() return nil, nil end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, t = t } end
+            ox.shadow = function() end
+            -- spinbox: buttons and wheel clamp to min / max
+            local v = 5
+            local function spin() areas = {}; ox.spinbox(ui, 0, 0, 100, 24, v, { min = 0, max = 6, step = 1, on_change = function(n) v = n end }) end
+            spin(); assert(texts[1] == "5")
+            areas[2].t.click(); assert(v == 6)             -- "+"
+            spin(); areas[2].t.click(); assert(v == 6, "clamped at max")
+            spin(); areas[1].t.click(); assert(v == 5)     -- "-"
+            spin(); areas[3].t.wheel("down"); assert(v == 4)
+            -- tabbar: click selects another tab, the active tab is a no-op
+            local sel, picked = 2, nil
+            local function tabs() areas = {}; return ox.tabbar(ui, 0, 0, 300, 24, { "One", "Two", { label = "Three" } }, sel,
+              { on_select = function(i) picked = i end }) end
+            local r = tabs()
+            assert(#r == 3 and r[1][2] == r[2][1], "tabs are adjacent")
+            -- areas: [1]..[3] are the tabs
+            areas[3].t.click(); assert(picked == 3)
+            picked = nil; areas[2].t.click(); assert(picked == nil, "active tab")
+            local F = ox.focus(); F:begin()
+            areas = {}; ox.tabbar(ui, 0, 0, 300, 24, { "a", "b" }, 1, { focus = F, on_select = function(i) picked = i end })
+            F:set("tabs"); F:key("Right"); assert(picked == 2)
+            -- dialog: Return = primary, Escape = cancel, Tab moves, other keys swallowed
+            local log = {}
+            local d = { title = "Quit?", text = "line one\nline two", on_cancel = function() log[#log + 1] = "cancel" end,
+              buttons = { { label = "No", on_click = function() log[#log + 1] = "no" end },
+                          { label = "Yes", primary = true, on_click = function() log[#log + 1] = "yes" end } } }
+            areas = {}; ox.dialog(ui, d)
+            assert(d.sel == 2, "primary preselected")
+            assert(ox.dialog_key(d, "Return") and log[1] == "yes")
+            ox.dialog_key(d, "Tab"); assert(d.sel == 1)
+            ox.dialog_key(d, "Return"); assert(log[2] == "no")
+            assert(ox.dialog_key(d, "Escape") and log[3] == "cancel")
+            assert(ox.dialog_key(d, "x"), "modal swallows keys")
+            -- the backdrop area exists and swallows clicks
+            assert(areas[1].t.click and areas[1].x == 0)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

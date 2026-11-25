@@ -72,7 +72,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] examples/widgets: show the new controls (menu button, dropdown, checkbox, radio, textarea, tooltip)
 
 - [x] Unit test for `ox.menu` (keyboard skips separators/disabled, submenu open/close timing)
-- [ ] `ox.spinbox`, `ox.tabbar`, `ox.dialog` / message box (QML SpinBox, TabBar, Dialog)
+- [x] `ox.spinbox`, `ox.tabbar`, `ox.dialog` / message box (QML SpinBox, TabBar, Dialog)
 
 ## Next session — start here
 1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).

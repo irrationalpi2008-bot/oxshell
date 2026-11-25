@@ -944,6 +944,126 @@ function ox.textfield(ui, x, y, w, h, st, o)
   })
 end
 
+-- ── spinbox / tabs / dialog ─────────────────────────────────────────────────
+-- ox.spinbox(ui, x, y, w, h, value, {min = 0, max = 100, step = 1, format = fn(v) -> string,
+--            on_change = fn(v), focus, id, color, bg})   [-] value [+]; wheel and Up/Down step
+function ox.spinbox(ui, x, y, w, h, value, o)
+  o = o or {}
+  local lo, hi, step = o.min or 0, o.max or 100, o.step or 1
+  local function set(v)
+    v = math.max(lo, math.min(hi, v))
+    if v ~= value and o.on_change then o.on_change(v) end
+  end
+  local bw = math.min(h, 28)
+  ui:rrect(x, y, w, h, th(o, "radius"), o.bg or th(o, "track"))
+  local fmt = o.format or function(v) return tostring(v) end
+  local label = fmt(value)
+  local tw = ui:measure(label)
+  ox.textc(ui, x + bw + math.floor((w - 2 * bw - tw) / 2), y, h, label, { color = o.color or ox.theme.fg })
+  local function btn(bx, sign, txt)
+    local enabled = (sign < 0 and value > lo) or (sign > 0 and value < hi)
+    local hov = enabled and ui:hover(bx, y, bw, h)
+    if hov then ui:rrect(bx, y, bw, h, th(o, "radius"), ui.down and ox.theme.pressed or ox.theme.hover) end
+    local sw = ui:measure(txt)
+    ox.textc(ui, bx + math.floor((bw - sw) / 2), y, h, txt, { color = enabled and (o.color or ox.theme.fg) or "#606060" })
+    ui:area(bx, y, bw, h, { click = function() set(value + sign * step) end })
+  end
+  btn(x, -1, "−")
+  btn(x + w - bw, 1, "+")
+  ui:area(x + bw, y, w - 2 * bw, h, { wheel = function(d) set(value + (d == "up" and step or -step)) end })
+  if o.focus then
+    local id = o.id or "spinbox"
+    o.focus:item(id, nil, function(dir) set(value + dir * step) end)
+    o.focus:ring(ui, id, x, y, w, h, th(o, "radius"))
+  end
+end
+
+-- ox.tabbar(ui, x, y, w, h, tabs, active, {on_select = fn(i, tab), pad = 14, accent, color,
+--           focus, id})   tabs: strings or {label, icon}; the active one is underlined
+-- returns the x ranges {{x0, x1}, ...} so a caller can place content under them
+function ox.tabbar(ui, x, y, w, h, tabs, active, o)
+  o = o or {}
+  local pad = o.pad or 14
+  local cx, ranges = x, {}
+  ui:rect(x, y + h - 1, w, 1, th(o, "track"))
+  local function pick(i) if o.on_select and i ~= active and tabs[i] then o.on_select(i, tabs[i]) end end
+  for i, t in ipairs(tabs) do
+    local label = type(t) == "table" and (t.label or "") or tostring(t)
+    local tw = ui:measure(label, { bold = i == active })
+    local bw = math.ceil(tw) + 2 * pad
+    if cx + bw > x + w then break end
+    local hov = ui:hover(cx, y, bw, h)
+    if hov and i ~= active then ui:rect(cx, y, bw, h - 1, ox.theme.hover) end
+    ox.textc(ui, cx + pad, y, h - 2, label,
+      { color = i == active and (o.color or ox.theme.fg) or "#808080", bold = i == active })
+    if i == active then ui:rect(cx, y + h - 2, bw, 2, th(o, "accent")) end
+    ui:area(cx, y, bw, h, { click = function() pick(i) end })
+    ranges[i] = { cx, cx + bw }
+    cx = cx + bw
+  end
+  if o.focus then
+    local id = o.id or "tabs"
+    o.focus:item(id, nil, function(dir) pick(math.max(1, math.min(#tabs, active + dir))) end)
+    o.focus:ring(ui, id, x, y, w, h - 1, 2)
+  end
+  return ranges
+end
+
+-- ox.dialog(ui, {title, text, buttons = {{label, on_click, primary}, ...}, width = 320,
+--            on_cancel = fn(), bg, border, dim = "#00000099"})
+-- Modal box centred on the panel: dims everything, swallows clicks outside the
+-- buttons. Draw it LAST (areas drawn later win). Forward keys with
+-- ox.dialog_key(spec, name): Return activates the primary (else first) button,
+-- Escape calls on_cancel, Tab / Left / Right move between buttons.
+function ox.dialog(ui, d)
+  d.sel = d.sel or 1
+  for i, b in ipairs(d.buttons or {}) do if b.primary and not d._sel_set then d.sel, d._sel_set = i, true end end
+  local w = math.min(d.width or 320, ui.w - 20)
+  local lines = {}
+  for line in ((d.text or "") .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
+  local _, lh = ui:measure("Ag")
+  lh = math.ceil(lh)
+  local th_h = d.title and (lh + 12) or 0
+  local h = 16 + th_h + #lines * lh + 16 + 28 + 14
+  local x, y = math.floor((ui.w - w) / 2), math.floor((ui.h - h) / 2)
+  ui:rect(0, 0, ui.w, ui.h, d.dim or "#00000099")
+  ui:area(0, 0, ui.w, ui.h, { click = function() end, drag = function() end, scroll = function() end })
+  ox.shadow(ui, x, y, w, h, 8, { size = 10, alpha = 0.5 })
+  ui:rrect(x, y, w, h, 8, d.bg or ox.theme.bg)
+  ui:rrect(x, y, w, h, 8, d.border or ox.theme.pressed, 1)
+  local ty = y + 16
+  if d.title then ui:text(x + 16, ty, d.title, { bold = true, color = ox.theme.fg, maxw = w - 32 }); ty = ty + th_h end
+  for _, line in ipairs(lines) do ui:text(x + 16, ty, line, { color = "#a0a0a0", maxw = w - 32 }); ty = ty + lh end
+  -- buttons right-aligned, last one rightmost
+  local bx = x + w - 16
+  for i = #(d.buttons or {}), 1, -1 do
+    local b = d.buttons[i]
+    local bw = math.max(72, math.ceil(ui:measure(b.label)) + 24)
+    bx = bx - bw
+    local on = d.sel == i
+    ox.button(ui, bx, y + h - 14 - 28, bw, 28, { label = b.label,
+      bg = b.primary and ox.theme.accent or nil, color = b.primary and ox.theme.bg or nil,
+      on_click = function() if b.on_click then b.on_click(b) end end })
+    if on then ui:rrect(bx - 2, y + h - 14 - 30, bw + 4, 32, ox.theme.radius + 2, ox.theme.accent, 1.5) end
+    bx = bx - 8
+  end
+end
+function ox.dialog_key(d, name, mods)
+  local n = #(d.buttons or {})
+  d.sel = d.sel or 1
+  if name == "Escape" then if d.on_cancel then d.on_cancel() end; return true
+  elseif name == "Return" or name == "KP_Enter" or name == "space" then
+    local b = d.buttons and d.buttons[d.sel]
+    if b and b.on_click then b.on_click(b) end
+    return true
+  elseif name == "Right" or (name == "Tab" and not (mods and mods.shift)) then
+    if n > 0 then d.sel = d.sel % n + 1 end; return true
+  elseif name == "Left" or name == "ISO_Left_Tab" or name == "Tab" then
+    if n > 0 then d.sel = (d.sel - 2) % n + 1 end; return true
+  end
+  return true   -- modal: swallow everything else
+end
+
 -- ── text area ───────────────────────────────────────────────────────────────
 -- ox.textarea(ui, x, y, w, h, state, {focused, placeholder, color, bg, border, accent,
 --             sel_color, size, font, pad = 6, focus, id, on_click})

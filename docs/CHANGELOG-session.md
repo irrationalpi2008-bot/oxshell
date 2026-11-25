@@ -888,3 +888,9 @@ yet exercised nested and there is no unit test yet.
 - examples/widgets shows all of it; golden refreshed (crop is now 460×640).
 - Tests: 38 (was 35). Checked live in the nested niri: popup list opens,
   choosing an item updates the button, textarea wraps and scrolls.
+
+`ox.spinbox`, `ox.tabbar` (returns the tab x ranges), `ox.dialog` +
+`ox.dialog_key` (modal box over a dimmed, click-swallowing backdrop; Return =
+primary, Escape = cancel, Tab / arrows move between buttons). Unit-tested;
+the widgets gallery has a spinbox and a "quit…" confirmation dialog (checked
+live). Tests: 39.

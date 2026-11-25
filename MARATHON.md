@@ -104,6 +104,13 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.calendar` in examples/minimal: click the clock
 - [x] `ox.rangeslider` (two handles, minimum gap) — QML RangeSlider
 
+- [x] Third review pass fixed (rangeslider, table, shortcuts, calendar keys, spinner ticks)
+- [x] Tutorial launcher (4-launcher) on `ox.list` + `ox.list_key`
+- [ ] `ox.table_key` helper: Up/Down/Page/Home/End/Return plus sort-column keys
+- [ ] Column resizing by dragging header edges in `ox.table` (opt-in `resizable`)
+- [ ] `ox.toggle` knob slide and `ox.tabbar` underline glide through `ox.smooth` (opt-in `animate`)
+- [ ] Docs: one page listing every widget with a screenshot-free description + state shape (docs/widgets.md)
+
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.
 2. Use `ox.list` / `ox.table` in the termshell launcher and the tutorial launcher (replaces hand-rolled scrolling).

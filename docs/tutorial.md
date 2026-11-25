@@ -161,13 +161,12 @@ launcher = ox.panel{
   namespace = "tutorial-launcher", anchor = "", width = 480, height = 360, layer = "overlay",
   keyboard = "exclusive", visible = false,
   key = function(name, text, mods)
-    if name == "Down" or name == "Up" then
-      ...
-      return
-    end
+    -- Up / Down / Page keys move the list selection (and scroll it into view)
+    if (name == "Down" or name == "Up" or name == "Prior" or name == "Next")
+       and ox.list_key(L.list, L.shown, name) then return end
     local r = ox.textedit(L.field, name, text, mods, { on_submit = accept, on_cancel = close,
                                                      on_change = refilter })
-    if r == "edit" then L.sel = 1; L.list.offset = 0; refilter() end
+    if r == "edit" then L.list.sel, L.list.offset = 1, 0; refilter() end
   end,
 ```
 
@@ -176,7 +175,7 @@ keys (cursor movement, word jumps with Ctrl, Shift selection, Ctrl+A/C/X/V,
 BackSpace/Delete) on a `{ text, cursor, sel }` table and reports what
 happened; Return and Escape go to `on_submit` / `on_cancel`.
 
-Drawing is a text field plus a scroll box:
+Drawing is a text field plus a list:
 
 ```lua
   draw = function(ui)
@@ -184,23 +183,21 @@ Drawing is a text field plus a scroll box:
     ui:rrect(0, 0, ui.w, ui.h, 8, "#7aa2f7", 1)
     ox.textfield(ui, 12, 12, ui.w - 24, 30, L.field, { placeholder = "search apps", accent = "#7aa2f7",
       bg = "#24283b", color = "#c0caf5" })
-    local lx, ly, lw, lh = 12, 52, ui.w - 24, ui.h - 64
-    ox.scroll(ui, lx, ly, lw, lh, #L.shown * ROW, L.list, function(ui, x, y)
-      for i, e in ipairs(L.shown) do
-        local ry = y + (i - 1) * ROW
-        if ry + ROW >= ly and ry <= ly + lh then  -- only draw visible rows
-          ...
-          ui:area(x, ry, lw, ROW, { click = function() L.sel = i; accept() end })
-        end
-      end
-    end)
+    ox.list(ui, 12, 52, ui.w - 24, ui.h - 64, L.shown, L.list, {
+      row_h = 24, on_activate = function() accept() end,
+      draw_row = function(ui, e, x, y, w, h, selected, hovered)
+        if selected or hovered then ui:rect(x, y, w, h, selected and "#3b4261" or "#24283b") end
+        if e.icon then ui:image(x + 4, y + 4, 16, 16, e.icon) end
+        ox.textc(ui, x + 26, y, h, e.name, { color = "#c0caf5", maxw = w - 40 })
+      end,
+    })
   end,
 ```
 
-`ox.scroll` clips to its box, shifts the content by `L.list.offset` and
-handles the wheel; click areas of rows scrolled out of view are clipped away,
-so they can't be clicked. Skipping rows outside the viewport keeps a long app
-list cheap.
+`ox.list` is a virtualised list: it draws only the visible rows, scrolls with
+the wheel and a draggable bar, keeps `L.list = { sel, offset }`, and reports
+clicks through `on_activate`. `ox.list_key` (above) moves the selection and the
+next draw scrolls it into view. Only the row drawing is yours (`draw_row`).
 
 Opening resets the query and loads the desktop entries once
 (`require("ox.apps").list()`):
@@ -209,7 +206,7 @@ Opening resets the query and loads the desktop entries once
 local function toggle_launcher()
   if not launcher.visible then
     L.all = L.all or apps.list()
-    L.field.text, L.field.cursor, L.field.sel, L.sel, L.list.offset = "", 0, nil, 1, 0
+    L.field.text, L.field.cursor, L.field.sel, L.list.sel, L.list.offset = "", 0, nil, 1, 0
     refilter()
   end
   launcher:toggle()

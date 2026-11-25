@@ -19,8 +19,7 @@ read_volume()
 ox.every(5000, read_volume)
 
 -- ── launcher ────────────────────────────────────────────────────────────────
-local L = { field = { text = "" }, sel = 1, list = { offset = 0 }, all = nil, shown = {} }
-local ROW = 24
+local L = { field = { text = "" }, list = { sel = 1, offset = 0 }, all = nil, shown = {} }   -- list = ox.list state
 
 local function refilter()
   local q = L.field.text:lower()
@@ -28,13 +27,13 @@ local function refilter()
   for _, e in ipairs(L.all or {}) do
     if q == "" or e.name:lower():find(q, 1, true) then L.shown[#L.shown + 1] = e end
   end
-  L.sel = math.max(1, math.min(L.sel, #L.shown))
+  L.list.sel = math.max(#L.shown > 0 and 1 or 0, math.min(L.list.sel or 1, #L.shown))
 end
 
 local launcher
 local function close() launcher:hide() end
 local function accept()
-  local e = L.shown[L.sel]
+  local e = L.shown[L.list.sel]
   if e then apps.launch(e, { terminal = { "kitty" } }) end
   close()
 end
@@ -43,44 +42,33 @@ launcher = ox.panel{
   namespace = "tutorial-launcher", anchor = "", width = 480, height = 360, layer = "overlay",
   keyboard = "exclusive", visible = false,
   key = function(name, text, mods)
-    if name == "Down" or name == "Up" then
-      L.sel = math.max(1, math.min(#L.shown, L.sel + (name == "Down" and 1 or -1)))
-      -- keep the selection inside the scroll viewport (list area is 360 - 64 px high)
-      local view = 360 - 64
-      local top, bottom = (L.sel - 1) * ROW, L.sel * ROW
-      if top < L.list.offset then L.list.offset = top end
-      if bottom > L.list.offset + view then L.list.offset = bottom - view end
-      return
-    end
+    -- Up / Down / Page keys move the list selection (and scroll it into view)
+    if (name == "Down" or name == "Up" or name == "Prior" or name == "Next") and ox.list_key(L.list, L.shown, name) then return end
     local r = ox.textedit(L.field, name, text, mods, { on_submit = accept, on_cancel = close,
                                                      on_change = refilter })
-    if r == "edit" then L.sel = 1; L.list.offset = 0; refilter() end
+    if r == "edit" then L.list.sel, L.list.offset = 1, 0; refilter() end
   end,
   draw = function(ui)
     ui:rrect(0, 0, ui.w, ui.h, 8, "#1a1b26")
     ui:rrect(0, 0, ui.w, ui.h, 8, "#7aa2f7", 1)
     ox.textfield(ui, 12, 12, ui.w - 24, 30, L.field, { placeholder = "search apps", accent = "#7aa2f7",
       bg = "#24283b", color = "#c0caf5" })
-    local lx, ly, lw, lh = 12, 52, ui.w - 24, ui.h - 64
-    ox.scroll(ui, lx, ly, lw, lh, #L.shown * ROW, L.list, function(ui, x, y)
-      for i, e in ipairs(L.shown) do
-        local ry = y + (i - 1) * ROW
-        if ry + ROW >= ly and ry <= ly + lh then  -- only draw visible rows
-          local hov = ui:hover(x, ry, lw, ROW)
-          if i == L.sel or hov then ui:rect(x, ry, lw - 6, ROW, i == L.sel and "#3b4261" or "#24283b") end
-          if e.icon then ui:image(x + 4, ry + 4, 16, 16, e.icon) end
-          ox.textc(ui, x + 26, ry, ROW, e.name, { color = "#c0caf5", maxw = lw - 40 })
-          ui:area(x, ry, lw, ROW, { click = function() L.sel = i; accept() end })
-        end
-      end
-    end)
+    -- ox.list draws only the visible rows, scrolls, and reports clicks
+    ox.list(ui, 12, 52, ui.w - 24, ui.h - 64, L.shown, L.list, {
+      row_h = 24, sel_color = "#3b4261", on_activate = function() accept() end,
+      draw_row = function(ui, e, x, y, w, h, selected, hovered)
+        if selected or hovered then ui:rect(x, y, w, h, selected and "#3b4261" or "#24283b") end
+        if e.icon then ui:image(x + 4, y + 4, 16, 16, e.icon) end
+        ox.textc(ui, x + 26, y, h, e.name, { color = "#c0caf5", maxw = w - 40 })
+      end,
+    })
   end,
 }
 
 local function toggle_launcher()
   if not launcher.visible then
     L.all = L.all or apps.list()
-    L.field.text, L.field.cursor, L.field.sel, L.sel, L.list.offset = "", 0, nil, 1, 0
+    L.field.text, L.field.cursor, L.field.sel, L.list.sel, L.list.offset = "", 0, nil, 1, 0
     refilter()
   end
   launcher:toggle()

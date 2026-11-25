@@ -373,6 +373,13 @@ children are asked for once when first opened; `st.sel` is the selected node's k
 `"1/2"`), `st.open[key]` the expansion. `ox.tree_key(st, name)`: Up/Down, Right opens / enters, Left closes / goes
 to the parent, space toggles, Return activates. `ox.tree_rows(roots, st)` gives the visible rows for custom views.
 
+**Springs and easing curves.** `ox.spring(st, key, target, { stiffness = 170, damping = 26, mass = 1, redraw })`
+returns a value that moves toward `target` physically (QML `SpringAnimation`): it can overshoot and settle, and
+changing the target mid-flight keeps the motion continuous. Like `ox.smooth` it schedules its own redraws while
+moving. `ox.spring_velocity(st, key)`. `ox.ease.bezier(x1, y1, x2, y2)` builds a CSS-style cubic-bezier easing
+(`Easing.BezierSpline`) for `ox.animate` / `ox.smooth`; presets `ox.ease.in_out`, `ox.ease.standard`,
+`ox.ease.out_quint`.
+
 **Charts.** `ox.chart(ui, x, y, w, h, data, o)` draws line, area and bar series (QtCharts-lite): `data` is a list
 of numbers or of series `{ values, label, color, kind = "line" | "area" | "bar" }`. Options: `min` / `max` (auto with
 "nice" ticks otherwise), `labels` (x axis, thinned to fit), `format = fn(v)`, `stacked` bars, `title`, `legend`,

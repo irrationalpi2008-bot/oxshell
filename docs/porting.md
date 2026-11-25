@@ -63,6 +63,8 @@ if it isn't drawn this frame, it doesn't exist.
 | `RangeSlider` | `ox.rangeslider` |
 | `BusyIndicator` / `ProgressBar.indeterminate` | `ox.spinner` / `ox.progress(…, nil)` |
 | `Shortcut` | `ox.shortcuts{ ["ctrl+q"] = fn }` |
+| `SpringAnimation` / `SmoothedAnimation` | `ox.spring(st, key, target, { stiffness, damping })` |
+| `Easing.BezierSpline` / custom curves | `ox.ease.bezier(x1, y1, x2, y2)` |
 | `Behavior on x` | `ox.smooth(st, key, target, ms)` |
 | `SpinBox` / `TabBar` | `ox.spinbox` / `ox.tabbar` |
 | `Dialog` / `Popup { modal: true }` | `ox.dialog(ui, { title, text, buttons })` + `ox.dialog_key` |

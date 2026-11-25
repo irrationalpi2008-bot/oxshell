@@ -589,6 +589,11 @@ function ox.sound_file(name, theme) end
 function ox.serve(path, o) end
 ---@return {total: number, free: number, avail: number}|nil
 function ox.statvfs(path) end
+---@param o? {stiffness?: number, damping?: number, mass?: number, redraw?: fun(), epsilon?: number}
+---@return number
+function ox.spring(st, key, target, o) end
+---@return number
+function ox.spring_velocity(st, key) end
 ---@return number[] ticks, number lo, number hi
 function ox.nice_ticks(lo, hi, n) end
 ---@param c ox.Color @param a number 0..1 @return string

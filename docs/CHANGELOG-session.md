@@ -1150,3 +1150,6 @@ Tests: 101 (new: review_round3_fixes, arc_leaves_options_alone, empty_tables_are
 
 Image effects on `ui:image`: `tint` (shape in a colour, translucent tints scale the alpha), `grayscale` (true / amount, Rec. 709 on premultiplied data), `brightness` (-1..1, clamped to the alpha so it stays premultiplied). Results are cached per (source, effect) with weak source refs (≤ 32), so the op keeps the same pixmap pointer across frames and damage tracking sees no change. Unit-tested on exact pixel values; checked live. Tests: 102.
 
+`ox.spring` / `ox.spring_velocity` (semi-implicit Euler in ≤ 4 ms sub-steps, capped 100 ms gaps, settles to the exact target, stops its redraw timer) and `ox.ease.bezier` (Newton + bisection fallback) with presets. Unit-tested: settling time, overshoot vs damping, continuity on retarget, long gaps, CSS "ease" at 0.5 ≈ 0.802, monotonicity, overshooting curves.
+Note from live testing: in the nested sandbox, animations (ox.smooth too) only advance in bursts — the nested niri gets no frames from the host while its window isn't visible, so it sends no frame callbacks and oxshell falls back to its 1 s stall timer. That is the test environment, not the animation code.
+

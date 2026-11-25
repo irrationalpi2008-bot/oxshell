@@ -279,6 +279,77 @@ function ox.smooth(st, key, target, ms, o)
   return e.v
 end
 
+-- ox.spring(st, key, target, {stiffness = 170, damping = 26, mass = 1, redraw}) -> current  (QML SpringAnimation)
+-- Like ox.smooth, but physical: the value accelerates toward `target` and can overshoot / settle, and a new
+-- target mid-flight keeps the current velocity (no jump). Drives its own redraws while moving. The first call
+-- returns `target`. ox.spring_velocity(st, key) -> units / s.
+function ox.spring(st, key, target, o)
+  o = o or {}
+  local m = st._spring
+  if not m then m = {}; st._spring = m end
+  local e = m[key]
+  if not e then e = { v = target, vel = 0, to = target }; m[key] = e; return target end
+  e.to = target
+  local k, c, mass = o.stiffness or 170, o.damping or 26, math.max(1e-3, o.mass or 1)
+  local now = ox.now()
+  if e.t then
+    -- semi-implicit Euler in ≤ 4 ms steps (stable for stiff springs and long frame gaps)
+    local dt = math.min(0.1, math.max(0, now - e.t))
+    while dt > 1e-6 do
+      local h = math.min(dt, 0.004)
+      local acc = (-k * (e.v - e.to) - c * e.vel) / mass
+      e.vel = e.vel + acc * h
+      e.v = e.v + e.vel * h
+      dt = dt - h
+    end
+  end
+  local scale = math.max(1e-3, math.abs(e.to) * 1e-4, o.epsilon or 0)
+  if math.abs(e.v - e.to) < math.max(scale, 1e-3) and math.abs(e.vel) < 1e-2 then
+    e.v, e.vel, e.t = e.to, 0, nil
+    if e.timer then ox.cancel(e.timer); e.timer = nil end
+    return e.v
+  end
+  e.t = now
+  if not e.timer then
+    e.timer = ox.every(16, function() if o.redraw then o.redraw() end end)
+  end
+  return e.v
+end
+function ox.spring_velocity(st, key)
+  local e = st._spring and st._spring[key]
+  return e and e.vel or 0
+end
+
+-- ox.ease.bezier(x1, y1, x2, y2) -> fn(t): a CSS-style cubic-bezier easing curve (QML Easing.BezierSpline)
+function ox.ease.bezier(x1, y1, x2, y2)
+  local function bx(t) return 3 * (1 - t) ^ 2 * t * x1 + 3 * (1 - t) * t ^ 2 * x2 + t ^ 3 end
+  local function by(t) return 3 * (1 - t) ^ 2 * t * y1 + 3 * (1 - t) * t ^ 2 * y2 + t ^ 3 end
+  local function dbx(t) return 3 * (1 - t) ^ 2 * x1 + 6 * (1 - t) * t * (x2 - x1) + 3 * t ^ 2 * (1 - x2) end
+  return function(x)
+    if x <= 0 then return 0 elseif x >= 1 then return 1 end
+    -- solve bx(t) = x: Newton, falling back to bisection
+    local t = x
+    for _ = 1, 8 do
+      local d = dbx(t)
+      if math.abs(d) < 1e-6 then break end
+      local nt = t - (bx(t) - x) / d
+      if nt < 0 or nt > 1 then break end
+      t = nt
+    end
+    if math.abs(bx(t) - x) > 1e-5 then
+      local lo, hi = 0, 1
+      for _ = 1, 40 do
+        t = (lo + hi) / 2
+        if bx(t) < x then lo = t else hi = t end
+      end
+    end
+    return by(t)
+  end
+end
+ox.ease.in_out = ox.ease.bezier(0.42, 0, 0.58, 1)
+ox.ease.standard = ox.ease.bezier(0.2, 0, 0, 1)        -- Material "emphasized"-ish
+ox.ease.out_quint = function(t) return 1 - (1 - t) ^ 5 end
+
 function ox.lerp(a, b, t) return a + (b - a) * t end
 
 -- ox.mix("#rrggbb", "#rrggbb", t) -> "#rrggbb"

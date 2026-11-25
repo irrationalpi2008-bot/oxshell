@@ -5079,6 +5079,62 @@ Sub
     }
 
     #[test]
+    fn spring_and_bezier() {
+        let l = lua();
+        l.load(
+            r##"
+            local now = 0
+            function ox.now() return now end
+            local live = {}
+            function ox.every(ms, f) ox._id = ox._id + 1; live[ox._id] = f; return ox._id end
+            function ox.cancel(id) live[id] = nil end
+            local st = {}
+            assert(ox.spring(st, "x", 0) == 0, "first call: no animation")
+            ox.spring(st, "x", 100); assert(next(live) ~= nil, "a redraw timer runs while moving")
+            local peak, prev = 0, 0
+            local settled_at
+            for i = 1, 200 do
+                now = now + 0.016
+                local v = ox.spring(st, "x", 100)
+                peak = math.max(peak, v)
+                if v == 100 and not settled_at then settled_at = i end
+                prev = v
+            end
+            assert(settled_at and settled_at < 120, "settles within ~2 s: " .. tostring(settled_at))
+            assert(peak <= 103, "critically-ish damped default barely overshoots: " .. peak)
+            assert(next(live) == nil, "timer stops when settled")
+            -- an under-damped spring overshoots; retargeting keeps the velocity
+            local s2 = {}
+            ox.spring(s2, "y", 0, { damping = 6 })
+            local over = 0
+            for _ = 1, 60 do now = now + 0.016; over = math.max(over, ox.spring(s2, "y", 50, { damping = 6 })) end
+            assert(over > 55, "bouncy overshoot: " .. over)
+            local p_before, v_before = ox.spring(s2, "y", 50, { damping = 6 }), ox.spring_velocity(s2, "y")
+            now = now + 0.016
+            local p_after = ox.spring(s2, "y", -50, { damping = 6 })
+            assert(math.abs(p_after - p_before) < math.abs(v_before) * 0.016 + 5, "the position continues smoothly on retarget")
+            -- a long frame gap doesn't explode
+            now = now + 5; local v = ox.spring(s2, "y", -50, { damping = 6 }); assert(v == v and math.abs(v) < 1000)
+
+            -- bezier easing
+            local lin = ox.ease.bezier(0, 0, 1, 1)
+            for _, x in ipairs({ 0.1, 0.5, 0.9 }) do assert(math.abs(lin(x) - x) < 1e-4) end
+            local e = ox.ease.bezier(0.25, 0.1, 0.25, 1)   -- CSS "ease"
+            assert(e(0) == 0 and e(1) == 1 and math.abs(e(0.5) - 0.8024) < 2e-3, e(0.5))
+            local prevv = 0
+            for i = 1, 99 do local y = e(i / 100); assert(y >= prevv - 1e-9); prevv = y end
+            local back = ox.ease.bezier(0.68, -0.6, 0.32, 1.6)
+            local mn, mx = 1, 0
+            for i = 1, 99 do local y = back(i / 100); mn = math.min(mn, y); mx = math.max(mx, y) end
+            assert(mn < 0 and mx > 1, "overshooting curves allowed")
+            assert(math.abs(ox.ease.in_out(0.5) - 0.5) < 1e-4)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

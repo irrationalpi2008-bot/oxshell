@@ -385,3 +385,26 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn check_config_reports_syntax_errors_only() {
+        let dir = std::env::temp_dir().join(format!("oxcheck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lib/deep")).unwrap();
+        let entry = dir.join("shell.lua");
+        std::fs::write(&entry, "local x = require('a')\nprint(nil .. 'runtime errors are fine here')\n").unwrap();
+        std::fs::write(dir.join("a.lua"), "return {}\n").unwrap();
+        std::fs::write(dir.join("notes.txt"), "not lua (").unwrap();
+        assert!(super::check_config(&dir, &entry).is_empty());
+        std::fs::write(dir.join("lib/bad.lua"), "local t = {\n").unwrap();
+        std::fs::write(dir.join("lib/deep/worse.lua"), "if then end\n").unwrap();
+        let errs = super::check_config(&dir, &entry);
+        assert_eq!(errs.len(), 2, "{errs:?}");
+        assert!(errs[0].contains("bad.lua") && errs[1].contains("worse.lua"), "{errs:?}");
+        std::fs::remove_file(&entry).unwrap();
+        assert!(super::check_config(&dir, &entry).iter().any(|e| e.contains("missing")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

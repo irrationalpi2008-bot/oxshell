@@ -566,3 +566,11 @@ Tested nested with wtype: a, shift+b → down/up pairs with modifiers.
 Throttled live output view on top of `ox.screenshot` (never two captures in
 flight). Tested nested: fps 4 → ~20 captures in 7.5 s (capture-bound), live
 content (dragged slider) visible, RSS steady ~14 MB, freed by `stop()`.
+
+## minimal: tray menus as popups
+
+Right-clicking a tray icon in examples/minimal opens its DBusMenu as an
+`ox.popup` under the icon (check/radio marks, separators, disabled items,
+mnemonic underscores removed); clicking an item sends the DBusMenu event and
+closes it. Tested with injected `tray` / `tray-menu` events and the virtual
+pointer (the sandbox bus has no tray apps).

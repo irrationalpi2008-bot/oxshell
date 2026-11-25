@@ -59,8 +59,40 @@ pcall(ox.services.tray)
 local tray = {}
 ox.on("tray", function(l) tray = l end)
 
+-- tray menus (DBusMenu) open as a popup under the icon that was right-clicked
+local bar, tmenu
+local tm = { svc = nil, path = nil, rect = { x = 0, y = 0, w = 20, h = 30 }, items = {} }
+local function tray_click(it, b, x)
+  if b == "right" and it.menu and it.menu ~= "" then
+    tm.svc, tm.path, tm.items = it.service, it.menu, {}
+    tm.rect = { x = math.floor(x) - 10, y = 0, w = 20, h = 30 }
+    ox.services.tray_menu(it.key, it.service, it.menu)
+  else
+    ox.services.tray_activate(it.service, it.path, b == "right" and "ContextMenu" or "Activate")
+  end
+end
+ox.on("tray-menu", function(d)
+  if d.menu ~= tm.path then return end
+  tm.items = {}
+  for _, e in ipairs(d.items or {}) do
+    if e.separator then
+      if #tm.items > 0 and not tm.items[#tm.items].sep then tm.items[#tm.items + 1] = { sep = true } end
+    elseif e.label ~= "" then
+      local mark = e.toggle == "checkmark" and (e.checked and "✓ " or "   ")
+                or e.toggle == "radio" and (e.checked and "● " or "○ ") or ""
+      tm.items[#tm.items + 1] = { label = string.rep("   ", e.depth or 0) .. mark .. e.label:gsub("_", ""),
+                                  id = e.id, enabled = e.enabled and not e.submenu }
+    end
+  end
+  if #tm.items > 0 and tm.items[#tm.items].sep then tm.items[#tm.items] = nil end
+  local h = 8
+  for _, e in ipairs(tm.items) do h = h + (e.sep and 9 or 26) end
+  tmenu:set{ rect = tm.rect, height = math.max(34, h) }
+  tmenu:show()
+end)
+
 -- ── bar ─────────────────────────────────────────────────────────────────────
-ox.panel{
+bar = ox.panel{
   namespace = "minimal-bar", screen = "all", anchor = "top left right", height = 30, exclusive = true,
   draw = function(ui)
     ui:rect(0, 0, ui.w, ui.h, C.bg)
@@ -77,7 +109,7 @@ ox.panel{
     for _, it in ipairs(tray) do
       if it.status ~= "Passive" then
         right[#right + 1] = { image = it.icon, size = 16, on = {
-          click = function(b) ox.services.tray_activate(it.service, it.path, b == "right" and "ContextMenu" or "Activate") end } }
+          click = function(b, x) tray_click(it, b, x) end } }
       end
     end
     if bat.present then
@@ -92,6 +124,32 @@ ox.panel{
       local o = { color = C.dim, maxw = maxw }
       local tw = ui:measure(wm.title(), o)
       ox.textc(ui, (ui.w - tw) / 2, 0, ui.h, wm.title(), o)
+    end
+  end,
+}
+
+tmenu = ox.popup{
+  parent = bar, rect = tm.rect, anchor = "bottom", gravity = "bottom", offset = { 0, 2 },
+  width = 240, height = 100,
+  draw = function(ui)
+    ui:rrect(0, 0, ui.w, ui.h, 6, "#1f2335")
+    ui:rrect(0, 0, ui.w, ui.h, 6, "#3b4261", 1)
+    local y = 4
+    for _, e in ipairs(tm.items) do
+      if e.sep then
+        ui:rect(8, y + 4, ui.w - 16, 1, "#3b4261"); y = y + 9
+      else
+        local hov = e.enabled and ui:hover(4, y, ui.w - 8, 26)
+        if hov then ui:rrect(4, y, ui.w - 8, 26, 4, "#2f354f") end
+        ox.textc(ui, 12, y, 26, e.label, { color = e.enabled and C.fg or C.dim, size = 12, maxw = ui.w - 24 })
+        if e.enabled then
+          ui:area(4, y, ui.w - 8, 26, { click = function()
+            ox.services.tray_menu_click(tm.svc, tm.path, e.id)
+            tmenu:hide()
+          end })
+        end
+        y = y + 26
+      end
     end
   end,
 }

@@ -18,7 +18,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Keyboard: `key_up` handler (key releases, e.g. hold-to-show overlays)
 - [x] Tests for `ox.parse_markup` / `ox.spans` / `ox.layout` edge cases
 - [x] `ox.mirror(output, {fps, scale})`: throttled live screencopy view
-- [ ] examples/minimal: tray menu as a real `ox.popup` under the icon
+- [x] examples/minimal: tray menu as a real `ox.popup` under the icon
 - [ ] Tutorial chapter: popups and windows
 - [ ] Profile termshell startup (~1 s) and trim what's avoidable
 

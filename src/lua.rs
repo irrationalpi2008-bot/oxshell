@@ -3799,6 +3799,42 @@ mod tests {
     }
 
     #[test]
+    fn closable_tabs() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas, texts = {}, {}
+            local ui = { w = 300, h = 30 }
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, w = w, t = t } end
+            local closed, picked
+            local o = { closable = true, on_close = function(i, t) closed = i end, on_select = function(i) picked = i end }
+            local r = ox.tabbar(ui, 0, 0, 300, 24, { "One", "Two" }, 1, o)
+            assert(r[1][2] - r[1][1] == 3 * 7 + 28 + 18, "closable tabs are wider: " .. (r[1][2] - r[1][1]))
+            local seen = table.concat(texts, "|"); assert(seen:find("×", 1, true), seen)
+            -- areas: tab 1, its ×, tab 2, its ×
+            assert(#areas == 4)
+            areas[2].t.click(); assert(closed == 1 and picked == nil, "× closes without selecting")
+            areas[3].t.click("left"); assert(picked == 2)
+            areas[3].t.click("middle"); assert(closed == 2, "middle click closes")
+            -- per-tab flag only
+            areas, texts = {}, {}
+            r = ox.tabbar(ui, 0, 0, 300, 24, { "One", { label = "Two", closable = true } }, 1, { on_close = function() end })
+            assert(#areas == 3, "× only on the closable tab")
+            areas = {}
+            ox.tabbar(ui, 0, 0, 300, 24, { "One", { label = "Pinned", closable = false } }, 1, { closable = true, on_close = function() end })
+            assert(#areas == 3, "closable = false on a tab overrides the bar-wide flag")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

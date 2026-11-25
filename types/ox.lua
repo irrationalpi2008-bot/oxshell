@@ -390,7 +390,7 @@ function ox.radio(ui, x, y, w, h, selected, o) end
 function ox.dropdown(ui, x, y, w, h, st, o) end
 ---@param o? {min?: number, max?: number, step?: number, format?: fun(v: number): string, on_change?: fun(v: number), focus?: ox.Focus, id?: string, color?: ox.Color, bg?: ox.Color}
 function ox.spinbox(ui, x, y, w, h, value, o) end
----@param tabs (string|{label: string})[] @param o? {on_select?: fun(i: integer, tab: any), pad?: number, accent?: ox.Color, color?: ox.Color, focus?: ox.Focus, id?: string}
+---@param tabs (string|{label: string})[] @param o? {on_select?: fun(i: integer, tab: any), closable?: boolean, on_close?: fun(i: integer, tab: any), pad?: number, accent?: ox.Color, color?: ox.Color, focus?: ox.Focus, id?: string}
 ---@return number[][] ranges x0, x1 of each tab
 function ox.tabbar(ui, x, y, w, h, tabs, active, o) end
 ---@param d {title?: string, text?: string, buttons: {label: string, on_click?: fun(b: table), primary?: boolean}[], width?: number, on_cancel?: fun(), bg?: ox.Color, border?: ox.Color, dim?: ox.Color, sel?: integer}

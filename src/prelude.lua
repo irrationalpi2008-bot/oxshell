@@ -1517,6 +1517,7 @@ function ox.spinbox(ui, x, y, w, h, value, o)
 end
 
 -- ox.tabbar(ui, x, y, w, h, tabs, active, {on_select = fn(i, tab), pad = 14, accent, color,
+--           closable = false | true (or {label, closable = true} per tab), on_close = fn(i, tab) (× button, middle click),
 --           focus, id})   tabs: strings or {label}; the active one is underlined
 -- returns the x ranges {{x0, x1}, ...} so a caller can place content under them
 function ox.tabbar(ui, x, y, w, h, tabs, active, o)
@@ -1529,7 +1530,10 @@ function ox.tabbar(ui, x, y, w, h, tabs, active, o)
   for i, t in ipairs(tabs) do
     local label = type(t) == "table" and (t.label or "") or tostring(t)
     local tw = ui:measure(label, { bold = i == active })
-    local bw = math.ceil(tw) + 2 * pad
+    local closable = o.closable
+    if type(t) == "table" and t.closable ~= nil then closable = t.closable end   -- a per-tab flag overrides
+    local close_w = closable and 18 or 0
+    local bw = math.ceil(tw) + 2 * pad + close_w
     if cx + bw > x + w then break end
     local hov = ui:hover(cx, y, bw, h)
     if hov and i ~= active then ui:rect(cx, y, bw, h - 1, ox.theme.hover) end
@@ -1537,7 +1541,17 @@ function ox.tabbar(ui, x, y, w, h, tabs, active, o)
       { color = i == active and (o.color or ox.theme.fg) or "#808080", bold = i == active })
     if i == active and not o.animate then ui:rect(cx, y + h - 2, bw, 2, th(o, "accent")) end
     if i == active then active_range = { cx, bw } end
-    ui:area(cx, y, bw, h, { click = function() pick(i) end })
+    ui:area(cx, y, bw, h, { click = function(button)
+      if button == "middle" and closable and o.on_close then o.on_close(i, t) else pick(i) end   -- middle click closes
+    end })
+    if closable then
+      -- the little × at the right edge of the tab (registered after the tab area, so it wins)
+      local bx, by2, bs = cx + bw - pad + 2 - close_w + 4, y + math.floor((h - 14) / 2), 14
+      local over = ui:hover(bx, by2, bs, bs)
+      if over then ui:rrect(bx, by2, bs, bs, 3, ox.theme.pressed) end
+      ox.textc(ui, bx + 3, by2, bs, "×", { color = over and ox.theme.fg or "#808080" })
+      ui:area(bx, by2, bs, bs, { click = function() if o.on_close then o.on_close(i, t) end end })
+    end
     ranges[i] = { cx, cx + bw }
     cx = cx + bw
   end

@@ -297,7 +297,7 @@ closed, Left/Right (or Up/Down) and the wheel step through the items.
 `ox.spinbox(ui, x, y, w, h, value, { min, max, step, format, on_change })`
 (QML `SpinBox`: − value +, wheel steps), `ox.tabbar(ui, x, y, w, h, tabs,
 active, { on_select = fn(i, tab) })` (QML `TabBar`; returns the x range of
-each tab) and `ox.dialog(ui, { title, text, buttons = {{label, on_click,
+each tab; `closable = true` adds × buttons and middle-click closing via `on_close(i, tab)`, a tab `{label, closable = false}` opts out) and `ox.dialog(ui, { title, text, buttons = {{label, on_click,
 primary}}, on_cancel })` (QML `Dialog`: modal box on a dimmed backdrop, draw it
 last; forward keys with `ox.dialog_key(d, name, mods)`: Return = primary
 button, Escape = cancel, Tab/Left/Right move) are built the same way.

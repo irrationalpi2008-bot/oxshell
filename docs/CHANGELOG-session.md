@@ -1062,3 +1062,5 @@ Undo / redo keys and late async pastes respect `readonly`; refused paste / IME i
 Test `keyboard_interplay_fuzz`: 3000 random keys (Tab, arrows, Return, text, Ctrl / Shift) through ox.focus with a dialog, text field (maxlength), text area, dropdown with a disabled item, toggle, snapping slider, spinbox, tab bar, list with header / disabled rows and a calendar — no errors; selections, ranges and maxlength stay valid. Tests: 69.
 
 Termshell re-check with everything above: 24.9 MB RSS (flat over 30 s), Lua heap 0.65 → 0.73 MB, idle CPU ~0.3 % (10 clock ticks in 30 s; README's 0.20 % was measured on a quieter sandbox), 34 committed frames in 30 s, 1.4 ms average draw.
+
+`ox.tabbar{closable = true, on_close}`: × button per tab (hover highlight), middle-click closes, per-tab `closable = false` overrides (checked live). Tests: 70.

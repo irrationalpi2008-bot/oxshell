@@ -1,0 +1,232 @@
+# Tutorial: a bar with workspaces, clock, volume slider and launcher
+
+Four small steps, each a complete config you can run. The full files live in
+[`examples/tutorial/`](../examples/tutorial); every snippet below is taken
+from them.
+
+```bash
+cargo build --release
+target/release/oxshell -p examples/tutorial/1-clock      # step 1 … 4-launcher
+```
+
+Save any `.lua` file while it runs and oxshell hot-reloads.
+
+Two ideas carry the whole tutorial:
+
+1. **Immediate mode.** A panel's `draw(ui)` describes the whole panel from
+   your Lua state every time. There is no widget tree to keep in sync: change
+   a variable, and the next frame shows it.
+2. **Any Lua callback redraws.** After a timer, process output, click, key or
+   IPC call, panels are redrawn. Frames that come out identical are skipped,
+   and changed frames only repaint the pixels that changed, so redrawing
+   "too often" is cheap.
+
+## 1. A clock
+
+[`1-clock/shell.lua`](../examples/tutorial/1-clock/shell.lua):
+
+```lua
+ox.font("monospace", 12)
+
+ox.panel{
+  namespace = "tutorial-bar", anchor = "top left right", height = 28, exclusive = true,
+  draw = function(ui)
+    ui:rect(0, 0, ui.w, ui.h, "#1a1b26")
+    ox.row(ui, {
+      { grow = 1 },                                         -- push the clock to the right
+      { text = ox.time("%a %d %b  %H:%M:%S"), color = "#c0caf5" },
+    }, { x = 0, y = 0, w = ui.w, h = ui.h, padding = { x = 8 } })
+  end,
+}
+
+ox.every(1000, function() end)
+```
+
+- `anchor = "top left right"` + `height` makes a full-width bar;
+  `exclusive = true` reserves its space so windows don't cover it.
+- `ox.row` lays items out left to right. `{ grow = 1 }` is an empty item
+  that takes all the leftover width, so everything after it is pushed to the
+  right edge. `{ text = ... }` items are measured and drawn vertically
+  centred. `padding = { x = 8 }` pads the left/right ends only.
+- The empty `ox.every` callback exists only to cause a redraw every second.
+
+## 2. Workspaces
+
+[`2-workspaces/shell.lua`](../examples/tutorial/2-workspaces/shell.lua) adds
+niri workspaces as buttons. `require("ox.niri")` keeps `niri.workspaces` up
+to date from niri's event stream (and redraws when it changes):
+
+```lua
+local niri = require("ox.niri")
+
+local function workspaces(ui)
+  local items = {}
+  for _, ws in ipairs(niri.on_output(ui.output)) do
+    local name = ws.name or tostring(ws.idx)
+    items[#items + 1] = { w = 26, draw = function(ui, x, y, w, h)
+      ox.button(ui, x, y + 4, w, h - 8, {
+        label = name, radius = 4,
+        bg = ws.is_active and "#7aa2f7" or "#24283b",
+        color = ws.is_active and "#1a1b26" or "#c0caf5",
+        on_click = function() niri.focus_workspace(ws.idx) end,
+      })
+    end }
+  end
+  return items
+end
+```
+
+A row item with a `draw` function gets its box (`x, y, w, h`) from the
+layout. The bar puts a row inside the row:
+
+```lua
+  screen = "all",          -- one bar per output; ui.output says which
+  draw = function(ui)
+    ui:rect(0, 0, ui.w, ui.h, "#1a1b26")
+    local ws = workspaces(ui)
+    ox.row(ui, {
+      -- a row inside a row: fixed width = 26 per button + 4 px gaps
+      { w = math.max(0, #ws * 30 - 4), draw = function(ui, x, y, w, h)
+        ox.row(ui, ws, { x = x, y = y, h = h, spacing = 4 })
+      end },
+      { grow = 1 },
+      { text = ox.time("%a %d %b  %H:%M:%S"), color = "#c0caf5" },
+    }, { x = 0, y = 0, w = ui.w, h = ui.h, padding = { x = 8 } })
+  end,
+```
+
+`ox.button` draws the background (hover and pressed colours come from
+`ox.theme` unless you pass `hover` / `pressed`) and registers the click area.
+
+## 3. Volume slider
+
+[`3-volume/shell.lua`](../examples/tutorial/3-volume/shell.lua) reads the
+volume with `wpctl` and sets it with a slider. State lives in a plain table:
+
+```lua
+local vol = { level = 0, muted = false }
+local function read_volume()
+  ox.run({ "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@" }, function(out)
+    local v = out:match("([%d%.]+)")
+    if v then vol.level = tonumber(v) end
+    vol.muted = out:find("MUTED") ~= nil
+  end)
+end
+-- don't spawn one wpctl per pixel while dragging: send the last value at most every 50 ms
+local set_volume = ox.debounce(50, function(v)
+  ox.exec({ "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", string.format("%.2f", v) })
+end)
+read_volume()
+ox.every(5000, read_volume)
+```
+
+`ox.run` is asynchronous: the callback runs when `wpctl` exits, and since it
+is a Lua callback the bar redraws with the new value. The slider:
+
+```lua
+local function volume_items()
+  return {
+    { text = vol.muted and "mute" or string.format("vol %3d%%", math.floor(vol.level * 100 + 0.5)),
+      color = vol.muted and "#565f89" or "#c0caf5" },
+    { w = 100, draw = function(ui, x, y, w, h)
+      ox.slider(ui, x, y + 9, w, h - 18, vol.level, { max = 1, accent = "#7aa2f7", track = "#3b4261",
+        knob = "#c0caf5", on_change = function(v) vol.level = v; set_volume(v) end })
+    end },
+  }
+end
+```
+
+Widgets don't own state: `ox.slider` draws `vol.level` and calls
+`on_change` while you drag (press, then move — the slider keeps the pointer
+until release) or scroll the wheel over it. Updating `vol.level` right away
+makes the knob follow the pointer without waiting for `wpctl`.
+
+The items are appended to the bar's row after the `{ grow = 1 }` spacer.
+
+## 4. Launcher
+
+[`4-launcher/shell.lua`](../examples/tutorial/4-launcher/shell.lua) adds a
+centred panel with a search field and a scrolling list of desktop entries,
+opened from a `λ` button or over IPC:
+
+```bash
+target/release/oxshell -p examples/tutorial/4-launcher msg launcher toggle
+```
+
+The panel takes the keyboard while visible (`keyboard = "exclusive"`) and
+starts hidden:
+
+```lua
+launcher = ox.panel{
+  namespace = "tutorial-launcher", anchor = "", width = 480, height = 360, layer = "overlay",
+  keyboard = "exclusive", visible = false,
+  key = function(name, text, mods)
+    if name == "Down" or name == "Up" then
+      ...
+      return
+    end
+    local r = ox.textedit(L.field, name, text, mods, { on_submit = accept, on_cancel = close,
+                                                     on_change = refilter })
+    if r == "edit" then L.sel = 1; L.list.offset = 0; refilter() end
+  end,
+```
+
+`anchor = ""` centres a layer surface. `ox.textedit` implements the editing
+keys (cursor movement, word jumps with Ctrl, Shift selection, Ctrl+A/C/X/V,
+BackSpace/Delete) on a `{ text, cursor, sel }` table and reports what
+happened; Return and Escape go to `on_submit` / `on_cancel`.
+
+Drawing is a text field plus a scroll box:
+
+```lua
+  draw = function(ui)
+    ui:rrect(0, 0, ui.w, ui.h, 8, "#1a1b26")
+    ui:rrect(0, 0, ui.w, ui.h, 8, "#7aa2f7", 1)
+    ox.textfield(ui, 12, 12, ui.w - 24, 30, L.field, { placeholder = "search apps", accent = "#7aa2f7",
+      bg = "#24283b", color = "#c0caf5" })
+    local lx, ly, lw, lh = 12, 52, ui.w - 24, ui.h - 64
+    ox.scroll(ui, lx, ly, lw, lh, #L.shown * ROW, L.list, function(ui, x, y)
+      for i, e in ipairs(L.shown) do
+        local ry = y + (i - 1) * ROW
+        if ry + ROW >= ly and ry <= ly + lh then  -- only draw visible rows
+          ...
+          ui:area(x, ry, lw, ROW, { click = function() L.sel = i; accept() end })
+        end
+      end
+    end)
+  end,
+```
+
+`ox.scroll` clips to its box, shifts the content by `L.list.offset` and
+handles the wheel; click areas of rows scrolled out of view are clipped away,
+so they can't be clicked. Skipping rows outside the viewport keeps a long app
+list cheap.
+
+Opening resets the query and loads the desktop entries once
+(`require("ox.apps").list()`):
+
+```lua
+local function toggle_launcher()
+  if not launcher.visible then
+    L.all = L.all or apps.list()
+    L.field.text, L.field.cursor, L.field.sel, L.sel, L.list.offset = "", 0, nil, 1, 0
+    refilter()
+  end
+  launcher:toggle()
+end
+ox.ipc("launcher", { toggle = toggle_launcher })
+```
+
+`ox.ipc` exposes Lua functions to `oxshell msg`, which is how you bind the
+launcher to a compositor key, e.g. in niri:
+
+```kdl
+Mod+D { spawn "oxshell" "-p" "/path/to/examples/tutorial/4-launcher" "msg" "launcher" "toggle"; }
+```
+
+## Where next
+
+- [`docs/api.md`](api.md): everything on `ui` and `ox`.
+- [`examples/widgets`](../examples/widgets): every widget on one panel.
+- [`examples/termshell`](../examples/termshell): a complete shell (bar,
+  launcher, notifications, tray, OSD, lock screen).

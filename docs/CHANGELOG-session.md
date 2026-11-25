@@ -107,3 +107,17 @@ Baseline (termshell, nested):
   panel (exclusive keyboard, nested compositor only): UTF-8 deletes, typing
   "✓", Ctrl+Left, Shift selection, long text scrolls horizontally.
 - IME (text-input-v3) is out of scope (documented).
+
+## Phase 5 — docs & tutorial
+
+- `docs/tutorial.md`: clock → workspaces → volume slider → launcher, using
+  `ox.row`, `ox.button`, `ox.slider`, `ox.textfield`/`ox.textedit`,
+  `ox.scroll`. Each step is a complete config in `examples/tutorial/N-*`;
+  all four were started nested and screenshotted (launcher opened over IPC,
+  typed into with wtype in the nested compositor, filtered list checked).
+  wpctl isn't reachable from the sandbox (separate runtime dir), so the volume
+  slider was checked for rendering only — by design it can't touch the real
+  volume during tests.
+- Row/col `padding` now also takes `{ x =, y = }` (the tutorial bar needs
+  end padding without shrinking the items vertically).
+- README: feature list, rendering notes, nested before/after numbers.

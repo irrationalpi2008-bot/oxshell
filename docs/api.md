@@ -91,7 +91,7 @@ so `cond and item` works inline.
 ### Flex layout
 
 ```lua
-ox.row(ui, items, { x, y, w, h, spacing = 0, padding = 0, align = "start", cross = "stretch" }) -> w, h
+ox.row(ui, items, { x, y, w, h, spacing = 0, padding = 0 | {x=, y=}, align = "start", cross = "stretch" }) -> w, h
 ox.col(ui, items, opts) -> w, h            -- same, vertical
 ox.layout(sizes, grows, avail, { spacing, padding, align, n }) -> pos[], size[], total   -- pure math
 ```

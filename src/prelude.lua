@@ -271,7 +271,7 @@ function ox.layout(sizes, grows, avail, o)
   return pos, size, wsum > 0 and math.max(avail, natural) or natural
 end
 
--- ox.row(ui, items, {x, y, w, h, spacing, padding, align, cross}) -> w, h
+-- ox.row(ui, items, {x, y, w, h, spacing, padding = n | {x=, y=}, align, cross}) -> w, h
 -- ox.col(ui, items, ...)   (same, vertical)
 -- items: { w = px | nil, h = px | nil, grow = weight, text = s (measured; text opts
 --          color/size/font/bold), draw = function(ui, x, y, w, h) end }
@@ -292,11 +292,15 @@ local function flex(ui, items, o, vertical)
     if vertical then cross[i] = w else cross[i] = h end
     grows[i] = it.grow
   end
-  local pad = o.padding or 0
+  -- padding = n (all sides) or { x = n, y = n }
+  local px, py = o.padding or 0, o.padding or 0
+  if type(o.padding) == "table" then px, py = o.padding.x or 0, o.padding.y or 0 end
+  local pad = vertical and px or py   -- cross-axis padding
   local x0, y0 = o.x or 0, o.y or 0
   local avail_main, avail_cross
   if vertical then avail_main, avail_cross = o.h, o.w else avail_main, avail_cross = o.w, o.h end
-  local pos, size, total = ox.layout(main, grows, avail_main, o)
+  local pos, size, total = ox.layout(main, grows, avail_main,
+    { spacing = o.spacing, align = o.align, n = #list, padding = vertical and py or px })
   local cmax = 0
   for i = 1, #list do cmax = math.max(cmax, cross[i] or 0) end
   avail_cross = avail_cross or (cmax + 2 * pad)

@@ -957,6 +957,10 @@ mod tests {
             w, h = ox.col(ui, { { h = 10, draw = box("x") }, { text = "hey", draw = box("y") } }, { spacing = 1 })
             assert(h == 10 + 1 + 14 and w == 21, w .. "x" .. h)
             assert(got[2][3] == 11 and got[2][4] == 21)
+            -- padding per axis
+            got = {}
+            ox.row(ui, { { w = 10, draw = box("p") } }, { w = 50, h = 20, padding = { x = 8 } })
+            assert(got[1][2] == 8 and got[1][3] == 0 and got[1][5] == 20, "pad x")
             "##,
         )
         .exec()

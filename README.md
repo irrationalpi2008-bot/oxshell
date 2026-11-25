@@ -13,10 +13,21 @@ termshell port (bar + backdrop + 7 menus + OSD + notifications + tray + MPRIS + 
 Quickshell (inir)        ~90 MB   —        ~21 MB
 oxshell (termshell)      ~28 MB   ~18 MB   ~4-5 MB      0.4% CPU idle, 8 threads
 oxshell (hello bar)      ~14 MB   ~9 MB    ~1.8 MB      2 threads
+
+termshell in a nested niri window (945×1026), contrib/bench.sh, 60 s idle:
+                         RSS      PSS      anonymous   CPU     bar commits   damaged bytes
+before damage tracking   20.8 MB  13.5 MB  2.9 MB      0.48%   ~4.3/s        ~420 KB/s
+now                      20.7 MB  13.4 MB  3.0 MB      0.38%   ~1.2/s        ~8 KB/s
 ```
 
 Most of what remains is shared memory the compositor is displaying (the
 full-screen wallpaper buffer alone is ~8 MB at 1080p) and the binary itself.
+
+Rendering is CPU-only and lazy: panels are redrawn from Lua after any
+callback, but a frame identical to the last one is never committed, and a
+changed frame only repaints and sends the rectangles that changed (two
+buffers per panel, buffer-age damage). A ticking clock costs a ~70×14 px
+repaint per second. `OXSHELL_STATS=1` prints commit / damage counters.
 
 ## Build
 
@@ -101,7 +112,15 @@ Editing any `.lua` file in the config directory hot-reloads the shell.
 | hot reload                        | built in (re-exec on change, never while locked)      |
 | fractional scaling                | `wp_fractional_scale_v1` + `wp_viewporter`            |
 
-Full API: [docs/api.md](docs/api.md).
+Plus, beyond Quickshell's core: flex layout (`ox.row` / `ox.col`), widgets
+(`ox.button`, `ox.slider`, `ox.toggle`, `ox.progress`, `ox.scroll`), a text
+field with selection and clipboard (`ox.textfield` / `ox.textedit`), and
+drag handlers with pointer grabs.
+
+Full API: [docs/api.md](docs/api.md). Tutorial: [docs/tutorial.md](docs/tutorial.md)
+(bar → workspaces → volume slider → launcher, runnable steps in
+[`examples/tutorial`](examples/tutorial)). Widget gallery:
+`oxshell -p examples/widgets`.
 
 ## Example: termshell
 
@@ -124,19 +143,22 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 Polkit agent, greetd greeter, PipeWire native bindings (use `wpctl`),
 Bluetooth/NetworkManager/UPower services (reachable today through
 `ox.dbus`), xdg-popup (popups are layer surfaces placed with
-`ox.popup_margin`), rich text markup, GPU rendering.
+`ox.popup_margin`), rich text markup, IME (text-input-v3), nested clips,
+GPU rendering.
 
 ## Layout
 
 ```
 src/main.rs        CLI, event loop, hot reload
 src/app.rs         Wayland: layer-shell + session-lock surfaces, input, frame pacing, fractional scale
-src/frame.rs       the `ui` object: recorded draw ops → tiny-skia rasteriser
+src/frame.rs       the `ui` object: recorded draw ops → frame diff / damage → tiny-skia rasteriser
 src/text.rs        cosmic-text shaping + glyph cache
 src/image.rs       PNG/JPEG/WebP/SVG decoding, freedesktop icon lookup
 src/lua.rs         the `ox` API, processes, timers, sockets, panels
-src/prelude.lua    Lua helpers: layout (hbox), events, debounce, store, animate…
+src/prelude.lua    Lua helpers: layout (hbox, row/col), widgets, text editing, events, store, animate…
 src/ipc.rs         unix-socket IPC
 src/pam.rs         PAM authentication
 src/services/      D-Bus: notifications, mpris, tray (SNI + DBusMenu), generic ox.dbus
+contrib/nested.sh  test sandbox: nested niri + isolated runtime dir / D-Bus / HOME
+contrib/bench.sh   CPU + memory sampler for a running oxshell
 ```

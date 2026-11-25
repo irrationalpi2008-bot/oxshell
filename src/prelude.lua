@@ -1116,3 +1116,65 @@ function ox.download(url, path, cb, o)
     end
   end)
 end
+
+-- ── list ────────────────────────────────────────────────────────────────────
+-- ox.list(ui, x, y, w, h, items, st, {row_h = 24, draw_row = fn(ui, item, x, y, w, h, selected, hovered),
+--         on_activate = fn(item, i), label = fn(item) -> string})
+-- st = {sel = 1, offset = 0} persists. Clicking a row selects + activates it;
+-- the wheel / touchpad scrolls. Only visible rows are drawn.
+-- ox.list_key(st, items, name, {on_activate, page = rows}) -> handled
+--   Up / Down / Page_Up (Prior) / Page_Down (Next) / Home / End / Return.
+local function list_clamp(st, n, rows, rh)
+  st.sel = math.max(n > 0 and 1 or 0, math.min(n, st.sel or 1))
+  st.offset = st.offset or 0
+  if st._follow and st.sel > 0 then
+    local top, bottom = (st.sel - 1) * rh, st.sel * rh
+    if top < st.offset then st.offset = top end
+    if bottom > st.offset + rows * rh then st.offset = bottom - rows * rh end
+    st._follow = nil
+  end
+end
+function ox.list(ui, x, y, w, h, items, st, o)
+  o = o or {}
+  local rh = o.row_h or 24
+  st._rh, st._rows = rh, math.max(1, math.floor(h / rh))
+  list_clamp(st, #items, h / rh, rh)
+  local label = o.label or function(it) return type(it) == "table" and (it.label or it.name or "") or tostring(it) end
+  local draw_row = o.draw_row or function(ui, it, rx, ry, rw, rhh, selected, hovered)
+    if selected or hovered then ui:rect(rx, ry, rw, rhh, selected and (o.sel_color or ox.theme.pressed) or ox.theme.hover) end
+    ox.textc(ui, rx + 8, ry, rhh, label(it), { color = o.color or ox.theme.fg, maxw = rw - 16 })
+  end
+  ox.scroll(ui, x, y, w, h, #items * rh, st, function(ui, cx, cy)
+    local first = math.max(1, math.floor(st.offset / rh) + 1)
+    local last = math.min(#items, math.ceil((st.offset + h) / rh))
+    for i = first, last do
+      local ry = cy + (i - 1) * rh
+      draw_row(ui, items[i], cx, ry, w - 6, rh, i == st.sel, ui:hover(cx, ry, w - 6, rh))
+      ui:area(cx, ry, w - 6, rh, { click = function(_, _, _, count)
+        st.sel = i
+        if o.on_activate and (not o.double_click or count >= 2) then o.on_activate(items[i], i) end
+      end })
+    end
+  end, o)
+end
+function ox.list_key(st, items, name, o)
+  o = o or {}
+  local n = #items
+  local page = o.page or st._rows or 10
+  local s = st.sel or 1
+  if name == "Down" then s = s + 1
+  elseif name == "Up" then s = s - 1
+  elseif name == "Next" or name == "Page_Down" then s = s + page
+  elseif name == "Prior" or name == "Page_Up" then s = s - page
+  elseif name == "Home" then s = 1
+  elseif name == "End" then s = n
+  elseif (name == "Return" or name == "KP_Enter") and n > 0 then
+    if o.on_activate then o.on_activate(items[s], s) end
+    return true
+  else
+    return false
+  end
+  st.sel = math.max(n > 0 and 1 or 0, math.min(n, s))
+  st._follow = true   -- next draw scrolls the selection into view
+  return true
+end

@@ -38,6 +38,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `MouseArea { onClicked; onWheel; hoverEnabled }` | `ui:area(x, y, w, h, { click, wheel, drag, release })`, `ui:hover(...)` |
 | `cursorShape: Qt.PointingHandCursor` | automatic over clickable areas, or `cursor = "text"` |
 | `Flickable` / `ScrollView` | `ox.scroll(ui, x, y, w, h, content_h, state, draw)` |
+| `ListView` + `currentIndex` + key navigation | `ox.list(ui, x, y, w, h, items, st, o)` + `ox.list_key` |
 | `TextField` / `TextInput` | `ox.textfield` + `ox.textedit` (+ `ox.textedit_ime` for input methods) |
 | `Slider`, `Switch`, `Button`, `ProgressBar` | `ox.slider`, `ox.toggle`, `ox.button`, `ox.progress` |
 | `layer.effect: DropShadow` | `ox.shadow(ui, ...)` before the box |

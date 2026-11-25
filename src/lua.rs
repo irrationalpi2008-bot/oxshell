@@ -1926,4 +1926,49 @@ mod tests {
         let o3 = super::parse_opts(&t3, Some(o2)).unwrap();
         assert_eq!((o3.blur, o3.exclusive), (None, 12));
     }
+
+    #[test]
+    fn list_widget() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas, rows = {}, {}
+            local ui = { w = 200, h = 100 }
+            function ui:measure(s) return #s * 7, 14 end
+            function ui:text(x, y, s) rows[#rows + 1] = s end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { y = y, t = t } end
+            local items = {}
+            for i = 1, 50 do items[i] = { label = "item " .. i } end
+            local st, act = {}, nil
+            local o = { row_h = 20, on_activate = function(it, i) act = i end }
+            local function draw() areas, rows = {}, {}; ox.list(ui, 0, 0, 200, 100, items, st, o) end
+            draw()
+            assert(st.sel == 1 and #rows == 5, "5 visible rows, got " .. #rows)
+            assert(ox.list_key(st, items, "End", o)); draw()
+            assert(st.sel == 50 and st.offset == 900, "End scrolls to the bottom " .. st.offset)
+            assert(rows[#rows] == "item 50")
+            ox.list_key(st, items, "Prior", o); draw()
+            assert(st.sel == 45 and st.offset == 880, st.sel .. " " .. st.offset)
+            ox.list_key(st, items, "Home", o); draw()
+            assert(st.sel == 1 and st.offset == 0)
+            ox.list_key(st, items, "Return", o); assert(act == 1)
+            ox.list_key(st, items, "Up", o); assert(st.sel == 1, "clamped")
+            assert(not ox.list_key(st, items, "x", o))
+            -- clicking the 3rd visible row selects + activates it
+            areas[4].t.click("left", 10, 50, 1)   -- areas[1] is the scroll area
+            assert(st.sel == 3 and act == 3)
+            -- empty list
+            local e = {}
+            ox.list(ui, 0, 0, 200, 100, {}, e, o)
+            assert(e.sel == 0 and not pcall(error) and ox.list_key(e, {}, "Down", o) and e.sel == 0)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
 }

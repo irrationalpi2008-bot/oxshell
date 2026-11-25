@@ -368,6 +368,11 @@ function ox.toggle(ui, x, y, w, h, on, o) end
 function ox.progress(ui, x, y, w, h, value, o) end
 ---@param state {offset?: number} @param draw fun(ui: ox.UI, x: number, y: number)
 function ox.scroll(ui, x, y, w, h, content_h, state, draw, o) end
+---@param st {sel?: integer, offset?: number}
+---@param o? {row_h?: number, label?: fun(item: any): string, on_activate?: fun(item: any, i: integer), draw_row?: fun(ui: ox.UI, item: any, x: number, y: number, w: number, h: number, selected: boolean, hovered: boolean), double_click?: boolean, color?: ox.Color, sel_color?: ox.Color}
+function ox.list(ui, x, y, w, h, items, st, o) end
+---@return boolean handled
+function ox.list_key(st, items, name, o) end
 ---@param st ox.TextState
 function ox.textfield(ui, x, y, w, h, st, o) end
 ---@class ox.Focus

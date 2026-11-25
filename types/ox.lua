@@ -417,6 +417,11 @@ function ox.shortcuts(map) end
 function ox.shortcut_label(spec) end
 ---@param state {offset?: number} @param draw fun(ui: ox.UI, x: number, y: number)
 function ox.scroll(ui, x, y, w, h, content_h, state, draw, o) end
+---@param st {sel?: integer, offset?: number, colw?: number[]}
+---@param o {columns: {title?: string, key?: any, get?: fun(row: any): any, w?: number, grow?: number, align?: "left"|"right"|"center", format?: fun(v: any, row: any): any}[], row_h?: number, header_h?: number, sort?: {col: integer, desc: boolean}, resizable?: boolean, min_col_w?: number, on_sort?: fun(col: integer), on_activate?: fun(row: any, i: integer), smooth?: boolean, redraw?: fun(), color?: ox.Color, header_color?: ox.Color}
+function ox.table(ui, x, y, w, h, rows, st, o) end
+---@param key any|fun(row: any): any @return any[]
+function ox.table_sorted(rows, key, desc) end
 ---@param st {sel?: integer, offset?: number}
 ---@param o? {row_h?: number, label?: fun(item: any): string, on_activate?: fun(item: any, i: integer), draw_row?: fun(ui: ox.UI, item: any, x: number, y: number, w: number, h: number, selected: boolean, hovered: boolean), double_click?: boolean, on_reorder?: fun(from: integer, to: integer), color?: ox.Color, sel_color?: ox.Color}
 function ox.list(ui, x, y, w, h, items, st, o) end

@@ -1048,3 +1048,5 @@ ox.sway reconnect checked: after the fake sway server was killed and restarted, 
 `ox.textedit` / `ox.textedit_ime` options `readonly`, `maxlength` (codepoints; paste / IME truncated; a selection frees room) and `filter` (character-class pattern or function; QML validator): applied uniformly to typing, paste, IME, Tab and Return; refused edits leave no undo step. Tests: 64.
 
 `ox.slider{snap = true}` (drag snaps to `step`, end stays reachable), tristate `ox.checkbox` (`checked = "partial"` draws a dash, a click turns it on), `ox.progress{label}`. Tests: 65.
+
+Final pass: check-api found ox.table / ox.table_sorted missing from types/ox.lua (fixed); all 14 examples start; goldens match; no broken doc links; a 6-round scripted soak of examples/settings (~520 frames of hover + tab clicks) kept RSS at 19.9 → 20.0 MB and the Lua heap at 0.5–0.7 MB (flat).

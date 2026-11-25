@@ -19,7 +19,7 @@ contrib/nested.sh stop
 | [`hello`](hello) | the smallest useful bar |
 | [`minimal`](minimal) | compact generic shell: workspaces (niri, Hyprland or ext-workspace), title, battery, tray, clock, launcher, notifications |
 | [`termshell`](termshell) | complete port of a real Quickshell shell (bar, backdrop, 7 menus, OSD, notifications, tray, MPRIS, lock) |
-| [`tutorial`](tutorial) | the six steps of [docs/tutorial.md](../docs/tutorial.md) |
+| [`tutorial`](tutorial) | the seven steps of [docs/tutorial.md](../docs/tutorial.md) (step 7: a control-centre drawer with charts and the notification history) |
 | [`widgets`](widgets) | every widget: buttons, sliders (also vertical), toggles, checkbox, radio, dropdown, spinbox, progress, text field (clipboard, IME), text area, menu button, tooltips, confirmation dialog, scroll list; a `reactive` panel |
 | [`settings`](settings) | an `ox.window` settings dialog: tab bar, grid of labelled controls, dropdown, text area with undo, flow of chips, confirmation dialog |
 | [`windows`](windows) | `ox.popup` menus (including a submenu) and an `ox.window` settings window |

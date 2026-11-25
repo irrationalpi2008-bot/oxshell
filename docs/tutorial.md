@@ -293,11 +293,40 @@ end,
 - `disabled = true` dims a control, drops its input areas and skips it in the
   Tab order. `parent = win` lets the dropdown menu and tooltips be real popups.
 
+## 7. A control centre
+
+[`7-control/shell.lua`](../examples/tutorial/7-control/shell.lua) adds a drawer that slides in from the
+right with live system charts, a memory gauge and the notification history:
+
+```lua
+local S = require("ox.sysinfo").start{ interval = 1000, history = 60 }   -- a module: data + events
+local N = require("ox.notifcenter").start{}                              -- become the notification daemon
+
+local cc = ox.drawer{ edge = "right", size = 320, draw = function(ui, x, y, w, h)
+  ox.ring(ui, x + 60, y + 90, 40, S.mem.percent / 100, { label = true })
+  ox.chart(ui, x + 120, y + 50, w - 136, 110, { { values = S.history.cpu, kind = "area" } }, { min = 0, max = 100 })
+  for i, n in ipairs(N.history) do
+    n._row = n._row or {}                                                -- per-row state
+    ox.swipe_row(ui, x + 16, y + 214 + (i - 1) * 48, w - 32, 44, n._row,
+      { actions = { { label = "Dismiss", on_click = function() N.dismiss(n.id) end } }, draw = … })
+  end
+end }
+ox.button(ui, …, { label = "≡", on_click = function() cc:toggle() end })   -- in the bar
+```
+
+- Modules (`require("ox.…")`) own a piece of the system and keep their data up to date; `ox.on("notifcenter",
+  fn)` tells you when something changed, so the bar can show the unread count.
+- `ox.drawer` is a whole panel: it appears, slides in, closes on Escape or a click outside, and goes away
+  again — the draw function only paints its content.
+- Charts take plain arrays; `S.history.cpu` is one, refreshed every second.
+
 ## Where next
 
 - [`docs/api.md`](api.md): everything on `ui` and `ox`.
 - [`docs/widgets.md`](widgets.md): every widget on one page, with the state each one needs.
 - [`docs/testing.md`](testing.md): the test layers (unit / property, nested compositor, screenshots, API drift) and how to write a widget test.
-- [`examples/widgets`](../examples/widgets): every widget on one panel.
+- [`examples/widgets`](../examples/widgets): every widget on one panel; [`examples/gallery`](../examples/gallery):
+  charts, Markdown, views, drawing, colours and more in six tabs.
+- [`examples/desktop`](../examples/desktop): a complete small desktop built from the modules.
 - [`examples/termshell`](../examples/termshell): a complete shell (bar,
   launcher, notifications, tray, OSD, lock screen).

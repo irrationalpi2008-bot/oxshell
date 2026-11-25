@@ -1212,3 +1212,5 @@ Colour emoji: text containing emoji is shaped in runs, emoji runs (pictographs, 
 
 `examples/desktop`: a complete small desktop built only from rounds 3–6 — ox.wallpaper + ox.theme_from_image, a bar (niri workspaces, keyboard layout, CPU ring, notification bell with unread count), notification popups on an `input = "areas"` overlay, a control-centre drawer (volume dial, power profiles from the real daemon, DND toggle, sysinfo chart, history with swipe-to-dismiss), a fuzzy launcher over the real desktop entries and a clipboard-history picker. Checked live piece by piece. Testing note: `timeout … dbus-run-session -- bash script` with a backgrounded oxshell inside leaves that oxshell running — quit it over IPC.
 
+Tutorial step 7 (`examples/tutorial/7-control`, docs/tutorial.md): a control-centre drawer with an `ox.sysinfo` gauge and chart and the `ox.notifcenter` history with swipe-to-dismiss; checked live. Soak: the gallery's live Charts tab for ~8 minutes went 23.7 → 22.6 MB RSS, Lua heap 1.5 → 1.0 MB — no growth.
+

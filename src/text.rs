@@ -68,13 +68,10 @@ pub fn emoji_runs(s: &str) -> Option<Vec<(usize, usize, bool)>> {
     let mut flags = vec![false; chars.len()];
     for (i, &(_, c)) in chars.iter().enumerate() {
         let next_vs = chars.get(i + 1).is_some_and(|&(_, n)| n == '\u{FE0F}');
-        if is_pict(c) || next_vs {
-            flags[i] = true;
-        } else if is_attach(c) && i > 0 && flags[i - 1] {
-            flags[i] = true;
-        } else if i > 0 && chars[i - 1].1 == '\u{200D}' && flags[i - 1] {
-            flags[i] = true;   // the part after a zero-width joiner (👨‍💻)
-        }
+        // pictographs and selector-marked chars; joiners / selectors / modifiers after an emoji; and the
+        // part after a zero-width joiner (👨‍💻)
+        let after_emoji = i > 0 && flags[i - 1];
+        flags[i] = is_pict(c) || next_vs || (after_emoji && (is_attach(c) || chars[i - 1].1 == '\u{200D}'));
     }
     let mut runs: Vec<(usize, usize, bool)> = vec![];
     for (i, &(b, _)) in chars.iter().enumerate() {

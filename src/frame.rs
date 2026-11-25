@@ -265,8 +265,7 @@ impl Frame {
     }
     /// close rounded clips a draw function left open (called once the frame is recorded)
     pub fn finish(&mut self) {
-        while !self.groups.is_empty() {
-            let (saved, rect, radius, _) = self.groups.pop().unwrap();
+        while let Some((saved, rect, radius, _)) = self.groups.pop() {
             let inner = std::mem::replace(&mut self.ops, saved);
             if !inner.is_empty() {
                 self.ops.push(Op::Rounded { ops: inner, rect, radius });

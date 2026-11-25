@@ -124,6 +124,8 @@ struct Panel {
     /// when both buffers were first found held by the compositor
     busy_since: Option<Instant>,
     inhibitor: Option<ZwpIdleInhibitorV1>,
+    /// last draw() error, when it was printed, how often it repeated since
+    last_error: Option<(String, Instant, u32)>,
     /// background blur object and the region last sent (surface px rects)
     blur: Option<(ExtBackgroundEffectSurfaceV1, Vec<[i32; 4]>)>,
 }
@@ -427,6 +429,7 @@ impl App {
             bufs: vec![],
             busy_since: None,
             inhibitor: None,
+            last_error: None,
             blur: None,
         }
     }
@@ -850,14 +853,37 @@ impl App {
             text: self.text.clone(),
             images: self.images.clone(),
         };
+        let mut draw_err = None;
         let frame = (|| -> mlua::Result<Frame> {
             let ud = self.lua.create_userdata(frame)?;
             let f: Function = self.lua.registry_value(&spec.draw)?;
             if let Err(e) = f.call::<()>(ud.clone()) {
-                eprintln!("oxshell: draw error: {e}");
+                draw_err = Some(e.to_string());
             }
             ud.take::<Frame>()
         })();
+        if let Some(e) = draw_err {
+            // a broken draw() runs on every redraw: report each distinct error
+            // once, then at most every 10 s with a repeat count
+            let p = &mut self.panels[i];
+            let now = Instant::now();
+            match &mut p.last_error {
+                Some((m, t, n)) if *m == e && t.elapsed().as_secs() < 10 => *n += 1,
+                last => {
+                    let rep = match last {
+                        Some((m, _, n)) if *m == e && *n > 0 => format!(" (repeated {n} times)"),
+                        _ => String::new(),
+                    };
+                    eprintln!("oxshell: draw error: {e}{rep}");
+                    *last = Some((e, now, 0));
+                }
+            }
+            // keep showing the last good frame rather than a half-drawn one
+            if p.prev_geom.0 > 0 {
+                p.dirty = false;
+                return;
+            }
+        }
         let frame = match frame {
             Ok(f) => f,
             Err(e) => {

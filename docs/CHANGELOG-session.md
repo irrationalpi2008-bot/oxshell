@@ -540,3 +540,11 @@ render gallery, blurred vs not.
 - Live-untested on purpose: polkit registration on the real system bus,
   backlight `set`, Wi-Fi `connect_wifi` (real NetworkManager), real IMEs and
   real BlueZ/NM (fakes used), multi-output setups.
+
+## Draw errors
+
+A failing `draw()` is reported once per distinct message (then at most every
+10 s with a repeat count) and the panel keeps its last good frame instead of
+committing a half-drawn one (first frames are still committed). Tested: a
+panel failing from frame 6 at 10 redraws/s → 1 log line in 3 s, screen kept
+the last good frame.

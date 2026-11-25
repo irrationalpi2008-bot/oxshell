@@ -18,6 +18,47 @@ struct Server {
     next: AtomicU32,
 }
 
+/// image-data hint (iiibiiay: w, h, rowstride, has_alpha, bits, channels, data)
+/// → ARGB bytes (as tray icons use), box-downscaled to at most `max` px.
+fn image_hint(h: &HashMap<String, OwnedValue>, max: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let v = ["image-data", "image_data", "icon_data"].iter().find_map(|k| h.get(*k))?;
+    let st = zbus::zvariant::Structure::try_from(v.try_clone().ok()?).ok()?;
+    let f = st.fields();
+    let w = i32::try_from(f.first()?.try_clone().ok()?).ok()?;
+    let ht = i32::try_from(f.get(1)?.try_clone().ok()?).ok()?;
+    let stride = i32::try_from(f.get(2)?.try_clone().ok()?).ok()?;
+    let alpha = bool::try_from(f.get(3)?.try_clone().ok()?).ok()?;
+    let channels = i32::try_from(f.get(5)?.try_clone().ok()?).ok()?;
+    let data = <Vec<u8>>::try_from(f.get(6)?.try_clone().ok()?).ok()?;
+    if w <= 0 || ht <= 0 || w > 4096 || ht > 4096 || !(3..=4).contains(&channels) || (alpha && channels < 4) {
+        return None;
+    }
+    let (w, ht, stride, ch) = (w as usize, ht as usize, stride as usize, channels as usize);
+    if data.len() < (ht - 1) * stride + w * ch {
+        return None;
+    }
+    let step = w.max(ht).div_ceil(max as usize).max(1);
+    let (ow, oh) = ((w / step).max(1), (ht / step).max(1));
+    let mut out = Vec::with_capacity(ow * oh * 4);
+    for oy in 0..oh {
+        for ox in 0..ow {
+            let mut acc = [0usize; 4];
+            for dy in 0..step {
+                for dx in 0..step {
+                    let i = (oy * step + dy).min(ht - 1) * stride + (ox * step + dx).min(w - 1) * ch;
+                    acc[0] += data[i] as usize;
+                    acc[1] += data[i + 1] as usize;
+                    acc[2] += data[i + 2] as usize;
+                    acc[3] += if alpha { data[i + 3] as usize } else { 255 };
+                }
+            }
+            let n = step * step;
+            out.extend_from_slice(&[(acc[3] / n) as u8, (acc[0] / n) as u8, (acc[1] / n) as u8, (acc[2] / n) as u8]);
+        }
+    }
+    Some((ow as u32, oh as u32, out))
+}
+
 fn hint_str(h: &HashMap<String, OwnedValue>, k: &str) -> Option<String> {
     h.get(k).and_then(|v| String::try_from(v.try_clone().ok()?).ok())
 }
@@ -44,6 +85,17 @@ impl Server {
         let urgency = hints.get("urgency").and_then(|v| u8::try_from(v.try_clone().ok()?).ok()).unwrap_or(1);
         let acts: Vec<serde_json::Value> =
             actions.chunks(2).map(|c| json!({ "key": c[0], "text": c.get(1).cloned().unwrap_or_default() })).collect();
+        // raw image hints (chat avatars etc.) become an in-memory image key
+        let image = match image_hint(&hints, 128) {
+            Some((w, h, argb)) => {
+                let key = format!("notif:{id}");
+                let _ = self.tx.lock().unwrap().send(Msg::Pixmap(key.clone(), w, h, argb));
+                key
+            }
+            None => hint_str(&hints, "image-path").or_else(|| hint_str(&hints, "image_path")).unwrap_or_default(),
+        };
+        let flag = |k: &str| hints.get(k).and_then(|v| bool::try_from(v.try_clone().ok()?).ok()).unwrap_or(false);
+        let value = hints.get("value").and_then(|v| i32::try_from(v.try_clone().ok()?).ok());
         let ev = json!({
             "id": id,
             "replaces": replaces_id,
@@ -55,6 +107,11 @@ impl Server {
             "urgency": urgency,
             "timeout": expire_timeout,
             "desktop_entry": hint_str(&hints, "desktop-entry").unwrap_or_default(),
+            "image": image,
+            "category": hint_str(&hints, "category").unwrap_or_default(),
+            "transient": flag("transient"),
+            "resident": flag("resident"),
+            "value": value,
             "time": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         });
         let _ = self.tx.lock().unwrap().send(Msg::Event("notification".into(), ev));

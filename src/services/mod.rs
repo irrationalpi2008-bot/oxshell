@@ -98,8 +98,12 @@ pub fn install(lua: &Lua, tx: Sender<Msg>) -> mlua::Result<()> {
     )?;
     svc.set(
         "notification_closed",
-        lua.create_function(|_, (id, reason): (u32, Option<u32>)| {
+        lua.create_function(|lua, (id, reason): (u32, Option<u32>)| {
             notify::closed(id, reason.unwrap_or(2));
+            // free the notification's in-memory image (image-data hint)
+            if let Some(h) = lua.app_data_ref::<crate::lua::Host>() {
+                h.images.borrow_mut().remove_raw(&format!("notif:{id}"));
+            }
             Ok(())
         })?,
     )?;

@@ -413,3 +413,12 @@ still works). RSS, nested, after startup:
 | tutorial/4-launcher | 30.8 MB | 14.3 MB |
 
 (termshell names its font explicitly and was not affected: 21.6 MB.)
+
+## Notifications: images and more hints
+
+`image-data` / `image_data` / `icon_data` hints (raw pixels, used by chat apps
+for avatars) are decoded, box-downscaled to ≤128 px and stored as
+`notif:<id>` (`n.image`), freed by `notification_closed`; `image-path` goes
+to `n.image` too. Also `category`, `transient`, `resident`, `value`
+(progress). Tested with a python/Gio sender on the sandbox bus (300×300
+gradient → correct colours, drawn, freed after close).

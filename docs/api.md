@@ -359,7 +359,11 @@ A reply starting with `error:` makes `msg` exit 1.
 ```lua
 ox.services.notifications() -> bus_name    -- org.freedesktop.Notifications
 ox.on("notification", function(n) end)     -- n = {id, replaces, app, icon, summary, body,
-                                           --      actions = {{key, text}}, urgency, timeout, desktop_entry, time}
+                                           --      actions = {{key, text}}, urgency, timeout, desktop_entry, time,
+                                           --      image, category, transient, resident, value}
+-- n.image: an image-path, or "notif:<id>" for raw image-data (avatars; ≤128 px,
+-- freed by notification_closed) — draw with ui:image; n.value: progress hint 0..100
+-- n.body may contain markup: draw it with ox.markup
 ox.services.notification_closed(id, reason)   -- 1 expired, 2 dismissed, 3 closed
 ox.services.notification_action(id, key)
 

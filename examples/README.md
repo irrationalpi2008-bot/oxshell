@@ -24,6 +24,7 @@ contrib/nested.sh stop
 | [`settings`](settings) | an `ox.window` settings dialog: tab bar, grid of labelled controls, dropdown, text area with undo, flow of chips, confirmation dialog |
 | [`windows`](windows) | `ox.popup` menus (including a submenu) and an `ox.window` settings window |
 | [`taskbar`](taskbar) | window list over wlr-foreign-toplevel, idle inhibit toggle, idle indicator |
+| [`gallery`](gallery) | the newer pieces in five tabs: charts with live `ox.sysinfo`, Markdown and aligned text, grid / tree / swipe views, paths, arcs, transforms, image effects, rounded clipping, colour picker and `ox.palette` (`GALLERY_TAB=1..5` opens a tab) |
 | [`render`](render) | gradients, shadows, rounded images, markup, mixed-style spans |
 | [`lockscreen`](lockscreen) | lock screen over a blurred screenshot of each output |
 | [`greeter`](greeter) | a greetd greeter (config for greetd + niri in its header) |

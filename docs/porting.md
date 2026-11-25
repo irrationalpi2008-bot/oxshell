@@ -69,6 +69,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `Shape` / `ShapePath` / `PathSvg`, `Canvas` (paths) | `ui:path("M… L… A… Z", { fill, stroke, width, dash, cap, join })` |
 | QtCharts `ChartView` (`LineSeries`, `AreaSeries`, `BarSeries`) | `ox.chart(ui, x, y, w, h, series, { labels, stacked })`, `ox.sparkline` |
 | `PathAngleArc` / circular progress | `ui:arc(cx, cy, r, from_deg, to_deg, color, width)` |
+| `rotation`, `scale`, `transform: [Rotation, Scale, Translate]`, `transformOrigin` | `ui:push_transform{ rotate, scale, translate, origin }` … `ui:pop_transform()` |
 | `ClippingRectangle` | `ui:push_clip` / `ui:pop_clip` (rectangular), `{radius}` on images |
 | `opacity` on a window | `opacity = 0..1` on the panel, `p:set{ opacity = … }` |
 | `NumberAnimation`, `Behavior on x` | `ox.animate(ms, fn(t), { ease })` updating your state |
@@ -171,6 +172,6 @@ ox.every(30000, function() end)  -- minute clock
 
 ## What's still missing
 
-GPU-only effects (shaders, arbitrary transforms; background blur needs a
-compositor with ext-background-effect), per-window thumbnails, and native PipeWire bindings (`ox.audio` uses
+GPU-only effects (shaders; background blur needs a
+compositor with ext-background-effect; 3D / perspective transforms — affine ones exist), per-window thumbnails, and native PipeWire bindings (`ox.audio` uses
 `pactl`). See the README's "Not (yet) included".

@@ -6,7 +6,7 @@ use cosmic_text::Color;
 use mlua::{Function, RegistryKey, Table, UserData, UserDataFields, UserDataMethods, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
-use tiny_skia::{Paint, Pixmap, PixmapMut, Rect, Transform};
+use tiny_skia::{Paint, PathBuilder, Pixmap, PixmapMut, Rect, Transform};
 
 pub type Rgba = [u8; 4];
 
@@ -42,6 +42,9 @@ pub enum Op {
     /// filled (stroke = 0) or stroked rounded rect / circle; `grad` replaces
     /// the colour with a linear gradient
     Shape { path: tiny_skia::Path, c: Rgba, stroke: f32, grad: Option<Rc<Grad>>, style: Option<Rc<Style>> },
+    /// text / images under `ui:push_transform`: `ops` (logical px, relative to the layer) are painted into a
+    /// w x h device-px pixmap, which is drawn with `t` (layer px -> buffer px, bilinear)
+    Layer { ops: Vec<Op>, t: Transform, w: u32, h: u32 },
 }
 
 /// Stroke / fill details for `ui:path` and `ui:arc` (None = round caps, miter joins, non-zero fill).
@@ -124,6 +127,9 @@ impl Op {
                 Op::Image { x: x2, y: y2, w: w2, h: h2, img: i2, opacity: o2, cover: cv2, radius: r2 },
             ) => x == x2 && y == y2 && w == w2 && h == h2 && Rc::ptr_eq(img, i2) && opacity == o2 && cover == cv2 && radius == r2,
             (Op::Clip(a), Op::Clip(b)) => a == b,
+            (Op::Layer { ops, t, w, h }, Op::Layer { ops: o2, t: t2, w: w2, h: h2 }) => {
+                t == t2 && w == w2 && h == h2 && same_ops(ops, o2)
+            }
             (Op::Shape { path, c, stroke, grad, style }, Op::Shape { path: p2, c: c2, stroke: s2, grad: g2, style: st2 }) => {
                 c == c2 && stroke == s2 && grad == g2 && style == st2 && path.bounds() == p2.bounds() && path.points() == p2.points() && path.verbs() == p2.verbs()
             }
@@ -155,7 +161,7 @@ fn push_path(f: &mut Frame, path: tiny_skia::Path, o: &Table) {
         && !fill.is_nil() && fill != Value::Boolean(false) {
             let g = grad(&fill);
             let style = even_odd.then(|| Rc::new(Style { even_odd: true, ..svg_style() }));
-            f.ops.push(Op::Shape { path: path.clone(), c: color_of(fill), stroke: 0.0, grad: g, style });
+            f.push_op(Op::Shape { path: path.clone(), c: color_of(fill), stroke: 0.0, grad: g, style });
         }
     if let Ok(stroke) = o.get::<Value>("stroke")
         && !stroke.is_nil() && stroke != Value::Boolean(false) {
@@ -181,7 +187,7 @@ fn push_path(f: &mut Frame, path: tiny_skia::Path, o: &Table) {
                 Some((d.iter().map(|v| v * s * k).collect(), off * s * k))
             });
             let g = grad(&stroke);
-            f.ops.push(Op::Shape { path, c: color_of(stroke), stroke: w, grad: g, style: Some(Rc::new(Style { cap, join, dash, even_odd: false })) });
+            f.push_op(Op::Shape { path, c: color_of(stroke), stroke: w, grad: g, style: Some(Rc::new(Style { cap, join, dash, even_odd: false })) });
         }
 }
 
@@ -228,6 +234,8 @@ pub struct Frame {
     pub clip: Option<[f32; 4]>,
     /// saved clips for ui:push_clip / ui:pop_clip
     pub clip_stack: Vec<Option<[f32; 4]>>,
+    /// ui:push_transform stack (logical px); empty = identity
+    pub xf: Vec<Transform>,
     /// text cursor rectangle reported by ui:ime_cursor (logical px)
     pub ime_cursor: Option<[f32; 4]>,
     pub ops: Vec<Op>,
@@ -237,6 +245,96 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// the current transform, None when there is none (or it is the identity)
+    fn cur_xf(&self) -> Option<Transform> {
+        self.xf.last().copied().filter(|t| !t.is_identity())
+    }
+    /// logical transform -> device transform
+    fn dev(&self, t: Transform) -> Transform {
+        let s = self.scale;
+        Transform::from_scale(s, s).pre_concat(t).pre_concat(Transform::from_scale(1.0 / s, 1.0 / s))
+    }
+    /// a logical rect through the current transform, as its bounding box (areas, hover, clips)
+    fn map_rect(&self, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+        let Some(t) = self.cur_xf() else { return (x, y, w, h) };
+        let mut pts = [
+            tiny_skia::Point::from_xy(x, y),
+            tiny_skia::Point::from_xy(x + w, y),
+            tiny_skia::Point::from_xy(x, y + h),
+            tiny_skia::Point::from_xy(x + w, y + h),
+        ];
+        t.map_points(&mut pts);
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for p in pts {
+            x0 = x0.min(p.x);
+            y0 = y0.min(p.y);
+            x1 = x1.max(p.x);
+            y1 = y1.max(p.y);
+        }
+        (x0, y0, x1 - x0, y1 - y0)
+    }
+    /// record a drawing op, applying the current transform: shapes and rects get their geometry
+    /// transformed (exact), text and images become a Layer drawn with the transform
+    fn push_op(&mut self, op: Op) {
+        let Some(t) = self.cur_xf() else {
+            self.ops.push(op);
+            return;
+        };
+        let s = self.scale;
+        let dt = self.dev(t);
+        // stroke widths follow the transform's (area) scale
+        let k = (t.sx * t.sy - t.kx * t.ky).abs().sqrt();
+        match op {
+            Op::Rect { x, y, w, h, c } => {
+                if let Some(r) = Rect::from_xywh(x * s, y * s, w * s, h * s)
+                    && let Some(path) = PathBuilder::from_rect(r).transform(dt) {
+                        self.ops.push(Op::Shape { path, c, stroke: 0.0, grad: None, style: None });
+                    }
+            }
+            Op::Shape { path, c, stroke, grad, style } => {
+                let Some(path) = path.transform(dt) else { return };
+                let grad = grad.map(|g| {
+                    let mut pts = [tiny_skia::Point::from_xy(g.p0.0, g.p0.1), tiny_skia::Point::from_xy(g.p1.0, g.p1.1)];
+                    dt.map_points(&mut pts);
+                    Rc::new(Grad { p0: (pts[0].x, pts[0].y), p1: (pts[1].x, pts[1].y), stops: g.stops.clone() })
+                });
+                let style = style.map(|st| {
+                    let mut st = (*st).clone();
+                    if let Some((d, o)) = &mut st.dash {
+                        d.iter_mut().for_each(|v| *v *= k);
+                        *o *= k;
+                    }
+                    Rc::new(st)
+                });
+                self.ops.push(Op::Shape { path, c, stroke: stroke * k, grad, style });
+            }
+            Op::Text { x, y, key, c } => {
+                let (w, h) = self.measure(&key);
+                // italics and accents can reach a little outside the line box
+                let pad = 3.0;
+                // scaled up: rasterise the glyphs at the final size (the layer is k times larger and
+                // drawn shrunk by k) instead of magnifying 1x glyphs
+                let up = k.clamp(1.0, 8.0);
+                let mut key = key;
+                if up > 1.01 {
+                    key.size = (key.size as f32 * up).round() as u32;
+                    key.wrap = (key.wrap as f32 * up).round() as u32;
+                }
+                let lw = ((w + 2.0 * pad) * s * up).ceil().max(1.0) as u32;
+                let lh = ((h + 2.0 * pad) * s * up).ceil().max(1.0) as u32;
+                let lt = dt.pre_concat(Transform::from_translate((x - pad) * s, (y - pad) * s)).pre_concat(Transform::from_scale(1.0 / up, 1.0 / up));
+                // inner positions are logical at the frame's scale: pre-multiply by `up` so x * s lands right
+                self.ops.push(Op::Layer { ops: vec![Op::Text { x: pad * up, y: pad * up, key, c }], t: lt, w: lw, h: lh });
+            }
+            Op::Image { x, y, w, h, img, opacity, cover, radius } => {
+                let lw = (w * s).ceil().max(1.0) as u32;
+                let lh = (h * s).ceil().max(1.0) as u32;
+                let lt = dt.pre_concat(Transform::from_translate(x * s, y * s));
+                self.ops.push(Op::Layer { ops: vec![Op::Image { x: 0.0, y: 0.0, w, h, img, opacity, cover, radius }], t: lt, w: lw, h: lh });
+            }
+            other => self.ops.push(other),
+        }
+    }
     fn key(&self, s: &str, opts: &Option<Table>) -> Key {
         let t = self.text.borrow();
         let family = opts
@@ -303,7 +401,7 @@ impl UserData for Frame {
 
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_method_mut("rect", |_, this, (x, y, w, h, c): (f32, f32, f32, f32, Value)| {
-            this.ops.push(Op::Rect { x, y, w, h, c: color_of(c) });
+            this.push_op(Op::Rect { x, y, w, h, c: color_of(c) });
             Ok(())
         });
         // ui:text(x, y, s, {color, font, size, bold, maxw}) -> width
@@ -314,7 +412,7 @@ impl UserData for Frame {
             }
             let c = opts.as_ref().map(|o| color_of(o.get("color").unwrap_or(Value::Nil))).unwrap_or([255; 4]);
             let (w, _) = this.measure(&key);
-            this.ops.push(Op::Text { x, y, key, c });
+            this.push_op(Op::Text { x, y, key, c });
             Ok(w)
         });
         // ui:rrect(x, y, w, h, radius, color | gradient, stroke_width?)
@@ -324,7 +422,7 @@ impl UserData for Frame {
             let inset = sw * s / 2.0;
             let grad = if let Value::Table(t) = &c { grad_of(t, x * s, y * s, w * s, h * s) } else { None };
             if let Some(path) = rrect_path(x * s + inset, y * s + inset, w * s - 2.0 * inset, h * s - 2.0 * inset, r * s) {
-                this.ops.push(Op::Shape { path, c: color_of(c), stroke: sw * s, grad, style: None });
+                this.push_op(Op::Shape { path, c: color_of(c), stroke: sw * s, grad, style: None });
             }
             Ok(())
         });
@@ -333,7 +431,7 @@ impl UserData for Frame {
             let s = this.scale;
             let grad = grad_of(&g, x * s, y * s, w * s, h * s);
             if let Some(path) = rrect_path(x * s, y * s, w * s, h * s, r.unwrap_or(0.0) * s) {
-                this.ops.push(Op::Shape { path, c: [0; 4], stroke: 0.0, grad, style: None });
+                this.push_op(Op::Shape { path, c: [0; 4], stroke: 0.0, grad, style: None });
             }
             Ok(())
         });
@@ -342,7 +440,7 @@ impl UserData for Frame {
             let s = this.scale;
             if let Some(path) = tiny_skia::PathBuilder::from_circle(cx * s, cy * s, r * s) {
                 let grad = if let Value::Table(t) = &c { grad_of(t, (cx - r) * s, (cy - r) * s, 2.0 * r * s, 2.0 * r * s) } else { None };
-                this.ops.push(Op::Shape { path, c: color_of(c), stroke: sw.unwrap_or(0.0) * s, grad, style: None });
+                this.push_op(Op::Shape { path, c: color_of(c), stroke: sw.unwrap_or(0.0) * s, grad, style: None });
             }
             Ok(())
         });
@@ -359,7 +457,7 @@ impl UserData for Frame {
                 pb.line_to(p[0] * s, p[1] * s);
             }
             if let Some(path) = pb.finish() {
-                this.ops.push(Op::Shape { path, c: color_of(c), stroke: w.unwrap_or(1.0).max(0.1) * s, grad: None, style: None });
+                this.push_op(Op::Shape { path, c: color_of(c), stroke: w.unwrap_or(1.0).max(0.1) * s, grad: None, style: None });
             }
             Ok(())
         });
@@ -388,7 +486,7 @@ impl UserData for Frame {
                 // no options: a 1 px white outline, like an SVG with stroke but no fill
                 let s = this.scale;
                 let Some(path) = path.transform(Transform::from_scale(s, s)) else { return Ok(()) };
-                this.ops.push(Op::Shape { path, c: [255; 4], stroke: s, grad: None, style: Some(Rc::new(svg_style())) });
+                this.push_op(Op::Shape { path, c: [255; 4], stroke: s, grad: None, style: Some(Rc::new(svg_style())) });
                 return Ok(());
             };
             push_path(this, path, &o);
@@ -437,7 +535,7 @@ impl UserData for Frame {
                 this.images.borrow_mut().get(&src, px)
             };
             if let Some(img) = img {
-                this.ops.push(Op::Image { x, y, w, h, img, opacity, cover, radius });
+                this.push_op(Op::Image { x, y, w, h, img, opacity, cover, radius });
                 Ok(true)
             } else {
                 Ok(false)
@@ -445,6 +543,7 @@ impl UserData for Frame {
         });
         // ui:push_clip(x, y, w, h): clip to the intersection with the current clip
         m.add_method_mut("push_clip", |_, this, (x, y, w, h): (f32, f32, f32, f32)| {
+            let (x, y, w, h) = this.map_rect(x, y, w, h);
             let r = match this.clip {
                 None => [x, y, w.max(0.0), h.max(0.0)],
                 Some([cx, cy, cw, ch]) => {
@@ -473,8 +572,39 @@ impl UserData for Frame {
             this.ops.push(Op::Clip(r));
             Ok(())
         });
+        // ui:push_transform{translate = {dx, dy}, rotate = deg, scale = s | {sx, sy}, origin = {ox, oy}} /
+        // ui:pop_transform(): affine transforms for everything drawn in between (QML `rotation`, `scale`,
+        // `transform`). Rotation and scale happen around `origin` (default 0, 0). Shapes stay vector-exact;
+        // text and images are drawn through a small layer. Input areas, hover tests and clips use the
+        // transformed rect's bounding box.
+        m.add_method_mut("push_transform", |_, this, o: Table| {
+            let num = |k: &str| o.get::<Option<f32>>(k).ok().flatten().filter(|v| v.is_finite());
+            let pair = |k: &str| -> Option<(f32, f32)> {
+                let t = o.get::<Option<Table>>(k).ok().flatten()?;
+                let a = t.get::<Option<f32>>(1).ok().flatten().or(t.get::<Option<f32>>("x").ok().flatten())?;
+                let b = t.get::<Option<f32>>(2).ok().flatten().or(t.get::<Option<f32>>("y").ok().flatten())?;
+                (a.is_finite() && b.is_finite()).then_some((a, b))
+            };
+            let (tx, ty) = pair("translate").unwrap_or((0.0, 0.0));
+            let (ox, oy) = pair("origin").unwrap_or((0.0, 0.0));
+            let (sx, sy) = pair("scale").or_else(|| num("scale").map(|v| (v, v))).unwrap_or((1.0, 1.0));
+            let rot = num("rotate").unwrap_or(0.0);
+            let local = Transform::from_translate(tx + ox, ty + oy)
+                .pre_concat(Transform::from_rotate(rot))
+                .pre_concat(Transform::from_scale(sx, sy))
+                .pre_concat(Transform::from_translate(-ox, -oy));
+            let cur = this.xf.last().copied().unwrap_or_default();
+            this.xf.push(cur.pre_concat(local));
+            Ok(())
+        });
+        m.add_method_mut("pop_transform", |_, this, ()| {
+            this.xf.pop();
+            Ok(())
+        });
         // ui:area(x, y, w, h, {click=fn(btn), wheel=fn(dir), key=...})
         m.add_method_mut("area", |lua, this, (x, y, w, h, t): (f32, f32, f32, f32, Table)| {
+            // under a transform: its bounding box (exact for translate / scale)
+            let (x, y, w, h) = this.map_rect(x, y, w, h);
             // hidden parts of an area (outside ui:clip) don't take input
             let (mut x, mut y, mut w, mut h) = (x, y, w, h);
             if let Some([cx, cy, cw, ch]) = this.clip {
@@ -499,6 +629,7 @@ impl UserData for Frame {
         // ui:pointer() -> x, y (panel coordinates) or nil when the pointer is elsewhere
         m.add_method("pointer", |_, this, ()| Ok((this.mouse.map(|m| m.0), this.mouse.map(|m| m.1))));
         m.add_method("hover", |_, this, (x, y, w, h): (f32, f32, f32, f32)| {
+            let (x, y, w, h) = this.map_rect(x, y, w, h);
             Ok(this.mouse.is_some_and(|(mx, my)| mx >= x && my >= y && mx < x + w && my < y + h))
         });
     }
@@ -588,6 +719,7 @@ pub fn op_bounds(ops: &[Op], s: f32, text: &mut Text, pw: i32, ph: i32) -> Vec<O
                     ((x + w) * s).ceil() as i32 + 2,
                     ((y + h) * s).ceil() as i32 + 2,
                 ],
+                Op::Layer { t, w, h, .. } => layer_box(t, *w, *h),
                 Op::Shape { path, stroke, .. } => {
                     let b = path.bounds();
                     let e = stroke * 2.0 + 1.0; // miter tips reach up to 2x the width (limit 4);
@@ -693,6 +825,43 @@ pub fn diff(old: &[Op], ob: &[Option<IRect>], new: &[Op], nb: &[Option<IRect>], 
 }
 
 /// Draw `ops` into `pix`, whose top-left is at device pixel `off`. With
+/// Device bounding box of a layer drawn with `t` (+1 px for bilinear edges).
+fn layer_box(t: &Transform, w: u32, h: u32) -> IRect {
+    let mut pts = [
+        tiny_skia::Point::from_xy(0.0, 0.0),
+        tiny_skia::Point::from_xy(w as f32, 0.0),
+        tiny_skia::Point::from_xy(0.0, h as f32),
+        tiny_skia::Point::from_xy(w as f32, h as f32),
+    ];
+    t.map_points(&mut pts);
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for p in pts {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    }
+    [x0.floor() as i32 - 1, y0.floor() as i32 - 1, x1.ceil() as i32 + 1, y1.ceil() as i32 + 1]
+}
+
+/// Draw something anti-aliased (a shape or a transformed layer) whose bounds in this pixmap are `sb`,
+/// honouring the clip: straight into the pixmap when it lies inside the clip (or there is none),
+/// otherwise rasterised into a scratch pixmap the size of its visible part and blended in. The
+/// choice depends only on the bounds against the clip cut to the panel, so partial and full redraws
+/// rasterise it identically. `draw` gets the pixmap and the device -> pixmap translation.
+fn clipped(pix: &mut PixmapMut, sb: IRect, uclip: Option<IRect>, panel: IRect, f: (f32, f32), draw: &mut dyn FnMut(&mut PixmapMut, Transform)) {
+    match uclip {
+        None => draw(pix, Transform::from_translate(-f.0, -f.1)),
+        Some(u) if isect(sb, panel).is_none_or(|v| isect(v, u) == Some(v)) => draw(pix, Transform::from_translate(-f.0, -f.1)),
+        Some(u) => {
+            let Some(r) = isect(sb, u) else { return };
+            let Some(mut tmp) = Pixmap::new((r[2] - r[0]) as u32, (r[3] - r[1]) as u32) else { return };
+            draw(&mut tmp.as_mut(), Transform::from_translate(-f.0 - r[0] as f32, -f.1 - r[1] as f32));
+            pix.draw_pixmap(r[0], r[1], tmp.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+        }
+    }
+}
+
 fn shape_into(pix: &mut PixmapMut, path: &tiny_skia::Path, p: &Paint, stroke: f32, style: Option<&Style>, t: Transform) {
     if stroke > 0.0 {
         let mut st = tiny_skia::Stroke { width: stroke, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
@@ -754,21 +923,17 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
                     (b.right() + e).ceil() as i32 - off.0,
                     (b.bottom() + e).ceil() as i32 - off.1,
                 ];
-                match uclip {
-                    // inside the clip (or none): straight into the buffer
-                    None => shape_into(pix, path, &p, *stroke, style.as_deref(), Transform::from_translate(-fx, -fy)),
-                    Some(u) if isect(sb, panel).is_none_or(|v| isect(v, u) == Some(v)) => {
-                        shape_into(pix, path, &p, *stroke, style.as_deref(), Transform::from_translate(-fx, -fy))
-                    }
-                    // cut by the clip: rasterise the visible part in a scratch pixmap, then blend it in
-                    Some(u) => {
-                        let Some(r) = isect(sb, u) else { continue };
-                        let Some(mut tmp) = Pixmap::new((r[2] - r[0]) as u32, (r[3] - r[1]) as u32) else { continue };
-                        let t = Transform::from_translate(-fx - r[0] as f32, -fy - r[1] as f32);
-                        shape_into(&mut tmp.as_mut(), path, &p, *stroke, style.as_deref(), t);
-                        pix.draw_pixmap(r[0], r[1], tmp.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
-                    }
-                }
+                clipped(pix, sb, uclip, panel, (fx, fy), &mut |px, t| shape_into(px, path, &p, *stroke, style.as_deref(), t));
+            }
+            Op::Layer { ops: inner, t: lt, w, h } => {
+                let Some(mut lp) = Pixmap::new(*w, *h) else { continue };
+                paint(inner, s, text, &mut lp.as_mut(), (0, 0), [0, 0, *w as i32, *h as i32], None);
+                let bx = layer_box(lt, *w, *h);
+                let sb = [bx[0] - off.0, bx[1] - off.1, bx[2] - off.0, bx[3] - off.1];
+                let paint_px = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+                clipped(pix, sb, uclip, panel, (fx, fy), &mut |px, t| {
+                    px.draw_pixmap(0, 0, lp.as_ref(), &paint_px, t.pre_concat(*lt), None)
+                });
             }
             Op::Rect { x, y, w, h, c } => {
                 let x0 = ((x * s).round() as i32 - off.0).max(clip[0]);
@@ -983,7 +1148,7 @@ pub fn render_with_opacity(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut
         // too, so the pixmap also covers every such shape completely.)
         let mut far: Option<[i32; 2]> = None;
         for (o, b) in frame.ops.iter().zip(bounds) {
-            let aa_path = matches!(o, Op::Shape { .. }) || matches!(o, Op::Image { radius, .. } if *radius > 0.0);
+            let aa_path = matches!(o, Op::Shape { .. } | Op::Layer { .. }) || matches!(o, Op::Image { radius, .. } if *radius > 0.0);
             if let (true, Some(b)) = (aa_path, b)
                 && isect(*b, t).is_some() {
                     let f = far.unwrap_or([t[2], t[3]]);
@@ -1072,6 +1237,7 @@ mod tests {
             down: false,
             clip: None,
             clip_stack: vec![],
+            xf: vec![],
             ime_cursor: None,
             ops,
             areas: vec![],
@@ -1170,6 +1336,7 @@ mod tests {
                 }
                 Op::Clip(r) => Op::Clip(*r),
                 Op::Shape { path, c, stroke, grad, style } => Op::Shape { path: path.clone(), c: *c, stroke: *stroke, grad: grad.clone(), style: style.clone() },
+                Op::Layer { ops, t, w, h } => Op::Layer { ops: bar_clone(ops), t: *t, w: *w, h: *h },
             })
             .collect()
     }
@@ -1217,7 +1384,20 @@ mod tests {
             let mk = |rnd: &mut dyn FnMut(u32) -> u32| -> Op {
                 let (x, y) = (rnd(380) as f32, rnd(20) as f32);
                 let c = [rnd(256) as u8, rnd(256) as u8, rnd(256) as u8, [255, 128, 40][rnd(3) as usize]];
-                match rnd(8) {
+                match rnd(9) {
+                    // ui:push_transform: rotated / scaled text or image layers
+                    8 => {
+                        let inner = if rnd(2) == 0 {
+                            txt(3.0, 3.0, words[rnd(words.len() as u32) as usize], scale, c)
+                        } else {
+                            Op::Image { x: 0.0, y: 0.0, w: 12.0, h: 12.0, img: img(), opacity: 1.0, cover: false, radius: 0.0 }
+                        };
+                        let (lw, lh) = ((60.0 * scale).ceil() as u32, (20.0 * scale).ceil() as u32);
+                        let t = Transform::from_translate(x * scale, y * scale)
+                            .pre_concat(Transform::from_rotate([0.0, 90.0, -30.0, 12.5][rnd(4) as usize]))
+                            .pre_concat(Transform::from_scale([1.0, 1.5, 0.75][rnd(3) as usize], 1.0));
+                        Op::Layer { ops: vec![inner], t, w: lw, h: lh }
+                    }
                     0 => Op::Rect { x, y, w: rnd(60) as f32 + 0.5, h: rnd(20) as f32, c },
                     1 => {
                         let mut t = txt(x, y - 4.0, words[rnd(words.len() as u32) as usize], scale, c);
@@ -1312,6 +1492,7 @@ mod tests {
             Op::Image { x, y, cover, radius, .. } => format!("img {x} {y} cover={cover} r={radius}"),
             Op::Clip(c) => format!("clip {c:?}"),
             Op::Shape { path, c, stroke, grad, style } => format!("shape {:?} {c:?} stroke {stroke} grad {} style {:?}", path.bounds(), grad.is_some(), style),
+            Op::Layer { ops, t, w, h } => format!("layer {w}x{h} {t:?} [{}]", ops.iter().map(desc).collect::<Vec<_>>().join("; ")),
         }
     }
 
@@ -1391,6 +1572,59 @@ mod tests {
         assert_eq!(clips[6].unwrap()[2], 0.0);
         let a: Vec<[f32; 4]> = f.areas.iter().map(|a| [a.x, a.y, a.w, a.h]).collect();
         assert_eq!(a, vec![[50.0, 10.0, 60.0, 20.0], [10.0, 10.0, 100.0, 50.0], [0.0, 0.0, 5.0, 5.0]]);
+    }
+
+    #[test]
+    fn transforms() {
+        let lua = mlua::Lua::new();
+        let ud = lua.create_userdata(frame(vec![], 2.0)).unwrap();
+        lua.globals().set("ui", ud.clone()).unwrap();
+        lua.load(
+            r##"
+            ui:rect(0, 0, 10, 10, "#ff0000")                           -- 1: untransformed: stays a Rect
+            ui:push_transform{ translate = {100, 0} }
+            ui:rect(0, 0, 10, 10, "#ff0000")                           -- 2: a Shape at x 100..110 (200..220 device)
+            ui:push_transform{ rotate = 90, origin = {5, 5} }
+            ui:rrect(0, 0, 10, 4, 1, "#00ff00")                        -- 3: rotated 90° about (5, 5): x 6..10, y 0..10
+            ui:area(0, 0, 10, 4, {})                                   -- area: bounding box, translated
+            ui:text(0, 0, "hi", {})                                    -- 4: a Layer
+            ui:pop_transform()
+            ui:push_transform{ scale = 2 }
+            ui:circle(5, 5, 5, "#0000ff", 1)                           -- 5: stroke width doubles too
+            ui:pop_transform()
+            ui:pop_transform()
+            ui:pop_transform()                                         -- extra pop: harmless
+            ui:rect(0, 0, 1, 1, "#ffffff")                             -- 6: plain again
+            ui:push_transform{ scale = {1, -1}, translate = {0, 50} }   -- flip
+            ui:image(0, 0, 8, 8, "nope")                               -- no image: nothing
+            ui:pop_transform()
+            "##,
+        )
+        .exec()
+        .unwrap();
+        let f = ud.take::<Frame>().unwrap();
+        assert_eq!(f.ops.len(), 6, "{:?}", f.ops.iter().map(tests::desc).collect::<Vec<_>>());
+        assert!(matches!(f.ops[0], Op::Rect { .. }));
+        let Op::Shape { path, .. } = &f.ops[1] else { panic!("shape") };
+        let b = path.bounds();
+        assert!((b.left() - 200.0).abs() < 1e-3 && (b.right() - 220.0).abs() < 1e-3, "{b:?}");
+        let Op::Shape { path, .. } = &f.ops[2] else { panic!("shape") };
+        let b = path.bounds();
+        // device px (scale 2): x 100 + 6..10 -> 212..220, y 0..10 -> 0..20
+        assert!((b.left() - 212.0).abs() < 0.01 && (b.right() - 220.0).abs() < 0.01 && b.top().abs() < 0.01 && (b.bottom() - 20.0).abs() < 0.01, "{b:?}");
+        assert!(matches!(&f.ops[3], Op::Layer { ops, .. } if ops.len() == 1 && matches!(ops[0], Op::Text { .. })));
+        let Op::Shape { stroke, .. } = &f.ops[4] else { panic!("circle") };
+        assert!((stroke - 4.0).abs() < 1e-4, "1 px * scale 2 * device 2 = {stroke}");
+        assert!(matches!(f.ops[5], Op::Rect { .. }));
+        let a = &f.areas[0];
+        assert!((a.x - 106.0).abs() < 1e-3 && (a.w - 4.0).abs() < 1e-3 && a.y.abs() < 1e-3 && (a.h - 10.0).abs() < 1e-3, "{} {} {} {}", a.x, a.y, a.w, a.h);
+        // a frame with a rotated text layer renders, and its damage matches a full redraw (check() asserts)
+        let t = Transform::from_translate(40.0, 2.0).pre_concat(Transform::from_rotate(30.0));
+        let layer = Op::Layer { ops: vec![txt(3.0, 3.0, "rotated", 1.0, [255, 255, 255, 255])], t, w: 70, h: 20 };
+        let base = vec![Op::Rect { x: 0.0, y: 0.0, w: 400.0, h: 26.0, c: [10, 10, 20, 255] }];
+        let mut new = bar_clone(&base);
+        new.push(layer);
+        check(base, new, 1.0);
     }
 
     #[test]

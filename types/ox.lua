@@ -53,6 +53,11 @@ function UI:gradient(x, y, w, h, g, radius) end
 function UI:circle(cx, cy, r, c, stroke) end
 ---@param pts number[] x1, y1, x2, y2, ...
 function UI:polyline(pts, c, width) end
+--- Affine transform for everything drawn until pop_transform (nests). Rotation in degrees, clockwise;
+--- rotate / scale around `origin`. Areas, hover and push_clip use the transformed bounding box.
+---@param t {translate?: number[], rotate?: number, scale?: number|number[], origin?: number[]}
+function UI:push_transform(t) end
+function UI:pop_transform() end
 ---@class ox.PathOpts
 ---@field fill? ox.Paint
 ---@field stroke? ox.Paint

@@ -934,6 +934,7 @@ impl App {
             down,
             clip: None,
             clip_stack: vec![],
+            xf: vec![],
             ime_cursor: None,
             ops: vec![],
             areas: vec![],

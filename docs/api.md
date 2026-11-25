@@ -149,6 +149,7 @@ counts as a change.
 | `ui:text(x, y, s, opts) -> w` | text at top-left `x,y`; returns width |
 | `ui:measure(s, opts) -> w, h` | size without drawing |
 | `ui:image(x, y, w, h, src, {cover, opacity, cache}) -> ok` | icon name, file path, `file://` URL, or `ox.argb` key; SVG/PNG/JPEG/WebP. Default fit is *contain*; `cover = true` crops to fill; `radius = r` rounds the corners (r = w/2: circle avatar). Cover images are not cached (use them in `lazy` panels); `cache = true` keeps one, e.g. for a lock screen wallpaper |
+| `ui:push_transform{translate = {dx, dy}, rotate = deg, scale = s \| {sx, sy}, origin = {ox, oy}}` / `ui:pop_transform()` | affine transforms for everything drawn in between (QML `rotation`, `scale`, `transform`), nesting; rotation / scale happen around `origin`. Shapes and paths stay vector-exact; text and images go through a small layer (text is rasterised at the final scale). Areas, `ui:hover` and `ui:push_clip` use the transformed rect's bounding box (exact for translate / scale); handler coordinates stay in panel pixels |
 | `ui:clip(x, y, w, h)` / `ui:clip()` | set / clear the clip rectangle (absolute; areas are clipped too) |
 | `ui:push_clip(x, y, w, h)` / `ui:pop_clip()` | nested clipping: intersect with the current clip / restore the previous one |
 | `ui:area(x, y, w, h, handlers)` | pointer handlers, see below |

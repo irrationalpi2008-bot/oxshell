@@ -148,6 +148,12 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [ ] `ox.menu` keyboard mnemonics (`&File` style underline + Alt+letter)
 - [x] clippy `--fix` pass (collapsible ifs etc., 53+/78- lines in 8 files): tests, damage fuzz, regress and examples unchanged
 
+- [ ] Remaining clippy lints (11: too-many-arguments, complex types) — refactor only where it clarifies
+- [ ] `ox.tabbar` keyboard reorder (Ctrl+Left/Right) and `ox.list` Alt+Up/Down reorder
+- [ ] Menu: `ox.menu` radio groups (`radio = "group"` items with exclusive checkmarks)
+- [ ] `ox.splitter(ui, x, y, w, h, st, {vertical})`: draggable divider between two panes (QML SplitView)
+- [ ] `ox.image` viewer helper: fit / zoom / pan with wheel and drag
+
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.
 2. Use `ox.list` / `ox.table` in the termshell launcher and the tutorial launcher (replaces hand-rolled scrolling).

@@ -35,6 +35,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `Text.textFormat: RichText` | `ox.markup(ui, x, y, "<b>…</b>")`, `ox.spans` |
 | `Image` / `IconImage` | `ui:image(x, y, w, h, path_or_icon, { cover, radius })` |
 | `RowLayout` / `ColumnLayout` | `ox.row` / `ox.col` (`grow`, `spacing`, `padding`, `align`) |
+| `GridLayout` / `Flow` | `ox.grid` (`cols`, `col_w`) / `ox.flow` (wraps) |
 | `MouseArea { onClicked; onWheel; hoverEnabled }` | `ui:area(x, y, w, h, { click, wheel, drag, release })`, `ui:hover(...)` |
 | `cursorShape: Qt.PointingHandCursor` | automatic over clickable areas, or `cursor = "text"` |
 | `Flickable` / `ScrollView` | `ox.scroll(ui, x, y, w, h, content_h, state, draw)` |
@@ -42,7 +43,12 @@ if it isn't drawn this frame, it doesn't exist.
 | `Menu` / `MenuItem` / `MenuSeparator` | `ox.menu{ parent, items }` + `m:open(rect)` |
 | `ToolTip` | `ox.tooltip(ui, x, y, w, h, text, { parent = panel })`, or `tooltip =` on `ox.hbox` items |
 | `TextField` / `TextInput` | `ox.textfield` + `ox.textedit` (+ `ox.textedit_ime` for input methods) |
-| `Slider`, `Switch`, `Button`, `ProgressBar` | `ox.slider`, `ox.toggle`, `ox.button`, `ox.progress` |
+| `TextArea` | `ox.textarea` + `ox.textedit(…, { multiline = true })` |
+| `ComboBox` | `ox.dropdown(ui, x, y, w, h, st, { parent, items })` |
+| `CheckBox` / `RadioButton` | `ox.checkbox` / `ox.radio` |
+| `SpinBox` / `TabBar` | `ox.spinbox` / `ox.tabbar` |
+| `Dialog` / `Popup { modal: true }` | `ox.dialog(ui, { title, text, buttons })` + `ox.dialog_key` |
+| `Slider` (also `orientation: Vertical`), `Switch`, `Button`, `ProgressBar` | `ox.slider` (`vertical = true`), `ox.toggle`, `ox.button`, `ox.progress` |
 | `layer.effect: DropShadow` | `ox.shadow(ui, ...)` before the box |
 | background blur (Hyprland `layerrule = blur`) | `blur = true` on the panel (ext-background-effect, e.g. niri) |
 | `ClippingRectangle` | `ui:push_clip` / `ui:pop_clip` (rectangular), `{radius}` on images |
@@ -62,7 +68,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `UPower` | `require("ox.upower")` |
 | `Pipewire` | `require("ox.audio")` (through pactl) |
 | `Bluetooth`, `Networking` | `require("ox.bluetooth")`, `require("ox.network")` (state + actions) |
-| `Hyprland` / `I3` IPC | `require("ox.hyprland")`, `require("ox.niri")`, or generic `ox.workspaces()` |
+| `Hyprland` / `I3` IPC | `require("ox.hyprland")`, `require("ox.sway")` (i3/sway), `require("ox.niri")`, or generic `ox.workspaces()` |
 | `ToplevelManager` | `ox.toplevels()`, `ox.toplevel(id, action)` |
 | `WlSessionLock` + `PamContext` | `ox.lock{ draw, key }`, `ox.authenticate`, `ox.unlock` |
 | `Greetd` | `ox.greetd`, `require("ox.greeter")` |

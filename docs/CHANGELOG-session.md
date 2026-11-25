@@ -190,3 +190,13 @@ trait; op list, diff and damage stay), EGL/GLES sketch (scissor clips, SDF
 shapes, glyph atlas, buffer-age damage), RAM cost, `gpu` cargo feature +
 per-panel `renderer = "gpu"` opt-in. Recommendation: only for large animated
 surfaces. No code.
+
+# Marathon session (2026-11-25, 6 h)
+
+## Pointer tests
+
+`src/bin/oxtest.rs` + `contrib/nested.sh pointer ...`: a virtual pointer
+(zwlr_virtual_pointer_v1) in the nested compositor. The binary refuses to run
+unless OXTEST_DISPLAY == WAYLAND_DISPLAY, which only nested.sh sets. Verified
+on examples/widgets: hover highlight, button clicks, slider drag, toggle,
+wheel on slider, text-field drag selection, scroll-box wheel.

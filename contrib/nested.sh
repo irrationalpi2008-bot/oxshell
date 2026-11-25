@@ -5,6 +5,8 @@
 #   contrib/nested.sh run <args...>    # oxshell <args> inside it (bg); prints PID
 #   contrib/nested.sh msg <args...>    # oxshell <args> msg ... against the nested instance
 #   contrib/nested.sh shot <file.png>  # grim screenshot of the nested output
+#   contrib/nested.sh pointer <cmd...> # virtual pointer in the nested output: move X Y,
+#                                      # click X Y [btn], drag X1 Y1 X2 Y2 [steps], wheel X Y up|down [n]
 #   contrib/nested.sh stop             # kill nested niri (and everything in it)
 #
 # Isolation: oxshell gets its own XDG_RUNTIME_DIR (IPC sockets), a private
@@ -73,6 +75,12 @@ msg)
   shift; load
   env XDG_RUNTIME_DIR="$SB/run" "$BIN" "$@"
   ;;
+pointer)
+  # virtual pointer inside the nested compositor only (see src/bin/oxtest.rs)
+  shift; load
+  ext=$(NIRI_SOCKET="$NESTED_NIRI" niri msg -j outputs | python3 -c 'import json,sys; o=next(iter(json.load(sys.stdin).values()))["logical"]; print("%dx%d" % (o["width"], o["height"]))')
+  WAYLAND_DISPLAY="$NESTED_WL" OXTEST_DISPLAY="$NESTED_WL" OXTEST_EXTENT="$ext" "$(dirname "$BIN")/oxtest" "$@"
+  ;;
 shot)
   load
   WAYLAND_DISPLAY="$NESTED_WL" grim "${2:-$SB/shot.png}"
@@ -84,5 +92,5 @@ stop)
   rm -f "$envfile"
   ;;
 *)
-  sed -n 2,13p "$0"; exit 2 ;;
+  sed -n 2,15p "$0"; exit 2 ;;
 esac

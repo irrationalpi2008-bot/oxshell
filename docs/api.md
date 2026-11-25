@@ -326,6 +326,13 @@ on_link })` renders Markdown (`Text.MarkdownText`): ATX / setext headings, parag
 from the freedesktop sound theme (names fall back by dropping the last dash part) or a file, through
 `pw-play` / `paplay` / `aplay` (QtMultimedia `SoundEffect`); `ox.sound_file(name)` only looks it up.
 
+**Flickable.** `ox.flick(ui, x, y, w, h, content_w, content_h, st, draw(ui, cx, cy), { step, drag = true, kinetic =
+true, bars = true, redraw })` scrolls content larger than the view in both directions (QML `Flickable`): the wheel
+scrolls vertically, Shift+wheel or a horizontal wheel / touchpad sideways (with only horizontal overflow the plain
+wheel scrolls sideways), dragging the background pans and a fast release keeps gliding, both scroll bars drag.
+`st = { x, y }`; `ox.flick_to(st, x, y)`, `ox.flick_stop(st)`. Area `scroll` handlers get the modifier table as a
+6th argument.
+
 **Grid and tree views.** `ox.gridview(ui, x, y, w, h, items, st, { cell_w = 96, cell_h = 96, cols, spacing,
 fill = true, draw_cell, on_activate, double_click, empty })` is a virtualised grid (QML `GridView`); the default
 cell draws `item.image` (cover) or `item.icon` above `item.label`. `ox.gridview_key(st, items, name, { on_activate })`

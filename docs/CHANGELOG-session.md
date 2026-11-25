@@ -1117,3 +1117,5 @@ Shapes honour the clip. Before, `rrect` / `circle` / `polyline` / gradients igno
 
 `ox.gridview` + `ox.gridview_key` (virtualised cells, columns fit or fixed, stretched cells, keyboard by cell / row / page, view follows the selection) and `ox.tree` + `ox.tree_key` + `ox.tree_rows` (expand / collapse with the arrow, lazy children asked once, selection by key so it survives rows moving, Right / Left enter / leave like Qt). Checked live: a launcher grid of the real `ox.apps` entries and a lazy directory tree, both driven by keys. Tests: 90.
 
+`ox.flick` (QML Flickable): 2D content, wheel / Shift+wheel / touchpad on both axes, background drag-to-pan with a kinetic fling (exponential decay, no fling when the pointer rested before release), two draggable bars, `ox.flick_to` / `ox.flick_stop`. Area `scroll` handlers now get the modifiers too. Checked live (wheel 3 notches + drag → exactly 200, 220). Tests: 91.
+

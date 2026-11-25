@@ -1162,7 +1162,8 @@ impl App {
             .find_map(|a| frame::handler(&self.lua, a, "scroll"));
         if let Some(f) = f {
             self.panels[i].dirty = true;
-            self.call(&f, (dx, dy, notched, mx, my));
+            let mods = self.mods_table();   // Shift+wheel scrolls sideways in ox.flick
+            self.call(&f, (dx, dy, notched, mx, my, mods));
         }
     }
 

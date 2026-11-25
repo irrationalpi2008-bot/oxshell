@@ -4647,6 +4647,56 @@ Sub
     }
 
     #[test]
+    fn flickable() {
+        let l = lua();
+        l.load(
+            r##"
+            local now = 0
+            function ox.now() return now end
+            local areas = {}
+            local ui = { w = 300, h = 300 }
+            function ui:rect() end  function ui:rrect() end  function ui:text() end
+            function ui:push_clip() end  function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, y = y, w = w, h = h, t = t } end
+            local st = {}
+            local origin
+            local function draw(cw, ch) areas = {}; ox.flick(ui, 0, 0, 200, 100, cw or 1000, ch or 500, st, function(ui, cx, cy) origin = { cx, cy } end) end
+            draw()
+            assert(#areas == 3, "background + two bars")
+            local bg = areas[1].t
+            -- wheel down 2 notches, then shift+wheel scrolls sideways
+            bg.scroll(0, 2, true, 0, 0, {}); assert(st.y == 80 and st.x == 0)
+            bg.scroll(0, 1, true, 0, 0, { shift = true }); assert(st.x == 40 and st.y == 80)
+            bg.scroll(25, 0, false); assert(st.x == 65, "touchpad pixels")
+            draw(); assert(origin[1] == -65 and origin[2] == -80)
+            -- clamped to the content: 1000 - (200 - 8) and 500 - (100 - 8)
+            bg.scroll(0, 1000, true); bg.scroll(1000, 0, true); assert(st.x == 808 and st.y == 408, st.x .. "," .. st.y)
+            -- drag pans opposite to the pointer; a slow release doesn't fling
+            st.x, st.y = 100, 100
+            bg.drag(50, 50); now = 0.5; bg.drag(30, 40); assert(st.x == 120 and st.y == 110)
+            now = 1.0; bg.release(); assert(st._glide == nil, "held still: no fling")
+            -- a fast swipe flings (an animation keeps moving it)
+            bg.drag(100, 50); now = 1.01; bg.drag(60, 50); now = 1.02; bg.drag(20, 50); now = 1.025; bg.release()
+            assert(st._glide ~= nil, "fling started")
+            local x0 = st.x
+            now = 1.2; flush(); assert(st.x > x0, "keeps gliding: " .. st.x .. " > " .. x0)
+            ox.flick_stop(st); assert(st._glide == nil)
+            -- only horizontal overflow: the plain wheel scrolls sideways; no vertical bar
+            st = {}; draw(1000, 50); assert(#areas == 2)
+            areas[1].t.scroll(0, 1, true); assert(st.x == 40 and st.y == 0)
+            -- content that fits: nothing scrolls
+            st = {}; draw(100, 50); areas[1].t.scroll(0, 5, true); assert(st.x == 0 and st.y == 0 and #areas == 1)
+            ox.flick_to(st, 9999, 9999); draw(1000, 500); assert(st.x == 808 and st.y == 408, "flick_to clamps on draw")
+            -- bar drag
+            st = {}; draw(); areas[2].t.drag(0, 100); assert(st.y == 408, "vertical bar to the bottom")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

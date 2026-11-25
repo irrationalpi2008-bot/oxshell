@@ -28,7 +28,7 @@
 ---@class ox.AreaHandlers
 ---@field click? fun(button: ox.Button, x: number, y: number, count: integer, mods: ox.Mods)   count 2 = double click; mods = Ctrl/Shift/Alt/Super held
 ---@field wheel? fun(dir: "up"|"down"|"left"|"right", x: number, y: number)
----@field scroll? fun(dx: number, dy: number, notched: boolean, x: number, y: number)   pixels (touchpad) or notches (wheel)
+---@field scroll? fun(dx: number, dy: number, notched: boolean, x: number, y: number, mods: ox.Mods)   pixels (touchpad) or notches (wheel)
 ---@field drag? fun(x: number, y: number)            left press, then motion until release
 ---@field release? fun(x?: number, y?: number)
 ---@field background? fun(button: ox.Button, x: number, y: number)
@@ -497,6 +497,11 @@ function ox.tree(ui, x, y, w, h, roots, st, o) end
 ---@return boolean handled
 function ox.tree_key(st, name, o) end
 function ox.tree_rows(roots, st, o) end
+---@param st {x?: number, y?: number} @param draw fun(ui: ox.UI, cx: number, cy: number)
+---@param o? {step?: number, drag?: boolean, kinetic?: boolean, bars?: boolean, redraw?: fun(), bar_color?: ox.Color, bar_hot_color?: ox.Color}
+function ox.flick(ui, x, y, w, h, content_w, content_h, st, draw, o) end
+function ox.flick_to(st, x, y) end
+function ox.flick_stop(st) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

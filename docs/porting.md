@@ -40,6 +40,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `GridLayout` / `Flow` | `ox.grid` (`cols`, `col_w`) / `ox.flow` (wraps) |
 | `MouseArea { onClicked; onWheel; hoverEnabled }` | `ui:area(x, y, w, h, { click, wheel, drag, release })`, `ui:hover(...)` |
 | `cursorShape: Qt.PointingHandCursor` | automatic over clickable areas, or `cursor = "text"` |
+| `Flickable` (both axes, `contentWidth`) | `ox.flick(ui, x, y, w, h, content_w, content_h, st, draw)` |
 | `Flickable` / `ScrollView` | `ox.scroll(ui, x, y, w, h, content_h, state, draw)` |
 | `ListView` + `currentIndex` + key navigation | `ox.list(ui, x, y, w, h, items, st, o)` + `ox.list_key` |
 | `Menu` / `MenuItem` / `MenuSeparator` | `ox.menu{ parent, items }` + `m:open(rect)` |

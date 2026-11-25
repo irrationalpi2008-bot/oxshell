@@ -1057,6 +1057,99 @@ function ox.scroll(ui, x, y, w, h, content_h, state, draw, o)
   end
 end
 
+-- ── flickable (2D scrolling) ────────────────────────────────────────────────
+-- ox.flick(ui, x, y, w, h, content_w, content_h, st, draw(ui, cx, cy), {step = 40, drag = true, kinetic = true,
+--          bars = true, redraw, bar_color, bar_hot_color}) -> st
+-- QML Flickable: content larger than the view in both directions. st = {x = 0, y = 0} is the scroll position.
+-- The wheel scrolls vertically (Shift+wheel, or a horizontal wheel / touchpad, horizontally); dragging the
+-- background pans (kinetic: a fast release keeps gliding); both scroll bars can be dragged. draw gets the
+-- content origin. Areas the content registers win over the background drag.
+-- ox.flick_to(st, x, y) scrolls (clamped on the next draw); ox.flick_stop(st) ends a glide.
+function ox.flick_stop(st) if st._glide then st._glide(); st._glide = nil end end
+function ox.flick_to(st, x, y) ox.flick_stop(st); st.x, st.y = x or st.x, y or st.y end
+function ox.flick(ui, x, y, w, h, cw, ch, st, draw, o)
+  o = o or {}
+  local bar = o.bars ~= false and 8 or 0
+  local needx, needy = cw > w, ch > h
+  -- a bar takes room from the other axis
+  local vw, vh = w - (needy and bar or 0), h - (needx and bar or 0)
+  needx, needy = cw > vw, ch > vh
+  local mx, my = math.max(0, cw - vw), math.max(0, ch - vh)
+  st.x = math.max(0, math.min(mx, st.x or 0))
+  st.y = math.max(0, math.min(my, st.y or 0))
+  local step = o.step or 40
+  local function clamp() st.x = math.max(0, math.min(mx, st.x)); st.y = math.max(0, math.min(my, st.y)) end
+  -- background: wheel + drag (registered first, so content areas win)
+  local bg = { scroll = function(dx, dy, notched, _, _, mods)
+    ox.flick_stop(st)
+    local sx, sy = notched and dx * step or dx, notched and dy * step or dy
+    if mods and mods.shift and sx == 0 then sx, sy = sy, 0 end
+    if not needy and sx == 0 then sx, sy = sy, 0 end   -- only horizontal overflow: the wheel scrolls sideways
+    st.x, st.y = st.x + sx, st.y + sy
+    clamp()
+  end }
+  if o.drag ~= false then
+    bg.click = function() end
+    bg.cursor = (needx or needy) and "grab" or nil
+    bg.drag = function(px, py)
+      local d = st._pan
+      local t = ox.now()
+      if not d then ox.flick_stop(st); d = { px = px, py = py, x = st.x, y = st.y, samples = {} }; st._pan = d end
+      st.x, st.y = d.x - (px - d.px), d.y - (py - d.py)
+      clamp()
+      local sm = d.samples
+      sm[#sm + 1] = { t = t, x = px, y = py }
+      if #sm > 6 then table.remove(sm, 1) end
+    end
+    bg.release = function()
+      local d = st._pan
+      st._pan = nil
+      if not d or o.kinetic == false then return end
+      local sm = d.samples
+      if #sm < 2 then return end
+      local a, b = sm[1], sm[#sm]
+      local dt = b.t - a.t
+      if dt <= 0 or ox.now() - b.t > 0.08 then return end   -- held still before letting go: no fling
+      local vx, vy = -(b.x - a.x) / dt, -(b.y - a.y) / dt    -- px / s, in scroll direction
+      if math.abs(vx) + math.abs(vy) < 200 then return end
+      local tau = 0.325
+      local x0, y0 = st.x, st.y
+      local k = 1 - math.exp(-3)
+      st._glide = ox.animate(tau * 3 * 1000, function(p)
+        local f = (1 - math.exp(-3 * p)) / k
+        st.x, st.y = x0 + vx * tau * f, y0 + vy * tau * f
+        clamp()
+        if o.redraw then o.redraw() end
+      end, { ease = function(p) return p end, done = function() st._glide = nil end })
+    end
+  end
+  ui:area(x, y, vw, vh, bg)
+  ui:push_clip(x, y, vw, vh)
+  draw(ui, x - st.x, y - st.y)
+  ui:pop_clip()
+  -- scroll bars (drawn and registered last: they win)
+  local fg = o.bar_color or ox.theme.track
+  if needy then
+    local th = math.max(16, vh * vh / ch)
+    local ty = y + (vh - th) * (my > 0 and st.y / my or 0)
+    local hot = st._vbar or ui:hover(x + w - bar, y, bar, vh)
+    ui:rrect(x + w - (hot and 6 or 5), ty, hot and 4 or 3, th, 2, hot and (o.bar_hot_color or ox.theme.pressed) or fg)
+    ui:area(x + w - bar, y, bar, vh, { click = function() end,
+      drag = function(_, py) ox.flick_stop(st); st._vbar = true; st.y = (py - y - th / 2) / math.max(1, vh - th) * my; clamp() end,
+      release = function() st._vbar = nil end })
+  end
+  if needx then
+    local tw = math.max(16, vw * vw / cw)
+    local tx = x + (vw - tw) * (mx > 0 and st.x / mx or 0)
+    local hot = st._hbar or ui:hover(x, y + h - bar, vw, bar)
+    ui:rrect(tx, y + h - (hot and 6 or 5), tw, hot and 4 or 3, 2, hot and (o.bar_hot_color or ox.theme.pressed) or fg)
+    ui:area(x, y + h - bar, vw, bar, { click = function() end,
+      drag = function(px) ox.flick_stop(st); st._hbar = true; st.x = (px - x - tw / 2) / math.max(1, vw - tw) * mx; clamp() end,
+      release = function() st._hbar = nil end })
+  end
+  return st
+end
+
 -- ── text editing ────────────────────────────────────────────────────────────
 -- state = { text = "", cursor = 0, sel = nil }: cursor and sel (selection
 -- anchor) are codepoint indices 0..utf8.len(text). Pure functions, testable.

@@ -507,3 +507,15 @@ Memory: generic font families −15 MB per config; termshell idle CPU
 Not verified live (by design or blocked): polkit registration on the real
 system bus, backlight/BT/NM setters on real hardware, multi-output layouts
 (nested niri has one output), real IMEs (tested with a fake input method).
+
+## Bluetooth and network control
+
+`ox.bluetooth`: set_powered, scan, connect, disconnect, pair, trust, forget.
+`ox.network`: set_wifi, scan, access_points (deduplicated by SSID, strongest
+first, secure flag), connect_wifi (nmcli `--ask`, password over stdin so it
+never shows in the process list), disconnect. `ox.dbus` now accepts an empty
+Lua table for `a{..}` arguments. Tested against fake BlueZ + NetworkManager
+services (python/Gio) on the sandbox's private bus via
+`OXSHELL_BLUEZ_BUS=session` / `OXSHELL_NM_BUS=session` — every D-Bus action
+arrived with the right arguments and the state followed. Not tested:
+`connect_wifi` (it would talk to the real NetworkManager).

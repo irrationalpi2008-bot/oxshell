@@ -123,7 +123,7 @@ Editing any `.lua` file in the config directory hot-reloads the shell.
 | `IconImage`, `Image`              | `ui:image` (icon themes, PNG/JPEG/WebP/SVG, cover)    |
 | `DesktopEntries`                  | `require("ox.apps")` (`list`, `launch`)               |
 | `UPower`                          | `require("ox.upower")`                                |
-| `Bluetooth`, `Networking`         | `require("ox.bluetooth")`, `require("ox.network")` (read-only) |
+| `Bluetooth`, `Networking`         | `require("ox.bluetooth")`, `require("ox.network")` (state + actions) |
 | brightness (brightnessctl)        | `require("ox.backlight")` (sysfs + logind)            |
 | `Hyprland`/`I3` IPC               | `ox.socket`, `ox.send`, `ox.request` (+ Lua module)   |
 | `Quickshell.Io` D-Bus bits        | `ox.dbus.call/get/get_all/watch` (session & system)   |
@@ -167,9 +167,7 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 ## Not (yet) included
 
 Native PipeWire bindings (`ox.audio` drives `pactl`), live screencopy views, blur of live content, arbitrary transforms,
-Bluetooth/NetworkManager *control* (state is available read-only through
-`ox.bluetooth` / `ox.network`; actions via `ox.dbus` or CLIs),
-GPU rendering.
+GPU rendering, Wi-Fi enterprise / VPN setup (use nmcli or nm-connection-editor).
 
 ## Layout
 

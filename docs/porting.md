@@ -56,7 +56,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `SystemTray` (+ `QsMenuOpener`) | `ox.services.tray()`, `tray_menu`, `tray_menu_click` |
 | `UPower` | `require("ox.upower")` |
 | `Pipewire` | `require("ox.audio")` (through pactl) |
-| `Bluetooth`, `Networking` | `require("ox.bluetooth")`, `require("ox.network")` (read-only) |
+| `Bluetooth`, `Networking` | `require("ox.bluetooth")`, `require("ox.network")` (state + actions) |
 | `Hyprland` / `I3` IPC | `require("ox.hyprland")`, `require("ox.niri")`, or generic `ox.workspaces()` |
 | `ToplevelManager` | `ox.toplevels()`, `ox.toplevel(id, action)` |
 | `WlSessionLock` + `PamContext` | `ox.lock{ draw, key }`, `ox.authenticate`, `ox.unlock` |
@@ -138,6 +138,5 @@ ox.every(30000, function() end)  -- minute clock
 ## What's still missing
 
 GPU-only effects (live blur of what's behind a panel, shaders, arbitrary
-transforms), live screencopy views (only stills), Bluetooth/NetworkManager
-control (state is read-only), and native PipeWire bindings (`ox.audio` uses
+transforms), live screencopy views (only stills), and native PipeWire bindings (`ox.audio` uses
 `pactl`). See the README's "Not (yet) included".

@@ -155,8 +155,11 @@ fn to_value(sig: &str, j: &J) -> Result<Value<'static>, String> {
                 &Signature::try_from(ks.as_str()).map_err(|e| e.to_string())?,
                 &Signature::try_from(vs.as_str()).map_err(|e| e.to_string())?,
             );
-            for (k, v) in j.as_object().ok_or_else(bad)? {
-                d.append(to_value(ks, &J::String(k.clone()))?, to_value(vs, v)?).map_err(|e| e.to_string())?;
+            // an empty Lua table may arrive as [] instead of {}
+            if !j.as_array().is_some_and(|a| a.is_empty()) {
+                for (k, v) in j.as_object().ok_or_else(bad)? {
+                    d.append(to_value(ks, &J::String(k.clone()))?, to_value(vs, v)?).map_err(|e| e.to_string())?;
+                }
             }
             Value::Dict(d)
         }

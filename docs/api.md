@@ -478,6 +478,8 @@ local apps = require("ox.apps")        -- apps.list() -> entries; apps.launch(en
 local bt = require("ox.bluetooth")     -- bt.available, bt.powered, bt.adapter {path, name, address, powered, discovering},
                                         -- bt.devices {path, name, address, icon, paired, connected, trusted, battery},
                                         -- bt.connected(), bt.refresh()      events: ox.on("bluetooth", fn(B))
+                                        -- bt.set_powered(on), bt.scan(on), bt.connect(dev), bt.disconnect(dev),
+                                        -- bt.pair(dev), bt.trust(dev, on), bt.forget(dev)   (optional fn(err) last)
 local audio = require("ox.audio")      -- audio.sink / audio.source {name, description, volume 0..1.5, muted},
                                         -- audio.sinks, audio.sources, audio.streams {index, app, name, icon, volume, muted, sink},
                                         -- audio.set_volume(v [, "sink"|"source"|name]), audio.change_volume(d), audio.set_muted(b),
@@ -490,11 +492,13 @@ local net = require("ox.network")      -- net.available, net.state ("connected"|
                                         -- net.connectivity ("full"|"limited"|"portal"|"none"), net.wifi_enabled,
                                         -- net.primary {id, type = "wifi"|"ethernet"|"vpn"|..., device},
                                         -- net.wifi {ssid, strength, frequency}, net.refresh()
+                                        -- net.set_wifi(on), net.scan(), net.access_points(fn(list)),
+                                        -- net.connect_wifi(ssid, password|nil, fn(ok, out)) (nmcli, password via stdin),
+                                        -- net.disconnect()
                                         -- events: ox.on("network", fn(N))
 ```
 
-`ox.bluetooth` and `ox.network` are read-only (state + change events over the
-system bus, via `ox.dbus`); signals are debounced and trigger a full re-read.
-To change things, call the services yourself, e.g.
-`ox.exec({"bluetoothctl", "power", "on"})` or `ox.dbus.call` on
-`org.bluez.Device1.Connect`.
+`ox.bluetooth` and `ox.network` watch BlueZ / NetworkManager over the system
+bus (signals are debounced into a full re-read) and expose the common
+actions. `OXSHELL_BLUEZ_BUS=session` / `OXSHELL_NM_BUS=session` point them
+at fake services for testing.

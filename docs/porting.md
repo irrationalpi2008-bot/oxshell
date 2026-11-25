@@ -75,7 +75,7 @@ if it isn't drawn this frame, it doesn't exist.
 | QtCharts `ChartView` (`LineSeries`, `AreaSeries`, `BarSeries`) | `ox.chart(ui, x, y, w, h, series, { labels, stacked })`, `ox.sparkline` |
 | `PathAngleArc` / circular progress | `ui:arc(cx, cy, r, from_deg, to_deg, color, width)` |
 | `rotation`, `scale`, `transform: [Rotation, Scale, Translate]`, `transformOrigin` | `ui:push_transform{ rotate, scale, translate, origin }` … `ui:pop_transform()` |
-| `ClippingRectangle` | `ui:push_clip` / `ui:pop_clip` (rectangular), `{radius}` on images |
+| `ClippingRectangle` | `ui:push_clip(x, y, w, h, radius)` … `ui:pop_clip()` (any content), `{radius}` on images |
 | `opacity` on a window | `opacity = 0..1` on the panel, `p:set{ opacity = … }` |
 | `NumberAnimation`, `Behavior on x` | `ox.animate(ms, fn(t), { ease })` updating your state |
 | property bindings | read state in `draw`; for reactive panels use `ox.state{}` |

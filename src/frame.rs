@@ -45,6 +45,9 @@ pub enum Op {
     /// text / images under `ui:push_transform`: `ops` (logical px, relative to the layer) are painted into a
     /// w x h device-px pixmap, which is drawn with `t` (layer px -> buffer px, bilinear)
     Layer { ops: Vec<Op>, t: Transform, w: u32, h: u32 },
+    /// ops inside `ui:push_clip(x, y, w, h, radius)`: painted into a scratch pixmap covering `rect`
+    /// (logical px), masked with an anti-aliased rounded rect, then blended in
+    Rounded { ops: Vec<Op>, rect: [f32; 4], radius: f32 },
 }
 
 /// Stroke / fill details for `ui:path` and `ui:arc` (None = round caps, miter joins, non-zero fill).
@@ -127,6 +130,9 @@ impl Op {
                 Op::Image { x: x2, y: y2, w: w2, h: h2, img: i2, opacity: o2, cover: cv2, radius: r2 },
             ) => x == x2 && y == y2 && w == w2 && h == h2 && Rc::ptr_eq(img, i2) && opacity == o2 && cover == cv2 && radius == r2,
             (Op::Clip(a), Op::Clip(b)) => a == b,
+            (Op::Rounded { ops, rect, radius }, Op::Rounded { ops: o2, rect: r2, radius: q2 }) => {
+                rect == r2 && radius == q2 && same_ops(ops, o2)
+            }
             (Op::Layer { ops, t, w, h }, Op::Layer { ops: o2, t: t2, w: w2, h: h2 }) => {
                 t == t2 && w == w2 && h == h2 && same_ops(ops, o2)
             }
@@ -236,6 +242,8 @@ pub struct Frame {
     pub clip_stack: Vec<Option<[f32; 4]>>,
     /// ui:push_transform stack (logical px); empty = identity
     pub xf: Vec<Transform>,
+    /// open rounded clips: (ops recorded before it, its rect, radius, clip_stack depth it was pushed at)
+    pub groups: Vec<(Vec<Op>, [f32; 4], f32, usize)>,
     /// text cursor rectangle reported by ui:ime_cursor (logical px)
     pub ime_cursor: Option<[f32; 4]>,
     pub ops: Vec<Op>,
@@ -245,6 +253,26 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// end the rounded clip opened at the current clip depth (pop_clip), if any
+    fn close_group(&mut self) {
+        while self.groups.last().is_some_and(|g| g.3 >= self.clip_stack.len()) {
+            let (saved, rect, radius, _) = self.groups.pop().unwrap();
+            let inner = std::mem::replace(&mut self.ops, saved);
+            if !inner.is_empty() {
+                self.ops.push(Op::Rounded { ops: inner, rect, radius });
+            }
+        }
+    }
+    /// close rounded clips a draw function left open (called once the frame is recorded)
+    pub fn finish(&mut self) {
+        while !self.groups.is_empty() {
+            let (saved, rect, radius, _) = self.groups.pop().unwrap();
+            let inner = std::mem::replace(&mut self.ops, saved);
+            if !inner.is_empty() {
+                self.ops.push(Op::Rounded { ops: inner, rect, radius });
+            }
+        }
+    }
     /// the current transform, None when there is none (or it is the identity)
     fn cur_xf(&self) -> Option<Transform> {
         self.xf.last().copied().filter(|t| !t.is_identity())
@@ -579,8 +607,14 @@ impl UserData for Frame {
             }
         });
         // ui:push_clip(x, y, w, h): clip to the intersection with the current clip
-        m.add_method_mut("push_clip", |_, this, (x, y, w, h): (f32, f32, f32, f32)| {
+        // ui:push_clip(x, y, w, h, radius?): with a radius, everything until the matching pop_clip is
+        // clipped to a rounded rect (Quickshell ClippingRectangle)
+        m.add_method_mut("push_clip", |_, this, (x, y, w, h, radius): (f32, f32, f32, f32, Option<f32>)| {
             let (x, y, w, h) = this.map_rect(x, y, w, h);
+            if let Some(rad) = radius.filter(|r| r.is_finite() && *r > 0.0) {
+                let saved = std::mem::take(&mut this.ops);
+                this.groups.push((saved, [x, y, w.max(0.0), h.max(0.0)], rad, this.clip_stack.len()));
+            }
             let r = match this.clip {
                 None => [x, y, w.max(0.0), h.max(0.0)],
                 Some([cx, cy, cw, ch]) => {
@@ -597,6 +631,7 @@ impl UserData for Frame {
         // ui:pop_clip(): back to the clip before the matching push_clip
         m.add_method_mut("pop_clip", |_, this, ()| {
             this.clip = this.clip_stack.pop().flatten();
+            this.close_group();
             this.ops.push(Op::Clip(this.clip));
             Ok(())
         });
@@ -757,6 +792,7 @@ pub fn op_bounds(ops: &[Op], s: f32, text: &mut Text, pw: i32, ph: i32) -> Vec<O
                     ((y + h) * s).ceil() as i32 + 2,
                 ],
                 Op::Layer { t, w, h, .. } => layer_box(t, *w, *h),
+                Op::Rounded { rect, .. } => rounded_box(rect, s),
                 Op::Shape { path, stroke, .. } => {
                     let b = path.bounds();
                     let e = stroke * 2.0 + 1.0; // miter tips reach up to 2x the width (limit 4);
@@ -862,6 +898,11 @@ pub fn diff(old: &[Op], ob: &[Option<IRect>], new: &[Op], nb: &[Option<IRect>], 
 }
 
 /// Draw `ops` into `pix`, whose top-left is at device pixel `off`. With
+/// Device box of a rounded clip (whole pixels around its logical rect).
+fn rounded_box(r: &[f32; 4], s: f32) -> IRect {
+    [(r[0] * s).floor() as i32, (r[1] * s).floor() as i32, ((r[0] + r[2]) * s).ceil() as i32, ((r[1] + r[3]) * s).ceil() as i32]
+}
+
 /// Device bounding box of a layer drawn with `t` (+1 px for bilinear edges).
 fn layer_box(t: &Transform, w: u32, h: u32) -> IRect {
     let mut pts = [
@@ -925,6 +966,7 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
     // the clip cut to the panel (not to this pixmap) in this pixmap's coordinates, None = no clip.
     // Shapes decide on it: whether a shape goes through the clipped path depends only on its
     // bounds, so a partial redraw rasterises it exactly like a full one.
+    let panel_abs = panel;
     let panel = shift(panel);
     let mut uclip: Option<IRect> = None;
     for (i, op) in ops.iter().enumerate() {
@@ -961,6 +1003,22 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
                     (b.bottom() + e).ceil() as i32 - off.1,
                 ];
                 clipped(pix, sb, uclip, panel, (fx, fy), &mut |px, t| shape_into(px, path, &p, *stroke, style.as_deref(), t));
+            }
+            Op::Rounded { ops: inner, rect, radius } => {
+                let b = rounded_box(rect, s);   // absolute device px
+                let (bw, bh) = ((b[2] - b[0]).max(0) as u32, (b[3] - b[1]).max(0) as u32);
+                let Some(mut tmp) = Pixmap::new(bw, bh) else { continue };
+                paint(inner, s, text, &mut tmp.as_mut(), (b[0], b[1]), panel_abs, None);
+                let Some(mut mask) = tiny_skia::Mask::new(bw, bh) else { continue };
+                if let Some(path) = rrect_path(rect[0] * s - b[0] as f32, rect[1] * s - b[1] as f32, rect[2] * s, rect[3] * s, radius * s) {
+                    mask.fill_path(&path, tiny_skia::FillRule::Winding, true, Transform::identity());
+                }
+                tmp.apply_mask(&mask);
+                let sb = [b[0] - off.0, b[1] - off.1, b[2] - off.0, b[3] - off.1];
+                let (ox0, oy0) = (b[0] as f32, b[1] as f32);
+                clipped(pix, sb, uclip, panel, (fx, fy), &mut |px, t| {
+                    px.draw_pixmap(0, 0, tmp.as_ref(), &tiny_skia::PixmapPaint::default(), t.pre_concat(Transform::from_translate(ox0, oy0)), None)
+                });
             }
             Op::Layer { ops: inner, t: lt, w, h } => {
                 let Some(mut lp) = Pixmap::new(*w, *h) else { continue };
@@ -1253,7 +1311,7 @@ pub fn render_with_opacity(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut
         // too, so the pixmap also covers every such shape completely.)
         let mut far: Option<[i32; 2]> = None;
         for (o, b) in frame.ops.iter().zip(bounds) {
-            let aa_path = matches!(o, Op::Shape { .. } | Op::Layer { .. }) || matches!(o, Op::Image { radius, .. } if *radius > 0.0);
+            let aa_path = matches!(o, Op::Shape { .. } | Op::Layer { .. } | Op::Rounded { .. }) || matches!(o, Op::Image { radius, .. } if *radius > 0.0);
             if let (true, Some(b)) = (aa_path, b)
                 && isect(*b, t).is_some() {
                     let f = far.unwrap_or([t[2], t[3]]);
@@ -1343,6 +1401,7 @@ mod tests {
             clip: None,
             clip_stack: vec![],
             xf: vec![],
+            groups: vec![],
             ime_cursor: None,
             ops,
             areas: vec![],
@@ -1442,6 +1501,7 @@ mod tests {
                 Op::Clip(r) => Op::Clip(*r),
                 Op::Shape { path, c, stroke, grad, style } => Op::Shape { path: path.clone(), c: *c, stroke: *stroke, grad: grad.clone(), style: style.clone() },
                 Op::Layer { ops, t, w, h } => Op::Layer { ops: bar_clone(ops), t: *t, w: *w, h: *h },
+                Op::Rounded { ops, rect, radius } => Op::Rounded { ops: bar_clone(ops), rect: *rect, radius: *radius },
             })
             .collect()
     }
@@ -1489,7 +1549,15 @@ mod tests {
             let mk = |rnd: &mut dyn FnMut(u32) -> u32| -> Op {
                 let (x, y) = (rnd(380) as f32, rnd(20) as f32);
                 let c = [rnd(256) as u8, rnd(256) as u8, rnd(256) as u8, [255, 128, 40][rnd(3) as usize]];
-                match rnd(9) {
+                match rnd(10) {
+                    // ui:push_clip(..., radius): a group of ops masked by a rounded rect
+                    9 => {
+                        let inner = vec![
+                            Op::Rect { x: x - 5.0, y: 0.0, w: 40.0, h: 26.0, c },
+                            txt(x, y - 2.0, words[rnd(words.len() as u32) as usize], scale, [255 - c[0], c[1], c[2], 255]),
+                        ];
+                        Op::Rounded { ops: inner, rect: [x, (rnd(8)) as f32 + 0.5, 30.0 + rnd(20) as f32, 14.0], radius: [3.0, 7.0, 20.0][rnd(3) as usize] }
+                    }
                     // ui:push_transform: rotated / scaled text or image layers
                     8 => {
                         let inner = if rnd(2) == 0 {
@@ -1598,6 +1666,7 @@ mod tests {
             Op::Clip(c) => format!("clip {c:?}"),
             Op::Shape { path, c, stroke, grad, style } => format!("shape {:?} {c:?} stroke {stroke} grad {} style {:?}", path.bounds(), grad.is_some(), style),
             Op::Layer { ops, t, w, h } => format!("layer {w}x{h} {t:?} [{}]", ops.iter().map(desc).collect::<Vec<_>>().join("; ")),
+            Op::Rounded { ops, rect, radius } => format!("rounded {rect:?} r={radius} [{}]", ops.iter().map(desc).collect::<Vec<_>>().join("; ")),
         }
     }
 
@@ -1802,6 +1871,59 @@ mod tests {
         // cached: the same source + effect is the same copy
         assert!(Rc::ptr_eq(&t, &effect(&src, fx(Some([255, 255, 255, 255]), 0, 0))));
         assert_eq!(src.data(), &[255, 128, 0, 255, 0, 0, 100, 128], "the source is untouched");
+    }
+
+    #[test]
+    fn rounded_clip_groups() {
+        let lua = mlua::Lua::new();
+        let ud = lua.create_userdata(frame(vec![], 1.0)).unwrap();
+        lua.globals().set("ui", ud.clone()).unwrap();
+        lua.load(
+            r##"
+            ui:rect(0, 0, 100, 30, "#101010")                 -- outside
+            ui:push_clip(10, 2, 60, 20, 8)                    -- rounded group
+            ui:rect(0, 0, 100, 30, "#ff0000")
+            ui:push_clip(20, 0, 10, 30)                       -- a plain clip nested inside
+            ui:text(20, 4, "x", {})
+            ui:pop_clip()
+            ui:area(0, 0, 100, 30, {})                        -- areas: the clip's rect
+            ui:pop_clip()
+            ui:rect(0, 0, 5, 5, "#ffffff")                    -- after the group
+            ui:push_clip(0, 0, 50, 10, 4)                     -- left open: closed by finish()
+            ui:rect(0, 0, 50, 10, "#00ff00")
+            ui:push_clip(0, 0, 5, 5, 0)                       -- radius 0: a plain clip
+            ui:pop_clip()
+            "##,
+        )
+        .exec()
+        .unwrap();
+        let mut f = ud.take::<Frame>().unwrap();
+        f.finish();
+        let kinds: Vec<String> = f.ops.iter().map(|o| desc(o).split(' ').next().unwrap().to_string()).collect();
+        assert_eq!(kinds, vec!["rect", "rounded", "clip", "rect", "rounded"], "{:?}", f.ops.iter().map(desc).collect::<Vec<_>>());
+        let Op::Rounded { ops, rect, radius } = &f.ops[1] else { panic!() };
+        assert_eq!((*rect, *radius), ([10.0, 2.0, 60.0, 20.0], 8.0));
+        assert!(matches!(ops[0], Op::Clip(Some(_))) && ops.len() == 5, "clip, rect, clip, text, clip back: {}", ops.len());
+        assert_eq!([f.areas[0].x, f.areas[0].y, f.areas[0].w, f.areas[0].h], [10.0, 2.0, 60.0, 20.0]);
+        // the corners are cut: a pixel in the corner keeps the background, the centre is red
+        let (pw, ph) = (100, 30);
+        let mut c = vec![0u8; pw * ph * 4];
+        let mut pm = PixmapMut::from_bytes(&mut c, pw as u32, ph as u32).unwrap();
+        rasterize(&f, &mut pm);
+        let px = |x: usize, y: usize| { let i = (y * pw + x) * 4; [c[i], c[i + 1], c[i + 2], c[i + 3]] };
+        assert_eq!(px(69, 21), [16, 16, 16, 255], "the bottom-right corner shows what was under it");
+        assert_eq!(px(40, 12), [255, 0, 0, 255], "inside is drawn");
+        assert_eq!(px(5, 12), [16, 16, 16, 255], "outside the rect untouched");
+        // damage: changing only the group's contents repaints within its box, and matches a full redraw
+        let base = vec![Op::Rect { x: 0.0, y: 0.0, w: 400.0, h: 26.0, c: [10, 10, 20, 255] }];
+        let mut a = bar_clone(&base);
+        a.push(Op::Rounded { ops: vec![Op::Rect { x: 0.0, y: 0.0, w: 400.0, h: 26.0, c: [200, 0, 0, 255] }], rect: [50.0, 3.0, 80.0, 20.0], radius: 9.0 });
+        let mut b = bar_clone(&base);
+        b.push(Op::Rounded { ops: vec![Op::Rect { x: 0.0, y: 0.0, w: 400.0, h: 26.0, c: [0, 200, 0, 255] }], rect: [50.0, 3.0, 80.0, 20.0], radius: 9.0 });
+        let d = check(a, b, 1.25);
+        for r in d.rects(500, 33) {
+            assert!(r[0] >= 61 && r[2] <= 164, "damage stays inside the group: {r:?}");
+        }
     }
 
     #[test]

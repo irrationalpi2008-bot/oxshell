@@ -935,6 +935,7 @@ impl App {
             clip: None,
             clip_stack: vec![],
             xf: vec![],
+            groups: vec![],
             ime_cursor: None,
             ops: vec![],
             areas: vec![],
@@ -948,7 +949,10 @@ impl App {
             if let Err(e) = f.call::<()>(ud.clone()) {
                 draw_err = Some(e.to_string());
             }
-            ud.take::<Frame>()
+            ud.take::<Frame>().map(|mut f| {
+                f.finish();
+                f
+            })
         })();
         if let Some(e) = draw_err {
             // a broken draw() runs on every redraw: report each distinct error

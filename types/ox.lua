@@ -92,8 +92,9 @@ function UI:image(x, y, w, h, src, o) end
 --- Set (absolute) or clear the clip rectangle.
 ---@param x? number @param y? number @param w? number @param h? number
 function UI:clip(x, y, w, h) end
---- Intersect the clip with a rectangle; undo with pop_clip.
-function UI:push_clip(x, y, w, h) end
+--- Intersect the clip with a rectangle; undo with pop_clip. With `radius`, the contents until the matching
+--- pop_clip are clipped to a rounded rect (ClippingRectangle).
+function UI:push_clip(x, y, w, h, radius) end
 function UI:pop_clip() end
 ---@param t ox.AreaHandlers
 function UI:area(x, y, w, h, t) end

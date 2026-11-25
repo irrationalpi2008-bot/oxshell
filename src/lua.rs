@@ -32,6 +32,9 @@ pub enum Cmd {
     WatchWorkspaces,
     WorkspaceAction(u64, String),
     Screenshot { cb: u64, output: Option<String>, key: String, scale: f32, blur: u32 },
+    /// window/popup options changed: apply in place (title, positioner…)
+    Update(u64),
+    WindowState(u64, String),
     ClipWatch,
     ClipGet(u64, bool, Option<String>),
     ClipSet(Vec<u8>, Vec<String>, bool),
@@ -558,7 +561,12 @@ impl UserData for PanelRef {
             if let Some(k) = t.get::<Option<Function>>("key_up")? {
                 *this.0.on_key_up.borrow_mut() = Some(lua.create_registry_value(k)?);
             }
-            if !in_place {
+            let kind = this.0.opts.borrow().kind;
+            let parent_changed = this.0.opts.borrow().parent != old.parent;
+            if kind == Kind::Window || (kind == Kind::Popup && !parent_changed) {
+                // title / app_id / min size, or the popup's position and size
+                host(lua).cmds.push(Cmd::Update(this.0.id));
+            } else if !in_place {
                 host(lua).cmds.push(Cmd::Sync(this.0.id));
             } else if changed {
                 host(lua).cmds.push(Cmd::Resize(this.0.id));
@@ -569,6 +577,21 @@ impl UserData for PanelRef {
         });
         m.add_method("redraw", |lua, this, ()| {
             host(lua).cmds.push(Cmd::Redraw(this.0.id));
+            Ok(())
+        });
+        // windows: ask the compositor to (un)maximize / (un)fullscreen / minimize
+        m.add_method("maximize", |lua, this, on: Option<bool>| {
+            let a = if on.unwrap_or(true) { "maximize" } else { "unmaximize" };
+            host(lua).cmds.push(Cmd::WindowState(this.0.id, a.into()));
+            Ok(())
+        });
+        m.add_method("fullscreen", |lua, this, on: Option<bool>| {
+            let a = if on.unwrap_or(true) { "fullscreen" } else { "unfullscreen" };
+            host(lua).cmds.push(Cmd::WindowState(this.0.id, a.into()));
+            Ok(())
+        });
+        m.add_method("minimize", |lua, this, ()| {
+            host(lua).cmds.push(Cmd::WindowState(this.0.id, "minimize".into()));
             Ok(())
         });
         // keep the screen from idling (blanking / locking) while shown

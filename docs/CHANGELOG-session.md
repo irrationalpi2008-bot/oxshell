@@ -599,3 +599,12 @@ layouts correct, today highlighted).
 the watcher thread ends (removing its match rule) at the next message.
 Tested with gdbus-emitted signals on the sandbox bus: 3 delivered, unwatch,
 3 more ignored.
+
+## Windows and popups updated in place
+
+`win:set{title, app_id, min_*}` updates the live toplevel; `win:maximize`,
+`win:fullscreen`, `win:minimize` send the requests; `popup:set{rect, size,
+anchor…}` repositions the live popup (xdg_popup.reposition, xdg-shell ≥ 3;
+older compositors still recreate it). Tested nested: title seen by niri,
+fullscreen → 945×1026, popup moved/resized with one reposition request and
+no new get_popup.

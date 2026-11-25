@@ -81,7 +81,10 @@ to stay on screen, and with `grab` they receive keyboard input and are
 dismissed on an outside click (then `close` runs and `visible` becomes
 false). A popup is attached to the instance of its parent that was clicked
 last (bars on several outputs). Changing a popup's options with `p:set{}`
-recreates it. Both use the same `draw` / `ui` / damage machinery as panels.
+moves/resizes it in place (xdg_popup.reposition). Windows take
+`win:set{ title = … }` in place and `win:maximize(on)`, `win:fullscreen(on)`,
+`win:minimize()` requests. Both use the same `draw` / `ui` / damage machinery
+as panels.
 See `examples/windows`.
 
 ### Reactive panels and `ox.state`

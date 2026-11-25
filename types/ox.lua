@@ -129,6 +129,12 @@ function Panel:set(o) end
 function Panel:redraw() end
 ---@param on? boolean
 function Panel:inhibit_idle(on) end
+--- windows only
+---@param on? boolean
+function Panel:maximize(on) end
+---@param on? boolean
+function Panel:fullscreen(on) end
+function Panel:minimize() end
 
 ---@class ox.TextState
 ---@field text string

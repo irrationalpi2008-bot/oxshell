@@ -235,6 +235,7 @@ pub struct App {
     pub clip: crate::clipboard::Clip,
     ti_mgr: Option<ZwpTextInputManagerV3>,
     blur_mgr: Option<ExtBackgroundEffectManagerV1>,
+    popup_token: u32,
     pub ime: crate::extras::Ime,
     pub workspaces: crate::extras::Workspaces,
     screencopy: Option<ZwlrScreencopyManagerV1>,
@@ -317,6 +318,7 @@ impl App {
             },
             ti_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
             blur_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
+            popup_token: 0,
             ime: Default::default(),
             clip: crate::clipboard::Clip::new(globals.bind(qh, 1..=2, NoEvents).ok()),
             idle_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
@@ -469,18 +471,7 @@ impl App {
             .position(|p| p.spec.id == pid && p.configured && Some(p.layer.wl()) == self.last_input.as_ref())
             .or_else(|| self.panels.iter().position(|p| p.spec.id == pid && p.configured));
         let Some(pi) = parent else { return false };
-        let Ok(pos) = XdgPositioner::new(xdg) else { return false };
-        pos.set_size(o.width.max(1) as i32, o.height.max(1) as i32);
-        pos.set_anchor_rect(o.rect[0], o.rect[1], o.rect[2], o.rect[3]);
-        pos.set_anchor(edge_anchor(&o.anchor));
-        pos.set_gravity(edge_gravity(&o.gravity));
-        pos.set_offset(o.offset.0, o.offset.1);
-        pos.set_constraint_adjustment(
-            xdg_positioner::ConstraintAdjustment::FlipX
-                | xdg_positioner::ConstraintAdjustment::FlipY
-                | xdg_positioner::ConstraintAdjustment::SlideX
-                | xdg_positioner::ConstraintAdjustment::SlideY,
-        );
+        let Some(pos) = positioner(xdg, &o) else { return false };
         let surface = self.compositor.create_surface(&self.qh);
         let parent_xdg = match &self.panels[pi].layer {
             Surf::Window(w) => Some(w.xdg_surface().clone()),
@@ -545,6 +536,48 @@ impl App {
             }
         }
         self.panels.retain(|p| !pred(p));
+    }
+
+    /// Window title / app id / min size, or a popup's position and size,
+    /// changed: apply to the live surfaces (no recreate, no flicker).
+    fn update_spec(&mut self, id: u64) {
+        let Some(spec) = self.specs.get(&id).cloned() else { return };
+        let o = spec.opts.borrow().clone();
+        if !spec.visible.get() {
+            return;
+        }
+        if !self.panels.iter().any(|p| p.spec.id == id) {
+            return self.sync_spec(id);
+        }
+        self.popup_token = self.popup_token.wrapping_add(1);
+        let token = self.popup_token;
+        for p in self.panels.iter_mut().filter(|p| p.spec.id == id) {
+            match &p.layer {
+                Surf::Window(w) => {
+                    w.set_title(o.title.clone());
+                    w.set_app_id(o.app_id.clone());
+                    w.set_min_size(o.min_size);
+                    // min size is double-buffered: make sure a commit follows
+                    p.prev_geom = (0, 0, 0.0);
+                    p.dirty = true;
+                }
+                Surf::Popup(pp) => {
+                    if let Some(pos) = self.xdg.as_ref().and_then(|x| positioner(x, &o)) {
+                        if smithay_client_toolkit::reexports::client::Proxy::version(pp.xdg_popup()) >= 3 {
+                            pp.reposition(&pos, token);
+                        } else {
+                            // no reposition before xdg-shell v3: recreate below
+                            p.dirty = true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let old_proto = self.panels.iter().any(|p| matches!(&p.layer, Surf::Popup(pp) if p.spec.id == id && smithay_client_toolkit::reexports::client::Proxy::version(pp.xdg_popup()) < 3));
+        if old_proto {
+            self.sync_spec(id);
+        }
     }
 
     fn do_lock(&mut self, spec: Rc<Spec>) {
@@ -731,6 +764,21 @@ impl App {
                             }
                         } else {
                             eprintln!("oxshell: ox.idle: compositor has no ext-idle-notify (or no seat yet)");
+                        }
+                    }
+                    Cmd::Update(id) => self.update_spec(id),
+                    Cmd::WindowState(id, a) => {
+                        for p in self.panels.iter().filter(|p| p.spec.id == id) {
+                            if let Surf::Window(w) = &p.layer {
+                                match a.as_str() {
+                                    "maximize" => w.set_maximized(),
+                                    "unmaximize" => w.unset_maximized(),
+                                    "fullscreen" => w.set_fullscreen(None),
+                                    "unfullscreen" => w.unset_fullscreen(),
+                                    "minimize" => w.set_minimized(),
+                                    _ => {}
+                                }
+                            }
                         }
                     }
                     Cmd::WatchWorkspaces => self.workspaces_changed(),
@@ -1155,6 +1203,22 @@ impl App {
             Err(e) => format!("error: {e}"),
         }
     }
+}
+
+fn positioner(xdg: &XdgShell, o: &crate::lua::PanelOpts) -> Option<XdgPositioner> {
+    let pos = XdgPositioner::new(xdg).ok()?;
+    pos.set_size(o.width.max(1) as i32, o.height.max(1) as i32);
+    pos.set_anchor_rect(o.rect[0], o.rect[1], o.rect[2], o.rect[3]);
+    pos.set_anchor(edge_anchor(&o.anchor));
+    pos.set_gravity(edge_gravity(&o.gravity));
+    pos.set_offset(o.offset.0, o.offset.1);
+    pos.set_constraint_adjustment(
+        xdg_positioner::ConstraintAdjustment::FlipX
+            | xdg_positioner::ConstraintAdjustment::FlipY
+            | xdg_positioner::ConstraintAdjustment::SlideX
+            | xdg_positioner::ConstraintAdjustment::SlideY,
+    );
+    Some(pos)
 }
 
 /// Blur rects a panel asks for (surface coordinates), None = no blur.

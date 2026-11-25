@@ -393,10 +393,10 @@ function ox.spinbox(ui, x, y, w, h, value, o) end
 ---@param tabs (string|{label: string})[] @param o? {on_select?: fun(i: integer, tab: any), closable?: boolean, on_close?: fun(i: integer, tab: any), pad?: number, accent?: ox.Color, color?: ox.Color, focus?: ox.Focus, id?: string}
 ---@return number[][] ranges x0, x1 of each tab
 function ox.tabbar(ui, x, y, w, h, tabs, active, o) end
----@param d {title?: string, text?: string, buttons: {label: string, on_click?: fun(b: table), primary?: boolean}[], width?: number, on_cancel?: fun(), bg?: ox.Color, border?: ox.Color, dim?: ox.Color, sel?: integer}
+---@param d {field?: ox.TextState, placeholder?: string, secret?: boolean, title?: string, text?: string, buttons: {label: string, on_click?: fun(b: table), primary?: boolean}[], width?: number, on_cancel?: fun(), bg?: ox.Color, border?: ox.Color, dim?: ox.Color, sel?: integer}
 function ox.dialog(ui, d) end
 ---@return boolean handled
-function ox.dialog_key(d, name, mods) end
+function ox.dialog_key(d, name, mods, text) end
 ---@param value number|nil nil = indeterminate
 ---@param st {year?: integer, month?: integer, sel?: {y: integer, m: integer, d: integer}}
 ---@param o? {week_start?: integer, on_select?: fun(y: integer, m: integer, d: integer), focus?: ox.Focus, id?: string, color?: ox.Color, accent?: ox.Color, size?: number, today?: table}

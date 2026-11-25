@@ -3835,6 +3835,45 @@ mod tests {
     }
 
     #[test]
+    fn dialog_prompt() {
+        let l = lua();
+        l.load(
+            r##"
+            local texts, fields = {}, 0
+            local ui = { w = 300, h = 300 }
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area() end
+            ox.shadow = function() end
+            local result
+            local d; d = { title = "Rename", text = "New name:", field = { text = "old", cursor = 3 }, placeholder = "name",
+                        on_cancel = function() result = "cancel" end,
+                        buttons = { { label = "Cancel", on_click = function() result = "cancel" end },
+                                    { label = "OK", primary = true, on_click = function() result = d.field.text end } } }
+            ox.dialog(ui, d)
+            assert(table.concat(texts, "|"):find("old", 1, true), "the field shows its text")
+            ox.dialog_key(d, "BackSpace", {}); ox.dialog_key(d, "x", {}, "x"); ox.dialog_key(d, "Left", {})
+            assert(d.field.text == "olx" and d.field.cursor == 2, d.field.text .. d.field.cursor)
+            ox.dialog_key(d, "Return", {}); assert(result == "olx", "Return presses the primary button with the typed text")
+            result = nil; ox.dialog_key(d, "Escape", {}); assert(result == "cancel")
+            -- Tab still moves between the buttons
+            d.sel = nil; ox.dialog(ui, d); ox.dialog_key(d, "Tab", {}); assert(d.sel == 1)
+            -- a dialog without a field is unchanged: Left / Right move the buttons
+            local d2 = { buttons = { { label = "A" }, { label = "B" } } }
+            ox.dialog_key(d2, "Right", {}); assert(d2.sel == 2)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

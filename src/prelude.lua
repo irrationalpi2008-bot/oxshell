@@ -1570,6 +1570,8 @@ function ox.tabbar(ui, x, y, w, h, tabs, active, o)
 end
 
 -- ox.dialog(ui, {title, text, buttons = {{label, on_click, primary}, ...}, width = 320,
+--            field = {text = "", cursor = 0} (a prompt: text field under the message; read d.field.text in
+--            the buttons' on_click; forward key text: ox.dialog_key(d, name, mods, text)), placeholder, secret,
 --            on_cancel = fn(), bg, border, dim = "#00000099"})
 -- Modal box centred on the panel: dims everything, swallows clicks outside the
 -- buttons. Draw it LAST (areas drawn later win). Forward keys with
@@ -1587,7 +1589,8 @@ function ox.dialog(ui, d)
   local _, lh = ui:measure("Ag")
   lh = math.ceil(lh)
   local th_h = d.title and (lh + 12) or 0
-  local h = 16 + th_h + #lines * lh + 16 + 28 + 14
+  local field_h = d.field and 36 or 0   -- room for the text field of a prompt
+  local h = 16 + th_h + #lines * lh + 16 + field_h + 28 + 14
   local x, y = math.floor((ui.w - w) / 2), math.floor((ui.h - h) / 2)
   ui:rect(0, 0, ui.w, ui.h, d.dim or "#00000099")
   ui:area(0, 0, ui.w, ui.h, { click = function() end, drag = function() end, scroll = function() end })
@@ -1597,6 +1600,10 @@ function ox.dialog(ui, d)
   local ty = y + 16
   if d.title then ui:text(x + 16, ty, d.title, { bold = true, color = ox.theme.fg, maxw = w - 32 }); ty = ty + th_h end
   for _, line in ipairs(lines) do ui:text(x + 16, ty, line, { color = "#a0a0a0", maxw = w - 32 }); ty = ty + lh end
+  if d.field then
+    ox.textfield(ui, x + 16, ty + 10, w - 32, 28, d.field, { focused = true, placeholder = d.placeholder, secret = d.secret,
+      bg = d.field_bg, color = d.field_color })
+  end
   -- buttons right-aligned, last one rightmost
   local bx = x + w - 16
   for i = #(d.buttons or {}), 1, -1 do
@@ -1611,9 +1618,14 @@ function ox.dialog(ui, d)
     bx = bx - 8
   end
 end
-function ox.dialog_key(d, name, mods)
+function ox.dialog_key(d, name, mods, text)
   local n = #(d.buttons or {})
   d.sel = d.sel or dialog_default(d)
+  -- a prompt (d.field = {text, cursor}): everything but Return / Escape / Tab edits the field
+  if d.field and name ~= "Return" and name ~= "KP_Enter" and name ~= "Escape" and name ~= "Tab" and name ~= "ISO_Left_Tab" then
+    ox.textedit(d.field, name, text, mods, {})
+    return true
+  end
   if name == "Escape" then
     d.sel = nil   -- the next opening starts on the primary button again
     if d.on_cancel then d.on_cancel() end

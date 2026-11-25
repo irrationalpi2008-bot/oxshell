@@ -137,7 +137,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 
 - [x] docs/testing.md: test layers, how to write a widget test, review habit
 - [x] `ox.tabbar` closable tabs (`close = true`, `on_close(i)`, middle-click closes)
-- [ ] `ox.prompt`: a dialog with a text field and OK / Cancel (QML Dialog + TextField)
+- [x] Prompt: `ox.dialog{field = {text, cursor}}` = dialog with a text field (checked live)
 - [ ] Check `cargo build --release` warnings (none expected) and `cargo doc` for the public Rust API comments
 - [x] Termshell re-soak with the new prelude: 24.9 MB RSS, Lua heap 0.65 -> 0.73 MB, ~0.3 % CPU idle (10 ticks in 30 s), 34 frames in 30 s
 

@@ -1064,3 +1064,5 @@ Test `keyboard_interplay_fuzz`: 3000 random keys (Tab, arrows, Return, text, Ctr
 Termshell re-check with everything above: 24.9 MB RSS (flat over 30 s), Lua heap 0.65 → 0.73 MB, idle CPU ~0.3 % (10 clock ticks in 30 s; README's 0.20 % was measured on a quieter sandbox), 34 committed frames in 30 s, 1.4 ms average draw.
 
 `ox.tabbar{closable = true, on_close}`: × button per tab (hover highlight), middle-click closes, per-tab `closable = false` overrides (checked live). Tests: 70.
+
+`ox.dialog{field = {text, cursor}, placeholder, secret}`: a prompt — text field under the message, typing / editing goes through `ox.dialog_key(d, name, mods, text)`, Return presses the primary button, Tab moves between buttons (checked live). Tests: 71.

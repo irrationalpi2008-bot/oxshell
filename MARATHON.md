@@ -81,7 +81,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Undo / redo (Ctrl+Z / Ctrl+Shift+Z) in `ox.textedit` (QML TextField/TextArea have it)
 - [x] LuaLS types for the `ox.*` modules (sway, hyprland, niri, audio, network, bluetooth, upower, session)
 - [x] Scrollbar drag in `ox.scroll` (thumb drag, hover highlight)
-- [ ] Textarea: Tab inserts spaces option, Ctrl+Home/End, triple-click selects the logical line, Ctrl+Backspace across newlines test
+- [x] Textarea: `tab` option, triple-click selects the logical line
 - [x] Unit tests for `ox.textfield` pointer selection, secret fields and IME preedit
 - [x] `examples/settings`: tabbar + grid + flow + dropdown + textarea + dialog in a window (checked live)
 

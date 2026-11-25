@@ -816,7 +816,7 @@ local function move(st, to, shift)
 end
 
 -- ox.textedit(state, keyname, text, mods, {clipboard = {copy = fn(s), paste = fn(cb)},
---             on_submit = fn(text), on_cancel = fn(), multiline = false}) -> "edit" | "move" | "submit" | "cancel" | nil
+--             on_submit = fn(text), on_cancel = fn(), multiline = false, tab = nil | true | "    "}) -> "edit" | "move" | "submit" | "cancel" | nil
 -- Feed it the panel's key(name, text, mods) arguments. Clipboard defaults to
 -- wl-copy / wl-paste (paste is asynchronous).
 -- native clipboard (wlr-data-control) first, wl-copy / wl-paste as fallback
@@ -871,6 +871,9 @@ local function textedit_impl(st, name, text, mods, o)
   elseif name == "Delete" or name == "KP_Delete" then
     if te.range(st) then delete_to(st, st.cursor)
     elseif st.cursor < n then delete_to(st, ctrl and te.word_right(st.text, st.cursor) or st.cursor + 1) end
+    return "edit"
+  elseif o.multiline and o.tab and name == "Tab" and not ctrl then
+    te.insert(st, o.tab == true and "  " or o.tab)   -- {tab = "    "} (the caller must not feed Tab to ox.focus)
     return "edit"
   elseif o.multiline and (name == "Return" or name == "KP_Enter") and not ctrl then
     te.insert(st, "\n")
@@ -1357,8 +1360,11 @@ function ox.textarea(ui, x, y, w, h, st, o)
       local a = te.word_left(st.text, b)
       if a < b then st.sel, st.cursor = a, b end
     elseif cnt >= 3 then
-      local L = lay[area_line(lay, st.cursor)]
-      if L.a < L.e then st.sel, st.cursor = L.a, L.e end
+      -- the whole logical line (between newlines), not just the wrapped row
+      local a, b = st.cursor, st.cursor
+      while a > 0 and te.sub(st.text, a - 1, a) ~= "\n" do a = a - 1 end
+      while b < n and te.sub(st.text, b, b + 1) ~= "\n" do b = b + 1 end
+      if a < b then st.sel, st.cursor = a, b end
     end
   end
   local ci = area_line(lay, st.cursor)

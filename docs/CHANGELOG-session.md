@@ -939,3 +939,8 @@ damage, commit. Gallery (460×640, every widget) on hover changes in the nested
 niri: ~1.8 ms per frame steady state; the first frame costs ~35 ms (font
 loading), minimal ~54 ms cold. Also: `ox.scroll` has a draggable scroll bar
 (thumb drag / track click, highlight on hover); tests: 45.
+
+Text area: `ox.textedit(..., {multiline = true, tab = "    "})` inserts the tab
+string on Tab (feed Tab to `ox.focus` only when the area is not focused);
+triple click selects the whole logical line (between newlines), double click a
+word. Tests: 46.

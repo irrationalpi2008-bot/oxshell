@@ -2531,6 +2531,38 @@ mod tests {
     }
 
     #[test]
+    fn textarea_tab_and_triple_click() {
+        let l = lua();
+        l.load(
+            r##"
+            local st = { text = "ab", cursor = 1 }
+            assert(ox.textedit(st, "Tab", nil, {}, { multiline = true, tab = "    " }) == "edit")
+            assert(st.text == "a    b" and st.cursor == 5)
+            assert(ox.textedit(st, "Tab", nil, {}, { multiline = true }) == nil, "Tab is ignored without the option")
+            ox.textedit(st, "Tab", nil, {}, { multiline = true, tab = true }); assert(st.text == "a      b")
+            -- triple click selects the whole logical line, across wrapped rows
+            local ui = { w = 100, h = 60 }
+            function ui:measure(s) return utf8.len(s) * 10, 14 end
+            function ui:text() end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            local areas = {}
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local ta = { text = "one\nlong line that wraps around\nlast", cursor = 8 }
+            ox.textarea(ui, 0, 0, 100, 60, ta, { pad = 2 })
+            ta._dbl = 3
+            ox.textarea(ui, 0, 0, 100, 60, ta, { pad = 2 })
+            assert(ta.sel == 4 and ta.cursor == 4 + #"long line that wraps around", ta.sel .. " " .. ta.cursor)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

@@ -107,7 +107,7 @@ error in a small panel (also shown when the config fails at startup).
 | `FloatingWindow`                  | `ox.window{title, app_id, width, height}` (xdg_toplevel) |
 | `PopupWindow`                     | `ox.popup{parent, rect, anchor, gravity, grab}` (xdg_popup) |
 | `Variants { model: screens }`     | `screen = "all"` (follows hotplug)                     |
-| `mask: Region {}`                 | `passthrough = true`                                  |
+| `mask: Region {}`                 | `passthrough = true`; partial masks: `input = "areas"` |
 | `Process` / `StdioCollector`      | `ox.run`, `ox.spawn{line=}`, `ox.exec`, `ox.sh`       |
 | `SplitParser`                     | `ox.spawn(cmd, {line = fn})`                          |
 | QtQuick Controls (`TextArea`, `ComboBox`, `CheckBox`, `SpinBox`, `TabBar`, `TableView`, `Dialog`, …) | `ox.textarea`, `ox.dropdown`, `ox.checkbox`, `ox.spinbox`, `ox.tabbar`, `ox.table`, `ox.dialog`, `ox.imageview`, … — [docs/widgets.md](docs/widgets.md) |

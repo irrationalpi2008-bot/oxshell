@@ -1189,3 +1189,5 @@ No protocol violations found (accept serials, actions, finish only after an acce
 
 Test tooling: `oxtest pointer drag` did a roundtrip per motion step, which a compositor-owned DnD grab answers very slowly (the first DnD run took over a minute), and then released within milliseconds of entering the target — before our accept reached the compositor, which then (correctly) cancelled the drop. Steps now flush and pace at 12 ms, with a 250 ms pause before release: the DnD round trip runs in under a second, repeatably. Regress goldens unchanged.
 
+Input masks: panels with `input = "areas"` set their wl_surface input region each frame to the union of their input areas plus `ui:input(x, y, w, h)` rects (applied only when it changes, with a bare commit when nothing else is committed), so a full-screen overlay can have clickable widgets and let every other click through — Quickshell's `mask: Region { item: … }`. `input = "none"` is `passthrough`. Checked live: a click on the overlay's button reached it, a click beside it reached the window below.
+

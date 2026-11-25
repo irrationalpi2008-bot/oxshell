@@ -73,6 +73,8 @@ pub struct PanelOpts {
     pub margin: [i32; 4],
     /// empty input region: pointer events go to whatever is below
     pub passthrough: bool,
+    /// input = "areas": only interactive areas (and ui:input rects) take pointer input
+    pub input_areas: bool,
     /// only redraw on panel:redraw(), input and configure (not on every callback)
     pub lazy: bool,
     /// like lazy for redraw triggers (no redraw on every callback), but normal
@@ -491,6 +493,7 @@ pub fn parse_opts(t: &Table, base: Option<PanelOpts>) -> mlua::Result<PanelOpts>
         keyboard: "none".into(),
         margin: [0; 4],
         passthrough: false,
+        input_areas: false,
         lazy: false,
         reactive: false,
         kind: Kind::Layer,
@@ -552,6 +555,11 @@ pub fn parse_opts(t: &Table, base: Option<PanelOpts>) -> mlua::Result<PanelOpts>
     }
     if let Some(v) = t.get::<Option<bool>>("passthrough")? {
         o.passthrough = v;
+    }
+    // input = "all" (default) | "none" (= passthrough) | "areas" (Quickshell `mask: Region`)
+    if let Some(v) = t.get::<Option<String>>("input")? {
+        o.passthrough = v == "none";
+        o.input_areas = v == "areas";
     }
     if let Some(v) = t.get::<Option<bool>>("lazy")? {
         o.lazy = v;

@@ -28,7 +28,8 @@ if it isn't drawn this frame, it doesn't exist.
 | `Variants { model: Quickshell.screens }` | `screen = "all"` (one instance per output; `ui.output` says which) |
 | `FloatingWindow` | `ox.window{ title, app_id, width, height }` |
 | `PopupWindow` / `anchor.item` | `ox.popup{ parent = panel, rect = {...}, anchor, gravity }` |
-| `mask: Region {}` | `passthrough = true` |
+| `mask: Region {}` | `passthrough = true` (or `input = "none"`) |
+| `mask: Region { item: button }` (click-through except some items) | `input = "areas"` (+ `ui:input(x, y, w, h)`) |
 | `Rectangle { radius; color; border }` | `ui:rrect(x, y, w, h, r, color[, stroke])` |
 | `gradient: Gradient {}` | `ui:gradient(...)` or a gradient table as the colour |
 | `Text { text; font; elide }` | `ui:text(x, y, s, { size, bold, italic, maxw, wrap })` |

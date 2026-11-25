@@ -59,6 +59,9 @@ local p = ox.panel{
   screen = nil,                       -- nil = compositor's choice (focused), "all", or an output name
   namespace = "oxshell",
   passthrough = false,                -- empty input region (click-through)
+  input = "all",                      -- "none" = passthrough; "areas": only this frame's input areas
+                                      -- (and ui:input(x, y, w, h) rects) take the pointer, everything
+                                      -- else clicks through (Quickshell `mask: Region { item: … }`)
   lazy = false,                       -- only redraw on panel:redraw(); single fresh buffer (wallpapers)
   reactive = false,                   -- redraw only when ox.state keys read by draw change (see below)
   opacity = 1,                        -- whole-panel opacity 0..1 (fades: ox.animate + p:set{opacity})

@@ -188,6 +188,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.cliphist` clipboard history, `ox.notifcenter` notification centre
 - [x] Keyboard layouts in `ox.niri` / `ox.hyprland`
 - [x] `ox.drawer` (slide-in side panels)
+- [x] Input masks: `input = "areas"` + `ui:input` (Quickshell `mask: Region { item }`)
 - [x] `ox.pie`, `ox.ring`, `ox.toast` / `ox.toasts`, `ox.ago`, `ox.tr`
 
 ## Next session — start here

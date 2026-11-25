@@ -242,6 +242,8 @@ pub struct Frame {
     pub clip_stack: Vec<Option<[f32; 4]>>,
     /// ui:push_transform stack (logical px); empty = identity
     pub xf: Vec<Transform>,
+    /// extra input-region rects from ui:input (logical px), for panels with input = "areas"
+    pub input: Vec<[f32; 4]>,
     /// a Wayland drag over this panel: x, y, whether the area under it accepts, offered mime types
     pub drag: Option<(f32, f32, bool, Vec<String>)>,
     /// open rounded clips: (ops recorded before it, its rect, radius, clip_stack depth it was pushed at)
@@ -707,6 +709,12 @@ impl UserData for Frame {
         // ui:ime_cursor(x, y, w, h): where the text cursor is (IME candidate window placement)
         m.add_method_mut("ime_cursor", |_, this, (x, y, w, h): (f32, f32, f32, f32)| {
             this.ime_cursor = Some([x, y, w, h]);
+            Ok(())
+        });
+        // ui:input(x, y, w, h): this rect takes pointer input even without an area (input = "areas" panels)
+        m.add_method_mut("input", |_, this, (x, y, w, h): (f32, f32, f32, f32)| {
+            let (x, y, w, h) = this.map_rect(x, y, w, h);
+            this.input.push([x, y, w.max(0.0), h.max(0.0)]);
             Ok(())
         });
         // ui:drag() -> x, y, accepted, {mime, ...} while something is dragged over this panel (nil otherwise):
@@ -1433,6 +1441,7 @@ mod tests {
             xf: vec![],
             groups: vec![],
             drag: None,
+            input: vec![],
             ime_cursor: None,
             ops,
             areas: vec![],

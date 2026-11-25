@@ -131,6 +131,8 @@ struct Panel {
     last_error: Option<(String, Instant, u32)>,
     /// background blur object and the region last sent (surface px rects)
     blur: Option<(ExtBackgroundEffectSurfaceV1, Vec<[i32; 4]>)>,
+    /// the input region last sent for an input = "areas" panel
+    mask: Option<Vec<[i32; 4]>>,
 }
 
 struct PanelBuf {
@@ -473,6 +475,7 @@ impl App {
             inhibitor: None,
             last_error: None,
             blur: None,
+            mask: None,
         }
     }
 
@@ -963,6 +966,7 @@ impl App {
             clip_stack: vec![],
             xf: vec![],
             groups: vec![],
+            input: vec![],
             drag: self.dnd.cur.as_ref().filter(|c| self.panel_of(&c.surface) == Some(i)).map(|c| {
                 let mimes = c.offer.as_ref().and_then(|o| self.dnd.offers.get(&crate::dnd::oid(o))).cloned().unwrap_or_default();
                 (c.x as f32, c.y as f32, c.accepted.is_some(), mimes)
@@ -1016,6 +1020,30 @@ impl App {
         };
         self.ime_rect(i, frame.ime_cursor);
         let (pw, ph) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
+        // input = "areas": the input region is what takes input this frame (areas + ui:input rects)
+        if self.panels[i].spec.opts.borrow().input_areas {
+            let mut rects: Vec<[i32; 4]> = frame
+                .areas
+                .iter()
+                .map(|a| [a.x, a.y, a.w, a.h])
+                .chain(frame.input.iter().copied())
+                .map(|r| [r[0].floor() as i32, r[1].floor() as i32, r[2].ceil().max(0.0) as i32 + 1, r[3].ceil().max(0.0) as i32 + 1])
+                .filter(|r| r[2] > 0 && r[3] > 0)
+                .collect();
+            rects.sort_unstable();
+            rects.dedup();
+            if self.panels[i].mask.as_ref() != Some(&rects)
+                && let Ok(reg) = Region::new(&self.compositor) {
+                    for r in &rects {
+                        reg.add(r[0], r[1], r[2], r[3]);
+                    }
+                    let surf = self.panels[i].layer.wl().clone();
+                    surf.set_input_region(Some(reg.wl_region()));
+                    // input regions are double-buffered: commit now (an unchanged frame commits nothing else)
+                    surf.commit();
+                    self.panels[i].mask = Some(rects);
+                }
+        }
         let p = &mut self.panels[i];
         let alpha = (p.spec.opts.borrow().opacity * 255.0).round() as u32;
         let blur_same = blur_want(p, w, h, self.blur_mgr.is_some()) == p.blur.as_ref().map(|(_, r)| r.clone()) && alpha == p.prev_alpha;

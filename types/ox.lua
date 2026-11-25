@@ -105,6 +105,8 @@ function UI:area(x, y, w, h, t) end
 function UI:hover(x, y, w, h) end
 ---@return number? x, number? y
 function UI:pointer() end
+--- Make a rect take pointer input on an input = "areas" panel even without an area.
+function UI:input(x, y, w, h) end
 --- While a Wayland drag is over this panel: position, whether the area under it accepts, offered types.
 ---@return number? x, number? y, boolean? accepted, string[]? mimes
 function UI:drag() end
@@ -140,6 +142,7 @@ function UI:ime_cursor(x, y, w, h) end
 ---@field screen? string|"all"
 ---@field namespace? string
 ---@field passthrough? boolean
+---@field input? "all"|"none"|"areas"   "areas": only input areas (+ ui:input rects) take the pointer
 ---@field lazy? boolean
 ---@field reactive? boolean
 ---@field opacity? number   0..1

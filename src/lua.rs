@@ -2446,6 +2446,59 @@ mod tests {
     }
 
     #[test]
+    fn textfield_pointer_secret_ime() {
+        let l = lua();
+        l.load(
+            r##"
+            local texts, areas, rects = {}, {}, {}
+            local ui = { w = 300, h = 40 }
+            function ui:measure(s) return utf8.len(s) * 10, 14 end
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            function ui:rect(x, y, w, h) rects[#rects + 1] = { x, w } end
+            function ui:rrect() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local function draw(st, o) texts, areas, rects = {}, {}, {}; ox.textfield(ui, 0, 0, 200, 24, st, o) end
+            -- pointer: press at x=36 (pad 6 + 3 chars) puts the cursor after "hel"; drag selects
+            local st = { text = "hello", cursor = 5 }
+            draw(st)
+            areas[1].drag(36, 10); draw(st)
+            assert(st.cursor == 3 and st.sel == nil, "press places the cursor: " .. st.cursor)
+            areas[1].drag(56, 10); draw(st)
+            assert(st.cursor == 5 and st.sel == 3, "drag selects 3..5")
+            areas[1].release(); draw(st)
+            assert(st._anchor == nil)
+            -- selection rectangle is drawn at the selected columns
+            local found = false
+            for _, r in ipairs(rects) do if r[1] == 6 + 30 and r[2] == 20 then found = true end end
+            assert(found, "selection rect x=36 w=20")
+            -- secret: bullets drawn, real text untouched, cursor index carries over
+            local pw = { text = "pässword", cursor = 3 }
+            draw(pw, { secret = true })
+            assert(texts[1] == string.rep("•", 8), texts[1])
+            assert(pw.text == "pässword" and pw.cursor == 3)
+            -- IME: commit inserts at the cursor, preedit is kept and drawn, delete_surrounding works
+            local f = { text = "ab", cursor = 1 }
+            assert(ox.textedit_ime(f, { commit = "X", preedit = "" }) == true)
+            assert(f.text == "aXb" and f.cursor == 2 and f.preedit == nil)
+            ox.textedit_ime(f, { preedit = "ni" })
+            assert(f.preedit == "ni" and f.text == "aXb")
+            draw(f); local seen = false
+            for _, t in ipairs(texts) do if t == "ni" then seen = true end end
+            assert(seen, "preedit drawn")
+            -- delete_before counts bytes: "ä" is two bytes
+            local g = { text = "xä", cursor = 2 }
+            ox.textedit_ime(g, { delete_before = 2, preedit = "" })
+            assert(g.text == "x" and g.cursor == 1, g.text)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

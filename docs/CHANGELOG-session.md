@@ -718,3 +718,12 @@ plain → 2 entries; single-notification screenshot OK. Observed: the nested
 niri answered layer configures only every ~1.5–3 s at this point (its host
 window throttled), so screenshots of rapidly resizing popups lagged — an
 environment artifact, not reproducible with steady content.
+
+## Keyboard focus
+
+`ox.focus()`: widgets with `{focus = F, id}` register per frame; `F:key`
+handles Tab / Shift+Tab (ISO_Left_Tab), Return/space activation and arrow
+adjustment; the focused widget gets an accent ring; text fields focus with
+the ring (and on click). examples/widgets uses it. Unit test of the cycle;
+nested: Tab → button, Return → clicked, Tab×2 → slider ring, Right×2 →
+0.40 → 0.50, Shift+Tab wraps; regress.sh unchanged.

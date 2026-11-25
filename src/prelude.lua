@@ -352,6 +352,56 @@ ox.theme = {
 }
 local function th(o, k) local v = o[k]; if v == nil then v = ox.theme[k] end; return v end
 
+-- ── keyboard focus ──────────────────────────────────────────────────────────
+-- local F = ox.focus()                       -- one per panel
+-- draw:  F:begin()  then widgets with { focus = F, id = "..." } register
+--        themselves in drawing order (custom ones: F:item(id, activate, adjust))
+-- key:   if F:key(name, mods) then return end
+-- Tab / Shift+Tab cycle, Return / space activate, arrows adjust (sliders).
+-- F.current is the focused id (nil = none); F:is(id) for your own drawing.
+function ox.focus()
+  local F = { order = {}, acts = {}, adjusts = {}, current = nil }
+  function F:begin() self.order, self.acts, self.adjusts = {}, {}, {} end
+  function F:item(id, activate, adjust)
+    self.order[#self.order + 1] = id
+    self.acts[id], self.adjusts[id] = activate, adjust
+  end
+  function F:is(id) return self.current ~= nil and self.current == id end
+  function F:set(id) self.current = id end
+  local function move(self, d)
+    local n = #self.order
+    if n == 0 then return end
+    local at
+    for i, id in ipairs(self.order) do if id == self.current then at = i end end
+    at = at and ((at - 1 + d) % n + 1) or (d > 0 and 1 or n)
+    self.current = self.order[at]
+  end
+  function F:key(name, mods)
+    mods = mods or {}
+    if name == "Tab" or name == "ISO_Left_Tab" then
+      move(self, (mods.shift or name == "ISO_Left_Tab") and -1 or 1)
+      return true
+    end
+    local id = self.current
+    if id == nil then return false end
+    if (name == "Return" or name == "KP_Enter" or name == "space") and self.acts[id] then
+      self.acts[id]()
+      return true
+    end
+    local adj = self.adjusts[id]
+    if adj then
+      if name == "Left" or name == "Down" then adj(-1); return true end
+      if name == "Right" or name == "Up" then adj(1); return true end
+    end
+    return false
+  end
+  -- focus ring around a widget's box
+  function F:ring(ui, id, x, y, w, h, r)
+    if self:is(id) then ui:rrect(x - 2, y - 2, w + 4, h + 4, (r or ox.theme.radius) + 2, ox.theme.accent, 1.5) end
+  end
+  return F
+end
+
 -- ox.button(ui, x, y, w, h, {label, icon, icon_size, bg, hover, pressed, color,
 --           radius, size, font, bold, on_click = fn(btn)}) -> hovered
 function ox.button(ui, x, y, w, h, o)
@@ -380,6 +430,11 @@ function ox.button(ui, x, y, w, h, o)
   end
   if o.label then ui:text(cx, y + math.floor((h - tht) / 2), o.label, topts) end
   if o.on_click then ui:area(x, y, w, h, { click = o.on_click }) end
+  if o.focus then
+    local id = o.id or o.label or o.icon
+    o.focus:item(id, o.on_click and function() o.on_click("left") end)
+    o.focus:ring(ui, id, x, y, w, h, r)
+  end
   return hov
 end
 
@@ -408,6 +463,11 @@ function ox.slider(ui, x, y, w, h, value, o)
       drag = function(mx) set(lo + clamp01((mx - tx) / tw) * (hi - lo)) end,
       wheel = function(d) set(value + (d == "up" and step or -step)) end,
     })
+    if o.focus then
+      local id = o.id or "slider"
+      o.focus:item(id, nil, function(dir) set(value + dir * step) end)
+      o.focus:ring(ui, id, x, y, w, h, h / 2)
+    end
   end
 end
 
@@ -418,6 +478,11 @@ function ox.toggle(ui, x, y, w, h, on, o)
   local r = h / 2 - 2
   ui:circle(on and (x + w - 2 - r) or (x + 2 + r), y + h / 2, r, th(o, "knob"))
   if o.on_change then ui:area(x, y, w, h, { click = function() o.on_change(not on) end }) end
+  if o.focus and o.on_change then
+    local id = o.id or "toggle"
+    o.focus:item(id, function() o.on_change(not on) end)
+    o.focus:ring(ui, id, x, y, w, h, h / 2)
+  end
 end
 
 -- ox.progress(ui, x, y, w, h, value 0..1, {accent, track, radius})
@@ -645,6 +710,11 @@ function ox.textfield(ui, x, y, w, h, st, o)
   local n = te.len(st.text)
   st.cursor = math.max(0, math.min(n, st.cursor or n))
   local focused = o.focused ~= false
+  local fid = o.id or "text"
+  if o.focus then
+    o.focus:item(fid)
+    if o.focused == nil then focused = o.focus:is(fid) end
+  end
   local pad = o.pad or 6
   local topts = { color = o.color or ox.theme.fg, size = o.size, font = o.font }
   local inner = math.max(1, w - 2 * pad)
@@ -699,7 +769,10 @@ function ox.textfield(ui, x, y, w, h, st, o)
   ui:pop_clip()
   ui:area(x, y, w, h, {
     cursor = "text",
-    click = function() if o.on_click then o.on_click() end end,
+    click = function()
+      if o.focus then o.focus:set(fid) end
+      if o.on_click then o.on_click() end
+    end,
     drag = function(mx) st._px = mx; if not st._dragging then st._dragging = true; st._press = true end end,
     release = function() st._dragging = nil; st._anchor = nil end,
   })

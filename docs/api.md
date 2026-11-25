@@ -245,6 +245,28 @@ Widgets are stateless: keep values in your own tables and update them in
 `on_change`. `ox.scroll` and `ox.textfield` use `push_clip`/`pop_clip`, so
 they nest inside each other and inside your own clips. See `examples/widgets`.
 
+### Keyboard focus
+
+```lua
+local F = ox.focus()
+F:set("field")                                   -- optional initial focus
+ox.panel{ keyboard = "exclusive",
+  key = function(name, text, mods)
+    if F:key(name, mods) then return end         -- Tab/Shift+Tab, Return/space, arrows
+    if F:is("field") then ox.textedit(field, name, text, mods) end
+  end,
+  draw = function(ui)
+    F:begin()                                    -- every frame, before the widgets
+    ox.button(ui, ..., { label = "OK", focus = F, on_click = ... })   -- id = label
+    ox.slider(ui, ..., { focus = F, id = "vol", on_change = ... })   -- arrows adjust
+    ox.toggle(ui, ..., { focus = F, id = "wifi", on_change = ... })
+    ox.textfield(ui, ..., field, { focus = F, id = "field" })         -- focused when F:is
+  end }
+F:item(id, activate, adjust)  F:is(id)  F:ring(ui, id, x, y, w, h, r)   -- for your own widgets
+```
+
+Widgets register in drawing order; the focused one gets an accent ring.
+
 ### Text input
 
 ```lua

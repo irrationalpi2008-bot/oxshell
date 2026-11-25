@@ -12,10 +12,11 @@ local st = {
   volume = 0.4, bright = 70, wifi = true, dnd = false, clicks = 0,
   scroll = { offset = 0 },
   field = { text = "hello, wörld", cursor = 12 },
-  focus = true,
 }
 local W, H = 460, 400
 
+local F = ox.focus()
+F:set("field")   -- typing goes to the text field until Tab moves on
 local panel
 panel = ox.panel{
   namespace = "oxshell-widgets", anchor = "top left", width = W, height = H,
@@ -24,23 +25,26 @@ panel = ox.panel{
   -- every Lua callback (input still redraws the panel it hits)
   reactive = true,
   -- input methods (fcitx5 / ibus via text-input-v3): commit / preedit text
-  ime = function(ev) if st.focus then ox.textedit_ime(st.field, ev) end end,
+  ime = function(ev) if F:is("field") then ox.textedit_ime(st.field, ev) end end,
   key = function(name, text, mods)
     if name == "Escape" then return ox.quit() end
     -- paste arrives asynchronously, outside input handling: redraw then
-    if st.focus then ox.textedit(st.field, name, text, mods, { on_change = function() panel:redraw() end }) end
+    -- Tab / Shift+Tab move the focus ring; Return/space activate; arrows adjust sliders
+    if F:key(name, mods) then return end
+    if F:is("field") then ox.textedit(st.field, name, text, mods, { on_change = function() panel:redraw() end }) end
   end,
   draw = function(ui)
+    F:begin()
     ui:rrect(0, 0, ui.w, ui.h, 8, "#1a1b26")
     ox.col(ui, {
       { h = 22, text = "oxshell widgets", bold = true, color = "#7aa2f7" },
       { h = 28, draw = function(ui, x, y, w, h)
         ox.row(ui, {
           { w = 110, draw = function(ui, x, y, w, h)
-            ox.button(ui, x, y, w, h, { label = "click me", on_click = function() st.clicks = st.clicks + 1 end })
+            ox.button(ui, x, y, w, h, { label = "click me", focus = F, on_click = function() st.clicks = st.clicks + 1 end })
           end },
           { w = 110, draw = function(ui, x, y, w, h)
-            ox.button(ui, x, y, w, h, { label = "reset", icon = "view-refresh",
+            ox.button(ui, x, y, w, h, { label = "reset", icon = "view-refresh", focus = F,
               on_click = function() st.clicks = 0; st.volume = 0.4; st.bright = 70 end })
           end },
           { grow = 1, text = "clicks: " .. st.clicks, color = "#9aa5ce" },
@@ -50,7 +54,7 @@ panel = ox.panel{
         ox.row(ui, {
           { w = 70, text = "volume", color = "#9aa5ce" },
           { grow = 1, draw = function(ui, x, y, w, h)
-            ox.slider(ui, x, y + 4, w, h - 8, st.volume, { on_change = function(v) st.volume = v end })
+            ox.slider(ui, x, y + 4, w, h - 8, st.volume, { focus = F, id = "volume", on_change = function(v) st.volume = v end })
           end },
           { w = 44, text = string.format("%3d%%", math.floor(st.volume * 100 + 0.5)) },
         }, { x = x, y = y, w = w, h = h, spacing = 8 })
@@ -59,7 +63,7 @@ panel = ox.panel{
         ox.row(ui, {
           { w = 70, text = "bright", color = "#9aa5ce" },
           { grow = 1, draw = function(ui, x, y, w, h)
-            ox.slider(ui, x, y + 4, w, h - 8, st.bright, { min = 0, max = 100, step = 5, accent = "#e0af68",
+            ox.slider(ui, x, y + 4, w, h - 8, st.bright, { focus = F, id = "bright", min = 0, max = 100, step = 5, accent = "#e0af68",
               on_change = function(v) st.bright = math.floor(v + 0.5) end })
           end },
           { w = 44, text = string.format("%3d%%", st.bright) },
@@ -69,19 +73,18 @@ panel = ox.panel{
         ox.row(ui, {
           { w = 70, text = "wifi", color = "#9aa5ce" },
           { w = 36, h = 18, cross = "center", draw = function(ui, x, y, w, h)
-            ox.toggle(ui, x, y, w, h, st.wifi, { on_change = function(v) st.wifi = v end })
+            ox.toggle(ui, x, y, w, h, st.wifi, { focus = F, id = "wifi", on_change = function(v) st.wifi = v end })
           end },
           { w = 40 },
           { w = 70, text = "dnd", color = "#9aa5ce" },
           { w = 36, h = 18, cross = "center", draw = function(ui, x, y, w, h)
-            ox.toggle(ui, x, y, w, h, st.dnd, { on_change = function(v) st.dnd = v end })
+            ox.toggle(ui, x, y, w, h, st.dnd, { focus = F, id = "dnd", on_change = function(v) st.dnd = v end })
           end },
         }, { x = x, y = y, w = w, h = h, spacing = 8 })
       end },
       { h = 10, draw = function(ui, x, y, w, h) ox.progress(ui, x, y + 3, w, 4, st.volume) end },
       { h = 28, draw = function(ui, x, y, w, h)
-        ox.textfield(ui, x, y, w, h, st.field, { focused = st.focus, placeholder = "type here",
-          on_click = function() st.focus = true end })
+        ox.textfield(ui, x, y, w, h, st.field, { focus = F, id = "field", placeholder = "type here" })
       end },
       { grow = 1, draw = function(ui, x, y, w, h)
         ui:rrect(x, y, w, h, 4, "#16161e")

@@ -365,6 +365,20 @@ function ox.progress(ui, x, y, w, h, value, o) end
 function ox.scroll(ui, x, y, w, h, content_h, state, draw, o) end
 ---@param st ox.TextState
 function ox.textfield(ui, x, y, w, h, st, o) end
+---@class ox.Focus
+---@field current string|nil
+local Focus = {}
+function Focus:begin() end
+---@param activate? fun() @param adjust? fun(dir: integer)
+function Focus:item(id, activate, adjust) end
+---@return boolean
+function Focus:is(id) end
+function Focus:set(id) end
+---@return boolean handled
+function Focus:key(name, mods) end
+function Focus:ring(ui, id, x, y, w, h, r) end
+---@return ox.Focus
+function ox.focus() end
 ---@param st ox.TextState @return "edit"|"move"|"submit"|"cancel"|nil
 function ox.textedit(st, name, text, mods, o) end
 ---@param st ox.TextState @param ev ox.ImeEvent @return boolean changed

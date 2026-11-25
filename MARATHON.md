@@ -47,7 +47,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `oxshell list`: running instances (sockets that answer)
 - [x] `require("ox.session")`: lock / suspend / hibernate / reboot / poweroff / logout through logind (fake-tested)
 - [x] examples/minimal: notifications with the same `stack_tag` replace each other
-- [ ] Keyboard focus helper for widgets (Tab / Shift+Tab cycles, Enter/Space activates)
+- [x] Keyboard focus helper for widgets (Tab / Shift+Tab cycles, Enter/Space activates)
 - [ ] Second independent review of everything since the first review (aceb892..)
 
 ## Needs human

@@ -1777,4 +1777,48 @@ mod tests {
         .exec()
         .unwrap();
     }
+
+    #[test]
+    fn focus_cycle() {
+        let l = lua();
+        l.load(
+            r##"
+            local ui = { w = 300, h = 100, mx = nil, my = nil, down = false }
+            function ui:measure(s) return #s * 7, 14 end
+            function ui:text() end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:image() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area() end
+            local F = ox.focus()
+            local log, vol, on = {}, 0.5, false
+            local function draw()
+              F:begin()
+              ox.button(ui, 0, 0, 50, 20, { label = "a", focus = F, on_click = function() log[#log + 1] = "a" end })
+              ox.slider(ui, 0, 30, 100, 10, vol, { focus = F, id = "vol", step = 0.1, on_change = function(v) vol = v end })
+              ox.toggle(ui, 0, 50, 30, 14, on, { focus = F, id = "t", on_change = function(v) on = v end })
+              ox.textfield(ui, 0, 70, 100, 20, { text = "" }, { focus = F, id = "field" })
+            end
+            draw()
+            assert(F.current == nil and not F:key("Return", {}))
+            assert(F:key("Tab", {}) and F.current == "a")
+            F:key("Return", {}); assert(log[1] == "a")
+            F:key("Tab", {}); assert(F.current == "vol")
+            F:key("Right", {}); assert(math.abs(vol - 0.6) < 1e-9, vol)
+            draw()
+            F:key("Tab", {}); assert(F.current == "t")
+            F:key("space", {}); assert(on == true)
+            F:key("Tab", {}); assert(F.current == "field")
+            F:key("Tab", {}); assert(F.current == "a", "wraps")
+            F:key("ISO_Left_Tab", { shift = true }); assert(F.current == "field", "shift-tab back")
+            assert(not F:key("x", {}), "other keys pass through")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
 }

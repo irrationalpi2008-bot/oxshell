@@ -480,18 +480,41 @@ impl App {
     /// Remove panels matching `pred`, destroying popups of removed panels first
     /// (a popup must not outlive its parent surface).
     fn remove_panels(&mut self, pred: impl Fn(&Panel) -> bool) {
-        let gone: Vec<u64> = self.panels.iter().filter(|p| pred(p)).map(|p| p.spec.id).collect();
-        if gone.is_empty() {
+        let mut dead: Vec<u64> = self.panels.iter().filter(|p| pred(p)).map(|p| p.spec.id).collect();
+        if dead.is_empty() {
             return;
         }
+        let parent_of = |p: &Panel| if matches!(p.layer, Surf::Popup(_)) { p.spec.opts.borrow().parent } else { None };
+        // every popup below a removed surface goes too (popups of popups included)
         loop {
-            let before = self.panels.len();
-            let parents: Vec<u64> = self.panels.iter().filter(|p| pred(p)).map(|p| p.spec.id).collect();
-            self.panels.retain(|p| {
-                !(matches!(p.layer, Surf::Popup(_)) && p.spec.opts.borrow().parent.is_some_and(|id| parents.contains(&id) || gone.contains(&id)))
-            });
-            if self.panels.len() == before {
+            let more: Vec<u64> = self
+                .panels
+                .iter()
+                .filter(|p| parent_of(p).is_some_and(|id| dead.contains(&id)) && !dead.contains(&p.spec.id))
+                .map(|p| p.spec.id)
+                .collect();
+            if more.is_empty() {
                 break;
+            }
+            dead.extend(more);
+        }
+        // xdg-shell wants the topmost popup destroyed first: remove leaves first
+        loop {
+            let leaf = self.panels.iter().position(|p| {
+                matches!(p.layer, Surf::Popup(_))
+                    && dead.contains(&p.spec.id)
+                    && !self.panels.iter().any(|c| parent_of(c) == Some(p.spec.id))
+            });
+            match leaf {
+                Some(i) => {
+                    let p = self.panels.remove(i);
+                    // a popup closed because its parent went away is hidden, so
+                    // it doesn't pop up again by itself when the parent returns
+                    if !pred(&p) {
+                        p.spec.visible.set(false);
+                    }
+                }
+                None => break,
             }
         }
         self.panels.retain(|p| !pred(p));

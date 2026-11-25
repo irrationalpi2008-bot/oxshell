@@ -384,3 +384,15 @@ another client's surfaces checked upright.
   shuffle, loop, volume; new `mpris_seek`, `mpris_set_position`, `mpris_set`.
   Tested against a fake MPRIS player (python/Gio) on the sandbox's private
   session bus — no real players touched.
+
+## Review fixes (marathon)
+
+- Removing a surface now removes all popups below it, deepest first
+  (xdg-shell requires the topmost popup to be destroyed first; popups of
+  popups were left alive before), and marks those descendants hidden so they
+  don't reappear by themselves with the parent. examples/windows gained a
+  "More ▸" submenu (popup of a popup); tested open → pick → both gone, reopen
+  → submenu stays closed.
+- A Wayland protocol error left the process idling on a dead connection (seen
+  during the screencopy work); the main loop now exits on
+  `protocol_error()` / a failed flush. Compositor shutdown → exit verified.

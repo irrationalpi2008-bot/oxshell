@@ -18,7 +18,9 @@ local bar = ox.panel{
   end,
 }
 
-local items = { "Lock", "Suspend", "Reboot", "Shutdown", "Log out" }
+local items = { "Lock", "Suspend", "Reboot", "Shutdown", "Log out", "More ▸" }
+local more = { "Hibernate", "Firmware setup" }
+local sub
 menu = ox.popup{
   parent = bar,
   rect = { x = 4, y = 3, w = 80, h = 22 },  -- the button, in bar coordinates
@@ -28,10 +30,26 @@ menu = ox.popup{
     ui:rrect(0, 0, ui.w, ui.h, 6, C.panel)
     for i, name in ipairs(items) do
       ox.button(ui, 4, 4 + (i - 1) * 26, ui.w - 8, 24, { label = name, bg = C.panel,
-        on_click = function() S.picked = name; menu:hide() end })
+        on_click = function()
+          if name == "More ▸" then sub:toggle() else S.picked = name; menu:hide() end
+        end })
     end
   end,
   close = function() end, -- dismissed by an outside click
+}
+-- a popup of a popup: opens to the right of the "More ▸" item
+sub = ox.popup{
+  parent = menu,
+  rect = { x = 4, y = 4 + (#items - 1) * 26, w = 152, h = 24 },
+  anchor = "right", gravity = "bottom right",
+  width = 150, height = #more * 26 + 8,
+  draw = function(ui)
+    ui:rrect(0, 0, ui.w, ui.h, 6, C.hover)
+    for i, name in ipairs(more) do
+      ox.button(ui, 4, 4 + (i - 1) * 26, ui.w - 8, 24, { label = name, bg = C.hover,
+        on_click = function() S.picked = name; menu:hide() end })
+    end
+  end,
 }
 
 settings = ox.window{
@@ -70,6 +88,6 @@ settings = ox.window{
 }
 
 ox.ipc("demo", {
-  state = function() return { picked = S.picked, menu = menu.visible, settings = settings.visible,
+  state = function() return { picked = S.picked, menu = menu.visible, sub = sub.visible, settings = settings.visible,
                               vol = S.vol, text = S.field.text } end,
 })

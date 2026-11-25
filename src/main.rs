@@ -238,6 +238,16 @@ fn run(cfg: Config, sock: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     loop {
         event_loop.dispatch(None, &mut app)?;
         app.flush();
+        // a protocol error or a vanished compositor leaves the event loop
+        // idling on a dead socket: exit instead (a supervisor can restart us)
+        if let Some(e) = conn.protocol_error() {
+            return Err(format!("wayland protocol error: {e}").into());
+        }
+        if let Err(e) = conn.flush() {
+            if !matches!(e, smithay_client_toolkit::reexports::client::backend::WaylandError::Io(ref io) if io.kind() == std::io::ErrorKind::WouldBlock) {
+                return Err(format!("wayland connection lost: {e}").into());
+            }
+        }
         if app.exit && !app.is_locked() {
             break;
         }

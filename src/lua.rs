@@ -5542,6 +5542,37 @@ Sub
     }
 
     #[test]
+    fn press_and_hold() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas = {}
+            local ui = {}
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local st, clicks, holds = {}, 0, 0
+            local o = { on_click = function() clicks = clicks + 1 end, on_hold = function() holds = holds + 1 end }
+            local function draw() areas = {}; return ox.pressable(ui, 0, 0, 100, 40, st, o) end
+            -- quick press + release: a click on release
+            draw(); areas[1].drag(10, 10); assert(clicks == 0 and draw() == true, "pressed")
+            areas[1].release(10, 10); assert(clicks == 1 and holds == 0 and next(ox._t) == nil, "hold timer cancelled")
+            -- hold: the timer fires while still pressed -> hold, no click
+            draw(); areas[1].drag(10, 10); flush()
+            assert(holds == 1 and select(2, draw()) == true)
+            areas[1].release(10, 10); assert(clicks == 1, "no click after a hold")
+            -- moving past the slop cancels both
+            draw(); areas[1].drag(10, 10); areas[1].drag(30, 10); flush(); areas[1].release(30, 10)
+            assert(clicks == 1 and holds == 1)
+            -- small jitter is fine
+            draw(); areas[1].drag(10, 10); areas[1].drag(13, 12); areas[1].release(13, 12); assert(clicks == 2)
+            -- release outside: no click
+            draw(); areas[1].drag(10, 10); areas[1].release(500, 500); assert(clicks == 2)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

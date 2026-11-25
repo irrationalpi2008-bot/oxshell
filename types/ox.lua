@@ -625,6 +625,10 @@ function ox.fuzzy(query, items, o) end
 ---@param o? {color?: ox.Color, match_color?: ox.Color, bold?: boolean}
 ---@return ox.RichSpan[]
 function ox.fuzzy_spans(text, positions, o) end
+---@param st table
+---@param o? {on_click?: fun(x: number, y: number), on_hold?: fun(x: number, y: number), hold_ms?: integer, slop?: number, cursor?: string}
+---@return boolean pressed, boolean held
+function ox.pressable(ui, x, y, w, h, st, o) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

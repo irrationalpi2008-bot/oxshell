@@ -393,6 +393,10 @@ children are asked for once when first opened; `st.sel` is the selected node's k
 `"1/2"`), `st.open[key]` the expansion. `ox.tree_key(st, name)`: Up/Down, Right opens / enters, Left closes / goes
 to the parent, space toggles, Return activates. `ox.tree_rows(roots, st)` gives the visible rows for custom views.
 
+**Press and hold.** `ox.pressable(ui, x, y, w, h, st, { on_click, on_hold, hold_ms = 500, slop = 8 })` is QML
+`MouseArea` with `onClicked` + `onPressAndHold`: a quick press clicks on release (inside the area), a still press
+of `hold_ms` holds instead, moving more than `slop` px cancels both. Returns `pressed, held` for visuals.
+
 **Fuzzy matching.** `ox.fuzzy(query, items, { key = "name" | fn(item), limit })` ranks items fzf-style (word
 starts, camelCase humps and consecutive runs score higher; smart case) and returns `{ item, score, positions, text }`
 best first — an empty query keeps every item in order. `ox.fuzzy_spans(text, positions, { color, match_color })`

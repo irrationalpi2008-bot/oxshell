@@ -71,6 +71,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `BusyIndicator` / `ProgressBar.indeterminate` | `ox.spinner` / `ox.progress(…, nil)` |
 | `DropArea` (`onDropped`, `containsDrag`) | `ui:area(…, { drop = fn(data, mime), drop_mimes })`, `ui:drag()` |
 | `Drag` / `Drag.active` (out of the shell) | `ox.drag({ ["text/uri-list"] = … }, fn(ok, action))` from a `drag` handler |
+| `MouseArea { onPressAndHold }` | `ox.pressable(ui, x, y, w, h, st, { on_click, on_hold })` |
 | `Shortcut` | `ox.shortcuts{ ["ctrl+q"] = fn }` |
 | `SpringAnimation` / `SmoothedAnimation` | `ox.spring(st, key, target, { stiffness, damping })` |
 | `Easing.BezierSpline` / custom curves | `ox.ease.bezier(x1, y1, x2, y2)` |

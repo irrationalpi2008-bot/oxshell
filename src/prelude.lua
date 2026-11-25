@@ -3462,6 +3462,46 @@ function ox.toasts(ui, x, y, w, o)
   if #toast_list > 0 and o.redraw then ox.timer(50, o.redraw) end
 end
 
+-- ── press and hold ──────────────────────────────────────────────────────────
+-- ox.pressable(ui, x, y, w, h, st, {on_click = fn(x, y), on_hold = fn(x, y), hold_ms = 500, slop = 8,
+--              cursor = "pointer"}) -> pressed, held
+-- QML MouseArea with onClicked + onPressAndHold: a quick press-release clicks (on release, like Qt), a press
+-- kept still for hold_ms fires on_hold (and no click), moving further than `slop` px cancels both (a scroll
+-- or drag started). st = {} keeps the state; returns whether it is pressed / has fired a hold now (for visuals).
+function ox.pressable(ui, x, y, w, h, st, o)
+  o = o or {}
+  ui:area(x, y, w, h, {
+    cursor = o.cursor or "pointer",
+    drag = function(mx, my)
+      if not st.down then
+        st.down, st.held, st.moved, st.x0, st.y0 = true, false, false, mx, my
+        if st.timer then ox.cancel(st.timer) end
+        st.timer = ox.timer(o.hold_ms or 500, function()
+          st.timer = nil
+          if st.down and not st.moved then
+            st.held = true
+            if o.on_hold then o.on_hold(st.x0, st.y0) end
+          end
+        end)
+      elseif not st.moved and ((mx - st.x0) ^ 2 + (my - st.y0) ^ 2) > (o.slop or 8) ^ 2 then
+        st.moved = true
+        if st.timer then ox.cancel(st.timer); st.timer = nil end
+      end
+    end,
+    release = function(mx, my)
+      local was = st.down
+      st.down = false
+      if st.timer then ox.cancel(st.timer); st.timer = nil end
+      if was and not st.held and not st.moved and o.on_click then
+        -- released outside the area (Qt: no click) when the pointer position is known
+        if not mx or (mx >= x and my >= y and mx < x + w and my < y + h) then o.on_click(st.x0, st.y0) end
+      end
+      st.held = false
+    end,
+  })
+  return st.down or false, st.held or false
+end
+
 -- ── fuzzy matching ──────────────────────────────────────────────────────────
 -- ox.fuzzy_score(query, text) -> score | nil, positions   (nil: not every query character appears in order)
 -- ox.fuzzy(query, items, {key = fn(item) -> text | "field", limit}) -> {{item, score, positions, text}, ...}

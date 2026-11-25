@@ -1193,3 +1193,5 @@ Input masks: panels with `input = "areas"` set their wl_surface input region eac
 
 `ox.fuzzy` / `ox.fuzzy_score` / `ox.fuzzy_spans`: fzf-style subsequence scoring by dynamic programming (word-start, camelCase and run bonuses, gap penalty, earlier and shorter wins, smart case, UTF-8 positions) for launchers, with highlight spans. Ranking tested on a list of app names; ~30 ms per query over 2000 long entries in plain Lua 5.4.
 
+`ox.pressable` (press-and-hold on top of drag / release + a timer: click on release inside, hold after hold_ms, slop cancels). Unit-tested; live the click and the hold both work. Sandbox caveat chased down: a press that changes the panel's visuals made the test tool's release arrive ~1 s late, so every click became a hold. Shortening oxshell's own stall timer to 300 ms didn't change the 1 s, so it is the nested niri (no host frames → about one cycle a second), not oxshell. Tests: 112.
+

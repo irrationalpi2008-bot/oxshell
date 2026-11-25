@@ -554,6 +554,7 @@ const LIBS: &[(&str, &str)] = &[
     ("ox.apps", include_str!("lib/apps.lua")),
     ("ox.bluetooth", include_str!("lib/bluetooth.lua")),
     ("ox.network", include_str!("lib/network.lua")),
+    ("ox.audio", include_str!("lib/audio.lua")),
 ];
 
 pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
@@ -1318,6 +1319,37 @@ mod tests {
             -- non-reactive panels are untouched
             local spec = { draw = function() end }
             assert(ox.panel(spec).spec.draw == spec.draw)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn audio_parse() {
+        let l = lua();
+        l.load(r#"function ox.json.decode() end"#).exec().ok();
+        let src = super::LIBS.iter().find(|(n, _)| *n == "ox.audio").unwrap().1;
+        l.globals().set("SRC", src).unwrap();
+        l.load(
+            r##"
+            ox.json = ox.json or {}
+            local spawn = ox.spawn; ox.spawn = nil       -- don't start pactl in tests
+            local A = load(SRC)()
+            ox.spawn = spawn
+            local function v(p) return { ["front-left"] = { value_percent = p }, ["front-right"] = { value_percent = p } } end
+            A._parse({ default_sink_name = "usb", default_source_name = "mic" },
+              { { index = 1, name = "pci", description = "Built-in", mute = false, volume = v("50%") },
+                { index = 2, name = "usb", description = "Headset", mute = true, volume = v("36%") } },
+              { { index = 3, name = "usb.monitor", monitor_of_sink = "2", volume = v("100%") },
+                { index = 4, name = "mic", description = "Mic", monitor_of_sink = "n/a", volume = v("80%") } },
+              { { index = 9, sink = 2, mute = false, volume = v("100%"), properties = { ["application.name"] = "Zen" } } })
+            assert(A.available and #A.sinks == 2 and A.sink.name == "usb" and A.sink.muted)
+            assert(math.abs(A.sink.volume - 0.36) < 1e-9 and A.sink.description == "Headset")
+            assert(#A.sources == 1 and A.source.name == "mic" and math.abs(A.source.volume - 0.8) < 1e-9)
+            assert(#A.streams == 1 and A.streams[1].app == "Zen" and A.streams[1].volume == 1)
+            A._parse(nil, nil, nil, nil)
+            assert(not A.available and A.sink == nil and #A.sinks == 0)
             "##,
         )
         .exec()

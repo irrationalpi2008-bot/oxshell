@@ -269,3 +269,13 @@ keys, not an oxshell issue as far as I can tell.
 - Tested nested: list + events with two alacritty windows, activate and close
   through buttons, idle fires after 1.5 s and resumes on pointer motion, no
   idle while an inhibiting panel is shown, hand/arrow cursors (grim -c).
+
+## Audio
+
+`require("ox.audio")`: default sink/source, device lists, per-app streams,
+volume/mute/default/move controls, all through `pactl` (pipewire-pulse). One
+long-running `pactl subscribe`; device/server events re-read everything
+(4 × pactl, debounced 150 ms), stream events only re-read streams (1 × pactl,
+250 ms) — playback produces ~1 stream event/s. Parser unit test from real
+`pactl -f json` output; read-only live check against the real PipeWire
+(PULSE_SERVER pointed at it, no set calls).

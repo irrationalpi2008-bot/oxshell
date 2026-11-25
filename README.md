@@ -142,7 +142,7 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 
 ## Not (yet) included
 
-Polkit agent, greetd greeter, PipeWire native bindings (use `wpctl`),
+Polkit agent, greetd greeter, native PipeWire bindings (`ox.audio` drives `pactl`),
 Bluetooth/NetworkManager *control* (state is available read-only through
 `ox.bluetooth` / `ox.network`; actions via `ox.dbus` or CLIs),
 rich text markup, IME (text-input-v3), GPU rendering.

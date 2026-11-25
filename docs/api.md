@@ -361,6 +361,11 @@ local apps = require("ox.apps")        -- apps.list() -> entries; apps.launch(en
 local bt = require("ox.bluetooth")     -- bt.available, bt.powered, bt.adapter {path, name, address, powered, discovering},
                                         -- bt.devices {path, name, address, icon, paired, connected, trusted, battery},
                                         -- bt.connected(), bt.refresh()      events: ox.on("bluetooth", fn(B))
+local audio = require("ox.audio")      -- audio.sink / audio.source {name, description, volume 0..1.5, muted},
+                                        -- audio.sinks, audio.sources, audio.streams {index, app, name, icon, volume, muted, sink},
+                                        -- audio.set_volume(v [, "sink"|"source"|name]), audio.change_volume(d), audio.set_muted(b),
+                                        -- audio.toggle_muted(), audio.set_default(name), audio.set_stream_volume(i, v),
+                                        -- audio.set_stream_muted(i, b), audio.move_stream(i, sink)   events: ox.on("audio", fn(A))
 local net = require("ox.network")      -- net.available, net.state ("connected"|"connecting"|"disconnected"|...),
                                         -- net.connectivity ("full"|"limited"|"portal"|"none"), net.wifi_enabled,
                                         -- net.primary {id, type = "wifi"|"ethernet"|"vpn"|..., device},

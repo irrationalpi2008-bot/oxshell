@@ -574,6 +574,7 @@ impl App {
             mouse,
             down,
             clip: None,
+            clip_stack: vec![],
             ops: vec![],
             areas: vec![],
             text: self.text.clone(),

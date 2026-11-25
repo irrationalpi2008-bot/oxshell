@@ -1009,6 +1009,8 @@ mod tests {
             function ui:rrect() ops[#ops + 1] = "rrect" end
             function ui:circle() ops[#ops + 1] = "circle" end
             function ui:clip() ops[#ops + 1] = "clip" end
+            function ui:push_clip() ops[#ops + 1] = "push" end
+            function ui:pop_clip() ops[#ops + 1] = "pop" end
             function ui:image() end
             function ui:hover(x, y, w, h) return self.mx >= x and self.my >= y and self.mx < x + w and self.my < y + h end
             function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, w = w, t = t } end

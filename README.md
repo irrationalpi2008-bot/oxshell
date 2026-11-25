@@ -143,8 +143,7 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 Polkit agent, greetd greeter, PipeWire native bindings (use `wpctl`),
 Bluetooth/NetworkManager *control* (state is available read-only through
 `ox.bluetooth` / `ox.network`; actions via `ox.dbus` or CLIs), xdg-popup (popups are layer surfaces placed with
-`ox.popup_margin`), rich text markup, IME (text-input-v3), nested clips,
-GPU rendering.
+`ox.popup_margin`), rich text markup, IME (text-input-v3), GPU rendering.
 
 ## Layout
 

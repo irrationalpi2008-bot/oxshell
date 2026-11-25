@@ -404,8 +404,7 @@ end
 
 -- ox.scroll(ui, x, y, w, h, content_h, state, draw(ui, x, y_shifted), {step=40, bar=true})
 -- Clips to the viewport, scrolls with the wheel; `state.offset` persists.
--- Areas outside the viewport are clipped away too. Note: ends with ui:clip()
--- (clips don't nest).
+-- Areas outside the viewport are clipped away too; nests inside other clips.
 function ox.scroll(ui, x, y, w, h, content_h, state, draw, o)
   o = o or {}
   local maxo = math.max(0, content_h - h)
@@ -417,9 +416,9 @@ function ox.scroll(ui, x, y, w, h, content_h, state, draw, o)
       state.offset = math.max(0, math.min(maxo, state.offset + (d == "down" and step or -step)))
     end })
   end
-  ui:clip(x, y, w, h)
+  ui:push_clip(x, y, w, h)
   draw(ui, x, y - state.offset)
-  ui:clip()
+  ui:pop_clip()
   if maxo > 0 and o.bar ~= false then
     local bh = math.max(12, h * h / content_h)
     local by = y + (h - bh) * state.offset / maxo
@@ -607,7 +606,7 @@ function ox.textfield(ui, x, y, w, h, st, o)
   local _, lh = ui:measure("Ag", topts)
   local ty = y + math.floor((h - lh) / 2)
   local tx = x + pad - scroll
-  ui:clip(x + 1, y + 1, w - 2, h - 2)
+  ui:push_clip(x + 1, y + 1, w - 2, h - 2)
   local a, b = te.range(st)
   if a and focused then
     local sx = ui:measure(te.sub(st.text, 0, a), topts)
@@ -620,7 +619,7 @@ function ox.textfield(ui, x, y, w, h, st, o)
     ui:text(tx, ty, st.text, topts)
   end
   if focused then ui:rect(tx + cx, ty, 1, lh, o.accent or ox.theme.accent) end
-  ui:clip()
+  ui:pop_clip()
   ui:area(x, y, w, h, {
     click = function() if o.on_click then o.on_click() end end,
     drag = function(mx) st._px = mx; if not st._dragging then st._dragging = true; st._press = true end end,

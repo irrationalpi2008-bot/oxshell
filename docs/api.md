@@ -71,7 +71,8 @@ counts as a change.
 | `ui:text(x, y, s, opts) -> w` | text at top-left `x,y`; returns width |
 | `ui:measure(s, opts) -> w, h` | size without drawing |
 | `ui:image(x, y, w, h, src, {cover, opacity, cache}) -> ok` | icon name, file path, `file://` URL, or `ox.argb` key; SVG/PNG/JPEG/WebP. Default fit is *contain*; `cover = true` crops to fill. Cover images are not cached (use them in `lazy` panels); `cache = true` keeps one, e.g. for a lock screen wallpaper |
-| `ui:clip(x, y, w, h)` / `ui:clip()` | set / clear clip rectangle (clips don't nest; areas are clipped too) |
+| `ui:clip(x, y, w, h)` / `ui:clip()` | set / clear the clip rectangle (absolute; areas are clipped too) |
+| `ui:push_clip(x, y, w, h)` / `ui:pop_clip()` | nested clipping: intersect with the current clip / restore the previous one |
 | `ui:area(x, y, w, h, handlers)` | pointer handlers, see below |
 | `ui:hover(x, y, w, h) -> bool` | pointer inside? (panels redraw on motion) |
 
@@ -139,8 +140,8 @@ ox.scroll(ui, x, y, w, h, content_h, state, function(ui, x, y_shifted) ... end,
 ```
 
 Widgets are stateless: keep values in your own tables and update them in
-`on_change`. `ox.scroll` ends with `ui:clip()` (clips don't nest), so don't put
-one clipped widget inside another. See `examples/widgets`.
+`on_change`. `ox.scroll` and `ox.textfield` use `push_clip`/`pop_clip`, so
+they nest inside each other and inside your own clips. See `examples/widgets`.
 
 ### Text input
 

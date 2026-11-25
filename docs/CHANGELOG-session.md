@@ -212,3 +212,23 @@ react to clicks/keys. examples/widgets is reactive: 0 draws per 10 s idle
 watch reset, errors in draw. Note: one wtype run produced 10 repeated "!" —
 wtype uploads a new keymap for shifted symbols; not reproducible with plain
 keys, not an oxshell issue as far as I can tell.
+
+## Nested clips, exact text bounds, damage fuzzing
+
+- `ui:push_clip` / `ui:pop_clip` (intersecting clip stack; `ui:clip` keeps its
+  absolute meaning). `ox.scroll` and `ox.textfield` now nest.
+- Text damage bounds are the real glyph ink (rasterised once per shaped line,
+  cached in the line entry) + 1 px, instead of line box + size/3 padding.
+  termshell bytes damaged per 10 s: ~75 KB → ~25 KB.
+- New `damage_fuzz` test (random frames + random edits at scales 1/1.25/1.5/2,
+  1000 pairs; also ran 4 other seeds) found three real partial-redraw bugs,
+  all fixed:
+  1. ops after a Clip whose rect missed the temp pixmap were skipped — but
+     shapes ignore clips, so a shape vanished in partial redraws;
+  2. bilinear image scaling differs by ±1 with the pixmap origin → images are
+     now scaled at the origin and blitted at an integer offset;
+  3. tiny-skia's anti-aliased path filling is not translation-invariant (and a
+     pixmap edge cutting a shape changes coverage several px away) → damage
+     rects that touch a shape are painted in a scratch pixmap with the
+     buffer's origin that fully contains those shapes. Other rects still use
+     a rect-sized pixmap (+4 px margin).

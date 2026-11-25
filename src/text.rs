@@ -23,6 +23,9 @@ struct Entry {
     w: f32,
     h: f32,
     used: u64,
+    /// ink bounds of the rendered glyphs relative to the origin [x0, y0, x1, y1]
+    /// (computed on first request; None inside = no visible pixels)
+    ink: Option<Option<[i32; 4]>>,
 }
 
 pub struct Text {
@@ -77,7 +80,7 @@ impl Text {
             if h == 0.0 {
                 h = metrics.line_height;
             }
-            self.cache.insert(key.clone(), Entry { buf, w, h, used: self.generation });
+            self.cache.insert(key.clone(), Entry { buf, w, h, used: self.generation, ink: None });
         }
         let generation = self.generation;
         let e = self.cache.get_mut(key).unwrap();
@@ -96,6 +99,31 @@ impl Text {
         self.ensure(key);
         let Text { fs, swash, cache, .. } = self;
         cache.get_mut(key).unwrap().buf.draw(fs, swash, color, f);
+    }
+
+    /// Pixel bounds of everything `draw` would paint for `key`, relative to the
+    /// draw origin. Rasterises the glyphs once (they land in the swash cache,
+    /// which drawing reuses).
+    pub fn ink(&mut self, key: &Key) -> Option<[i32; 4]> {
+        self.ensure(key);
+        let Text { fs, swash, cache, .. } = self;
+        let e = cache.get_mut(key).unwrap();
+        if let Some(ink) = e.ink {
+            return ink;
+        }
+        let mut b: Option<[i32; 4]> = None;
+        e.buf.draw(fs, swash, Color::rgb(255, 255, 255), |x, y, w, h, c| {
+            if c.a() == 0 || w == 0 || h == 0 {
+                return;
+            }
+            let r = [x, y, x + w as i32, y + h as i32];
+            b = Some(match b {
+                None => r,
+                Some(o) => [o[0].min(r[0]), o[1].min(r[1]), o[2].max(r[2]), o[3].max(r[3])],
+            });
+        });
+        e.ink = Some(b);
+        b
     }
 
     /// Drop lines that have not been used for a while.

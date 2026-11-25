@@ -112,6 +112,8 @@ pub struct Frame {
     pub down: bool,
     /// current `ui:clip` rect; areas are clipped by it
     pub clip: Option<[f32; 4]>,
+    /// saved clips for ui:push_clip / ui:pop_clip
+    pub clip_stack: Vec<Option<[f32; 4]>>,
     pub ops: Vec<Op>,
     pub areas: Vec<Area>,
     pub text: Rc<RefCell<Text>>,
@@ -240,6 +242,27 @@ impl UserData for Frame {
                 Ok(false)
             }
         });
+        // ui:push_clip(x, y, w, h): clip to the intersection with the current clip
+        m.add_method_mut("push_clip", |_, this, (x, y, w, h): (f32, f32, f32, f32)| {
+            let r = match this.clip {
+                None => [x, y, w.max(0.0), h.max(0.0)],
+                Some([cx, cy, cw, ch]) => {
+                    let (x0, y0) = (x.max(cx), y.max(cy));
+                    let (x1, y1) = ((x + w).min(cx + cw), (y + h).min(cy + ch));
+                    [x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)]
+                }
+            };
+            this.clip_stack.push(this.clip);
+            this.clip = Some(r);
+            this.ops.push(Op::Clip(Some(r)));
+            Ok(())
+        });
+        // ui:pop_clip(): back to the clip before the matching push_clip
+        m.add_method_mut("pop_clip", |_, this, ()| {
+            this.clip = this.clip_stack.pop().flatten();
+            this.ops.push(Op::Clip(this.clip));
+            Ok(())
+        });
         m.add_method_mut("clip", |_, this, (x, y, w, h): (Option<f32>, Option<f32>, Option<f32>, Option<f32>)| {
             let r = match (x, y, w, h) {
                 (Some(x), Some(y), Some(w), Some(h)) => Some([x, y, w, h]),
@@ -325,12 +348,6 @@ fn clip_rect(r: &Option<[f32; 4]>, s: f32, pw: i32, ph: i32) -> IRect {
     }
 }
 
-/// Glyphs can overhang the shaped line box (bearings, nerd-font icons,
-/// accents): pad text bounds generously.
-fn text_pad(key: &Key) -> i32 {
-    (key.size as f32 / 100.0 / 3.0).ceil() as i32 + 1
-}
-
 /// Bounds of every op in device pixels, clipped by the active `Clip` and the
 /// panel. `None` for ops that draw nothing (clips, fully clipped ops).
 pub fn op_bounds(ops: &[Op], s: f32, text: &mut Text, pw: i32, ph: i32) -> Vec<Option<IRect>> {
@@ -350,10 +367,10 @@ pub fn op_bounds(ops: &[Op], s: f32, text: &mut Text, pw: i32, ph: i32) -> Vec<O
                     ((y + h) * s).round() as i32,
                 ],
                 Op::Text { x, y, key, .. } => {
-                    let (w, h) = text.measure(key);
                     let (ox, oy) = ((x * s).round() as i32, (y * s).round() as i32);
-                    let pad = text_pad(key);
-                    [ox - pad, oy - pad, ox + w.ceil() as i32 + pad, oy + h.ceil() as i32 + pad]
+                    // exact glyph coverage (+1 px slack), not a padded line box
+                    let Some(i) = text.ink(key) else { return None };
+                    [ox + i[0] - 1, oy + i[1] - 1, ox + i[2] + 1, oy + i[3] + 1]
                 }
                 Op::Image { x, y, w, h, .. } => [
                     (x * s).floor() as i32 - 2,
@@ -489,7 +506,8 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
                 continue;
             }
         }
-        if clip[2] <= clip[0] || clip[3] <= clip[1] {
+        // shapes are drawn without the clip, everything else with it
+        if !matches!(op, Op::Shape { .. }) && (clip[2] <= clip[0] || clip[3] <= clip[1]) {
             continue;
         }
         match op {
@@ -556,17 +574,32 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
                     }
                     Some(m)
                 };
+                // Scale at the origin first, then blit at an integer offset:
+                // bilinear sampling with a scale is not exactly translation-
+                // invariant, and partial redraws use a different pixmap origin.
+                let scaled;
+                let src: &Pixmap = if (sx - 1.0).abs() < 1e-6 && (sy - 1.0).abs() < 1e-6 {
+                    img
+                } else {
+                    let (w2, h2) = ((img.width() as f32 * sx).ceil().max(1.0) as u32, (img.height() as f32 * sy).ceil().max(1.0) as u32);
+                    let Some(mut p2) = Pixmap::new(w2, h2) else { continue };
+                    p2.draw_pixmap(
+                        0,
+                        0,
+                        img.as_ref().as_ref(),
+                        &tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() },
+                        Transform::from_scale(sx, sy),
+                        None,
+                    );
+                    scaled = p2;
+                    &scaled
+                };
                 pix.draw_pixmap(
-                    0,
-                    0,
-                    img.as_ref().as_ref(),
-                    &tiny_skia::PixmapPaint {
-                        quality: tiny_skia::FilterQuality::Bilinear,
-                        opacity: *opacity,
-                        ..Default::default()
-                    },
-                    Transform::from_scale(sx, sy)
-                        .post_translate((x * s + dx).round() - fx, (y * s + dy).round() - fy),
+                    ((x * s + dx).round() - fx) as i32,
+                    ((y * s + dy).round() - fy) as i32,
+                    src.as_ref(),
+                    &tiny_skia::PixmapPaint { opacity: *opacity, ..Default::default() },
+                    Transform::identity(),
                     mask.as_ref(),
                 );
             }
@@ -595,18 +628,48 @@ pub fn render(frame: &Frame, bounds: &[Option<IRect>], canvas: &mut [u8], pw: i3
         return;
     }
     let mut text = frame.text.borrow_mut();
+    // Paint each rect into a pixmap a few pixels larger than the rect and copy
+    // back only the rect: tiny-skia's anti-aliasing differs in the pixels
+    // right at a pixmap edge that cuts through a shape, so keep that edge
+    // outside the damaged area (the real buffer edge is the same in both).
+    const MARGIN: i32 = 4;
     for r in damage.rects(pw, ph) {
         let Some(r) = isect(r, [0, 0, pw, ph]) else { continue };
-        let (w, h) = ((r[2] - r[0]) as u32, (r[3] - r[1]) as u32);
-        let Some(mut tmp) = Pixmap::new(w, h) else { continue };
-        paint(&frame.ops, frame.scale, &mut text, &mut tmp.as_mut(), (r[0], r[1]), Some((r, bounds)));
+        let Some(t) = isect([r[0] - MARGIN, r[1] - MARGIN, r[2] + MARGIN, r[3] + MARGIN], [0, 0, pw, ph]) else { continue };
+        // tiny-skia's anti-aliased path filling is not exactly translation-
+        // invariant: when a shape touches this rect, paint in a pixmap whose
+        // origin is the buffer's (sized up to the rect's far corner) so the
+        // shape is rasterised exactly as in a full redraw. Text, rects and
+        // images are integer blits and can use a rect-sized pixmap.
+        // (Pixmap edges that cut through a shape change its anti-aliasing
+        // too, so the pixmap also covers every such shape completely.)
+        let mut far: Option<[i32; 2]> = None;
+        for (o, b) in frame.ops.iter().zip(bounds) {
+            if let (Op::Shape { .. }, Some(b)) = (o, b) {
+                if isect(*b, t).is_some() {
+                    let f = far.unwrap_or([t[2], t[3]]);
+                    far = Some([f[0].max(b[2]), f[1].max(b[3])]);
+                }
+            }
+        }
+        let t0 = match far {
+            Some([fx, fy]) => [0, 0, fx.min(pw), fy.min(ph)],
+            None => t,
+        };
+        let (tw, th) = ((t0[2] - t0[0]) as u32, (t0[3] - t0[1]) as u32);
+        let Some(mut tmp) = Pixmap::new(tw, th) else { continue };
+        paint(&frame.ops, frame.scale, &mut text, &mut tmp.as_mut(), (t0[0], t0[1]), Some((t, bounds)));
+        let t = t0;
         // copy back, swizzling RGBA -> BGRA, touching only the damaged rows/cols
         let src = tmp.data();
-        let row = w as usize * 4;
-        for y in 0..h as usize {
+        let (w, h) = ((r[2] - r[0]) as usize, (r[3] - r[1]) as usize);
+        let (sx, sy) = ((r[0] - t[0]) as usize, (r[1] - t[1]) as usize);
+        let srow = tw as usize * 4;
+        for y in 0..h {
             let d0 = ((r[1] as usize + y) * pw as usize + r[0] as usize) * 4;
-            let dst = &mut canvas[d0..d0 + row];
-            for (d, s) in dst.chunks_exact_mut(4).zip(src[y * row..(y + 1) * row].chunks_exact(4)) {
+            let s0 = (sy + y) * srow + sx * 4;
+            let dst = &mut canvas[d0..d0 + w * 4];
+            for (d, s) in dst.chunks_exact_mut(4).zip(src[s0..s0 + w * 4].chunks_exact(4)) {
                 d[0] = s[2];
                 d[1] = s[1];
                 d[2] = s[0];
@@ -670,6 +733,7 @@ mod tests {
             mouse: None,
             down: false,
             clip: None,
+            clip_stack: vec![],
             ops,
             areas: vec![],
             text: TEXT.with(|t| t.clone()),
@@ -749,6 +813,10 @@ mod tests {
         let d = diff(&fo.ops, &ob, &fnew.ops, &nb, pw, ph);
         render(&fnew, &nb, &mut c, pw, ph, &d);
         let bad = c.iter().zip(&want).position(|(a, b)| a != b);
+        if let Some(i) = bad {
+            let j = i / 4 * 4;
+            eprintln!("got {:?} want {:?}", &c[j..j + 4], &want[j..j + 4]);
+        }
         assert!(bad.is_none(), "pixel mismatch at byte {:?} (px {:?}) with damage {d:?}", bad, bad.map(|i| ((i / 4) as i32 % pw, (i / 4) as i32 / pw)));
         d
     }
@@ -796,6 +864,66 @@ mod tests {
         }
     }
 
+    /// Random frames and random edits: damaged redraw must equal a full redraw.
+    #[test]
+    fn damage_fuzz() {
+        let mut seed: u64 = 0x5eed;
+        let mut rnd = move |n: u32| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) % n as u64) as u32
+        };
+        let words = ["12:00", "cpu 3%", "λ", "→ wifi", "Ag", "", "mmmmm", "W"];
+        for iter in 0..1000 {
+            let scale = [1.0, 1.25, 1.5, 2.0][iter % 4];
+            let mut mk = |rnd: &mut dyn FnMut(u32) -> u32| -> Op {
+                let (x, y) = (rnd(380) as f32, rnd(20) as f32);
+                let c = [rnd(256) as u8, rnd(256) as u8, rnd(256) as u8, [255, 128, 40][rnd(3) as usize]];
+                match rnd(6) {
+                    0 => Op::Rect { x, y, w: rnd(60) as f32 + 0.5, h: rnd(20) as f32, c },
+                    1 => txt(x, y - 4.0, words[rnd(words.len() as u32) as usize], scale, c),
+                    2 => shape(x, y, rnd(40) as f32 + 2.0, rnd(16) as f32 + 2.0, rnd(8) as f32, scale, c, [0.0, 1.0, 2.5][rnd(3) as usize]),
+                    3 => Op::Clip(if rnd(2) == 0 { None } else { Some([x, 0.0, rnd(100) as f32, 26.0]) }),
+                    4 => Op::Image { x, y, w: 12.0, h: 12.0, img: img(), opacity: 0.7, cover: rnd(2) == 0 },
+                    _ => Op::Shape {
+                        path: tiny_skia::PathBuilder::from_circle(x * scale, y * scale + 3.0, (rnd(6) + 1) as f32 * scale).unwrap(),
+                        c,
+                        stroke: 0.0,
+                    },
+                }
+            };
+            let n = 3 + rnd(12) as usize;
+            let mut old = vec![Op::Rect { x: 0.0, y: 0.0, w: 400.0, h: 26.0, c: [10, 10, 20, 255] }];
+            for _ in 0..n {
+                old.push(mk(&mut rnd));
+            }
+            let mut new = bar_clone(&old);
+            for _ in 0..1 + rnd(3) {
+                let i = 1 + rnd(new.len() as u32) as usize;
+                match rnd(3) {
+                    0 if i < new.len() => new[i] = mk(&mut rnd),
+                    1 => new.insert(i.min(new.len()), mk(&mut rnd)),
+                    _ if i < new.len() => {
+                        new.remove(i);
+                    }
+                    _ => {}
+                }
+            }
+            let d = |v: &[Op]| -> Vec<String> { v.iter().map(desc).collect() };
+            eprintln!("iter {iter} scale {scale}\nold {:#?}\nnew {:#?}", d(&old), d(&new)); // shown on failure
+            check(old, new, scale);
+        }
+    }
+
+    fn desc(o: &Op) -> String {
+        match o {
+            Op::Rect { x, y, w, h, c } => format!("rect {x} {y} {w} {h} {c:?}"),
+            Op::Text { x, y, key, c } => format!("text {x} {y} {:?} {c:?}", key.text),
+            Op::Image { x, y, cover, .. } => format!("img {x} {y} cover={cover}"),
+            Op::Clip(c) => format!("clip {c:?}"),
+            Op::Shape { path, c, stroke } => format!("shape {:?} {c:?} stroke {stroke}", path.bounds()),
+        }
+    }
+
     #[test]
     fn buffer_age_accumulates() {
         // a buffer last drawn two frames ago is repaired with both damages
@@ -815,6 +943,40 @@ mod tests {
         d.add(&diff(&f2.ops, &b2, &f3.ops, &b3, pw, ph), pw, ph);
         render(&f3, &b3, &mut c, pw, ph, &d);
         assert_eq!(c, full(bar(s, "12:00:03", false, a), s));
+    }
+
+    #[test]
+    fn clip_stack_and_area_clipping() {
+        let lua = mlua::Lua::new();
+        let ud = lua.create_userdata(frame(vec![], 1.0)).unwrap();
+        lua.globals().set("ui", ud.clone()).unwrap();
+        lua.load(
+            r#"
+            ui:push_clip(10, 10, 100, 50)
+            ui:push_clip(50, 0, 100, 30)      -- intersects to 50,10 60x20
+            ui:area(0, 0, 200, 200, {})       -- clipped to the inner clip
+            ui:pop_clip()
+            ui:area(0, 0, 200, 200, {})       -- outer clip
+            ui:pop_clip()
+            ui:area(0, 0, 5, 5, {})           -- unclipped
+            ui:pop_clip()                     -- extra pop: harmless, no clip
+            ui:push_clip(500, 500, 10, 10)    -- disjoint from nothing: fine
+            ui:push_clip(0, 0, 10, 10)        -- disjoint -> empty
+            ui:area(0, 0, 10, 10, {})         -- dropped
+            "#,
+        )
+        .exec()
+        .unwrap();
+        let f = ud.take::<Frame>().unwrap();
+        let clips: Vec<Option<[f32; 4]>> =
+            f.ops.iter().filter_map(|o| if let Op::Clip(c) = o { Some(*c) } else { None }).collect();
+        assert_eq!(clips[0], Some([10.0, 10.0, 100.0, 50.0]));
+        assert_eq!(clips[1], Some([50.0, 10.0, 60.0, 20.0]));
+        assert_eq!(clips[2], Some([10.0, 10.0, 100.0, 50.0]));
+        assert_eq!(clips[3], None);
+        assert_eq!(clips[6].unwrap()[2], 0.0);
+        let a: Vec<[f32; 4]> = f.areas.iter().map(|a| [a.x, a.y, a.w, a.h]).collect();
+        assert_eq!(a, vec![[50.0, 10.0, 60.0, 20.0], [10.0, 10.0, 100.0, 50.0], [0.0, 0.0, 5.0, 5.0]]);
     }
 
     #[test]

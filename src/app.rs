@@ -265,6 +265,8 @@ pub struct Stats {
     /// total / worst time spent in draw() (Lua + rasterisation + commit), microseconds
     pub draw_us: u64,
     pub draw_max_us: u64,
+    /// process start -> first committed frame, ms (0 until then)
+    pub first_frame_ms: u64,
 }
 
 impl App {
@@ -1094,6 +1096,9 @@ impl App {
         for r in damage.rects(ipw, iph) {
             surf.damage_buffer(r[0], r[1], r[2] - r[0], r[3] - r[1]);
         }
+        if self.stats.frames == 0 {
+            self.stats.first_frame_ms = crate::START.get().map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
+        }
         self.stats.frames += 1;
         self.stats.bytes_damaged += damage.bytes(ipw, iph);
         let us = t0.elapsed().as_micros() as u64;
@@ -1237,7 +1242,7 @@ impl App {
                     let s = self.stats;
                     serde_json::json!({
                         "frames": s.frames, "bytes_damaged": s.bytes_damaged, "draws": s.draws,
-                        "draw_avg_us": if s.frames > 0 { s.draw_us / s.frames } else { 0 }, "draw_max_us": s.draw_max_us,
+                        "draw_avg_us": if s.frames > 0 { s.draw_us / s.frames } else { 0 }, "draw_max_us": s.draw_max_us, "first_frame_ms": s.first_frame_ms,
                         "rss_kb": rss, "panels": self.panels.len(),
                         "lua_kb": self.lua.used_memory() / 1024,
                     })

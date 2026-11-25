@@ -85,6 +85,12 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Unit tests for `ox.textfield` pointer selection, secret fields and IME preedit
 - [x] `examples/settings`: tabbar + grid + flow + dropdown + textarea + dialog in a window (checked live)
 
+- [x] Check the new widgets at output scale 1.5 / 2 (nested niri `SCALE=`)
+- [ ] Reorderable list: `ox.list{reorder = true}` with a drag handle (pure Lua, no Wayland DnD)
+- [ ] Smooth wheel scrolling in `ox.scroll` (animate between notches, opt-in)
+- [x] Startup: `first_frame_ms` in `msg shell stats` (≈55–70 ms hello/minimal/widgets, termshell ≈45 ms; noisy). Tried a background font preload + face warm-up thread: no measurable gain, reverted
+- [ ] `ox.dropdown`: type-to-select / Home / End when open (delegated to ox.menu)
+
 ## Next session — start here
 1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).
 2. `ox.dropdown` on top of `ox.menu` (selected value shown on the button, checkmark on current item).

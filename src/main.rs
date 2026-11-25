@@ -145,7 +145,11 @@ fn show_error(lua: &mlua::Lua, msg: &str) {
     }
 }
 
+/// process start, for the first-frame time in `msg shell stats`
+pub static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
 fn main() {
+    START.get_or_init(std::time::Instant::now);
     // Big temporary buffers (image decodes, full-screen frames) must go straight
     // back to the kernel. glibc's *dynamic* mmap threshold would otherwise move
     // them onto the heap after the first large free and pin ~30 MB for good.

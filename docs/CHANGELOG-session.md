@@ -944,3 +944,13 @@ Text area: `ox.textedit(..., {multiline = true, tab = "    "})` inserts the tab
 string on Tab (feed Tab to `ox.focus` only when the area is not focused);
 triple click selects the whole logical line (between newlines), double click a
 word. Tests: 46.
+
+## Startup measurement
+
+`msg shell stats` now reports `first_frame_ms` (process start → first committed
+frame): ~55–70 ms for hello / minimal / widgets and ~45 ms for termshell in the
+nested niri (occasional outliers of 0.3–1 s are the compositor / a still-exiting
+previous instance, not oxshell). `Text::new` costs ~23 ms (font scan) + ~29 ms
+(three `fc-match` runs, serial); a background preload thread plus a face
+warm-up shape pass did not change the first-frame time measurably (the machine
+was noisy, ±40 ms), so it was reverted rather than kept as unproven complexity.

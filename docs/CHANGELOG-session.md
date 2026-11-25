@@ -440,3 +440,15 @@ text isn't sent yet.
 API — panels/windows/popups, `ui`, widgets, services, protocols — plus a
 repo `.luarc.json` for the examples. Syntax-checked with `luac -p`; no
 language server installed here to check the annotations against the examples.
+
+## Backlight module, blurred lock screen example
+
+- `require("ox.backlight")`: percent from sysfs (1 s read poll, events only
+  on change), `set`/`change` through logind `SetBrightness` (no root; falls
+  back to brightnessctl). Reading checked against the real device; setting
+  was not run (it would change the real screen).
+- examples/lockscreen: screenshots every output (scale 0.25, blur 10) before
+  `ox.lock`, draws them as the background, password field + PAM via
+  `ox.authenticate`, frees the images on unlock. Tested nested with another
+  client on screen (blurred background, masked input), unlocked through
+  `ox.unlock()` eval — no password submitted. RSS after unlock 14.8 MB.

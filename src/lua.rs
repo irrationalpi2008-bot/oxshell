@@ -585,6 +585,7 @@ const LIBS: &[(&str, &str)] = &[
     ("ox.network", include_str!("lib/network.lua")),
     ("ox.audio", include_str!("lib/audio.lua")),
     ("ox.greeter", include_str!("lib/greeter.lua")),
+    ("ox.backlight", include_str!("lib/backlight.lua")),
 ];
 
 pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {

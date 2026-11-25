@@ -304,7 +304,8 @@ Captures an output with wlr-screencopy, downscales it (box filter), applies
 the output's transform and an optional blur (3 × box ≈ gaussian, radius in
 pixels after scaling), and keeps it in memory under `key`. Typical use: a
 blurred desktop behind the lock screen — capture just before `ox.lock{}`,
-draw it with `cover = true`, `ox.forget_image` after unlocking. A 1080p
+draw it with `cover = true`, `ox.forget_image` after unlocking
+(`examples/lockscreen` does exactly that). A 1080p
 capture at `scale = 0.25` keeps ~0.5 MB; the full-size shm copy is freed
 right away.
 
@@ -481,6 +482,8 @@ local audio = require("ox.audio")      -- audio.sink / audio.source {name, descr
                                         -- audio.toggle_muted(), audio.set_default(name), audio.set_stream_volume(i, v),
                                         -- audio.set_stream_muted(i, b), audio.move_stream(i, sink)   events: ox.on("audio", fn(A))
                                         -- audio.watch_streams = true keeps audio.streams live (off by default)
+local bl = require("ox.backlight")     -- bl.available, bl.device, bl.percent, bl.set(pct), bl.change(d)
+                                        -- (sysfs read, logind SetBrightness write)  events: ox.on("backlight", fn(B))
 local net = require("ox.network")      -- net.available, net.state ("connected"|"connecting"|"disconnected"|...),
                                         -- net.connectivity ("full"|"limited"|"portal"|"none"), net.wifi_enabled,
                                         -- net.primary {id, type = "wifi"|"ethernet"|"vpn"|..., device},

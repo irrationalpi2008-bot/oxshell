@@ -135,6 +135,12 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.menu` items with `icon` (left gutter)
 - [x] Test: 3000 random keys through focus + dialog + textfield/textarea + dropdown + slider + spinbox + tabs + list + calendar — invariants hold
 
+- [x] docs/testing.md: test layers, how to write a widget test, review habit
+- [ ] `ox.tabbar` closable tabs (`close = true`, `on_close(i)`, middle-click closes)
+- [ ] `ox.prompt`: a dialog with a text field and OK / Cancel (QML Dialog + TextField)
+- [ ] Check `cargo build --release` warnings (none expected) and `cargo doc` for the public Rust API comments
+- [ ] Soak the termshell port once more with the new prelude (RSS / CPU idle numbers in SUMMARY)
+
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.
 2. Use `ox.list` / `ox.table` in the termshell launcher and the tutorial launcher (replaces hand-rolled scrolling).

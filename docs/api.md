@@ -329,7 +329,7 @@ Spawned children lead their own process group (`ox.kill` and reload terminate wh
 ## Files, JSON, time, misc
 
 ```lua
-ox.read(path) -> string|nil     ox.write(path, s) -> ok (creates dirs)
+ox.read(path) -> string|nil     ox.write(path, s) -> ok (creates dirs; atomic: temp file + rename)
 ox.exists(path)  ox.ls(dir) -> {names}  ox.stat(path) -> {size, mtime, dir}|nil
 ox.watch(path, fn(contents), ms=1000) -> id   -- fires now and on change (inotify;
                                                -- /proc, /sys poll every ms); ox.cancel(id)

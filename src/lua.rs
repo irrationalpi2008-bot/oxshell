@@ -1221,13 +1221,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
     )?;
     ox.set(
         "write",
-        lua.create_function(|_, (p, s): (String, mlua::LuaString)| {
-            let p = expand(&p);
-            if let Some(d) = p.parent() {
-                let _ = std::fs::create_dir_all(d);
-            }
-            Ok(std::fs::write(p, s.as_bytes()).is_ok())
-        })?,
+        lua.create_function(|_, (p, s): (String, mlua::LuaString)| Ok(write_atomic(&expand(&p), &s.as_bytes()).is_ok()))?,
     )?;
     ox.set("exists", lua.create_function(|_, p: String| Ok(expand(&p).exists()))?)?;
     // ox.stat(path) -> {size, mtime, dir} | nil
@@ -1422,6 +1416,32 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         preload.set(*name, f)?;
     }
     Ok(())
+}
+
+/// Write `data` to `path` so readers (and a crash) only ever see the old or
+/// the new contents: temp file in the same directory, fsync, rename. A
+/// symlink is followed (its target is replaced, the link stays); the old
+/// file's permissions are kept.
+pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let dir = target.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+    std::fs::create_dir_all(&dir)?;
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = dir.join(format!(".{name}.oxtmp-{}", std::process::id()));
+    let res = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        if let Ok(m) = std::fs::metadata(&target) {
+            let _ = f.set_permissions(m.permissions());
+        }
+        f.sync_all()?;
+        std::fs::rename(&tmp, &target)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
 }
 
 pub fn expand(p: &str) -> PathBuf {
@@ -1848,5 +1868,29 @@ mod tests {
         )
         .exec()
         .unwrap();
+    }
+
+    #[test]
+    fn atomic_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("oxwrite-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let f = dir.join("sub/state.json");
+        super::write_atomic(&f, b"one").unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"one");
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+        super::write_atomic(&f, b"two").unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"two");
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        // symlinks: the target changes, the link stays a link
+        let link = dir.join("link.json");
+        std::os::unix::fs::symlink(&f, &link).unwrap();
+        super::write_atomic(&link, b"three").unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read(&f).unwrap(), b"three");
+        // no temp files left behind
+        let left: Vec<_> = std::fs::read_dir(dir.join("sub")).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left.len(), 1, "{left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

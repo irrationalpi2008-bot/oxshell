@@ -753,3 +753,9 @@ nested: Tab → button, Return → clicked, Tab×2 → slider ring, Right×2 →
 7. `ox.mirror` `stop()` during an in-flight capture leaked the pixmap → a
    stopped flag frees late captures.
 Everything re-verified: 29 tests, regress.sh unchanged, termshell clean.
+
+## Atomic writes
+
+`ox.write` (and so `ox.save`) writes a temp file next to the target,
+fsyncs and renames it over: a crash or a reader never sees half a file;
+symlinks are followed, permissions kept. Unit test.

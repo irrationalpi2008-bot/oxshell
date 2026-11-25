@@ -48,7 +48,11 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `require("ox.session")`: lock / suspend / hibernate / reboot / poweroff / logout through logind (fake-tested)
 - [x] examples/minimal: notifications with the same `stack_tag` replace each other
 - [x] Keyboard focus helper for widgets (Tab / Shift+Tab cycles, Enter/Space activates)
-- [ ] Second independent review of everything since the first review (aceb892..)
+- [x] Second independent review (aceb892..) — 7 findings, all fixed or mitigated (see changelog)
+- [x] `ox.write` / `ox.save`: atomic (temp file + rename) so a crash never leaves a half-written state file
+- [ ] `oxshell msg shell stats`: render counters + RSS from the command line
+- [ ] examples/minimal: power menu popup (lock / suspend / reboot / poweroff via ox.session, with confirm)
+- [ ] README feature list: focus, opacity, blur, pick_color, fetch, session, mirror
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

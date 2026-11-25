@@ -5,7 +5,7 @@
 --   N.popups      the ones to show as popups right now (expire after their timeout; critical ones stay)
 --   N.dnd         do not disturb: no popups (critical ones still pop up unless N.dnd == "all")
 --   N.unread      count of unread history entries
---   N.dismiss(id)  N.dismiss_popup(id)  N.invoke(id, key)  N.clear()  N.mark_read()  N.set_dnd(v)
+--   N.dismiss(id)  N.dismiss_popup(id)  N.invoke(id, key)  N.reply(id, text)  N.clear()  N.mark_read()  N.set_dnd(v)
 --   N.groups()    {{app, items = {...}}, ...} history grouped by app, most recent group first
 --   events: ox.on("notifcenter", fn(N))
 -- Replacements (same id, or the same stack_tag for OSD-style notifications) update in place; transient
@@ -82,6 +82,11 @@ function N.dismiss(id)
   remove_from(N.history, function(it) return it.id == id end)
   ox.services.notification_closed(id, 2)
   changed()
+end
+-- answer a notification that has inline_reply = true (chat apps); it is done afterwards
+function N.reply(id, text)
+  ox.services.notification_reply(id, tostring(text or ""))
+  N.dismiss(id)
 end
 function N.invoke(id, key)
   ox.services.notification_action(id, key or "default")

@@ -72,7 +72,8 @@ fn hint_str(h: &HashMap<String, OwnedValue>, k: &str) -> Option<String> {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Server {
     fn get_capabilities(&self) -> Vec<String> {
-        ["body", "actions", "body-markup", "icon-static", "persistence"].iter().map(|s| s.to_string()).collect()
+        // inline-reply: KDE's extension (an "inline-reply" action + NotificationReplied), as Quickshell supports
+        ["body", "actions", "body-markup", "icon-static", "persistence", "inline-reply"].iter().map(|s| s.to_string()).collect()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -89,8 +90,13 @@ impl Server {
     ) -> u32 {
         let id = if replaces_id > 0 { replaces_id } else { self.next.fetch_add(1, Ordering::Relaxed) };
         let urgency = hints.get("urgency").and_then(|v| u8::try_from(v.try_clone().ok()?).ok()).unwrap_or(1);
-        let acts: Vec<serde_json::Value> =
-            actions.chunks(2).map(|c| json!({ "key": c[0], "text": c.get(1).cloned().unwrap_or_default() })).collect();
+        // the "inline-reply" action is not a button: it marks a notification you can answer with text
+        let inline_reply = actions.chunks(2).any(|c| c[0] == "inline-reply");
+        let acts: Vec<serde_json::Value> = actions
+            .chunks(2)
+            .filter(|c| c[0] != "inline-reply")
+            .map(|c| json!({ "key": c[0], "text": c.get(1).cloned().unwrap_or_default() }))
+            .collect();
         // raw image hints (chat avatars etc.) become an in-memory image key
         let image = match image_hint(&hints, 128) {
             Some((w, h, argb)) => {
@@ -124,6 +130,8 @@ impl Server {
             "resident": flag("resident"),
             "value": value,
             "stack_tag": stack_tag,
+            "inline_reply": inline_reply,
+            "reply_placeholder": hint_str(&hints, "x-kde-reply-placeholder-text").unwrap_or_default(),
             "time": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         });
         let _ = self.tx.lock().unwrap().send(Msg::Event("notification".into(), ev));
@@ -159,6 +167,12 @@ pub fn start(tx: Sender<Msg>) -> Result<String, String> {
 pub fn closed(id: u32, reason: u32) {
     if let Some(c) = bus() {
         let _ = c.emit_signal(None::<()>, PATH, IFACE, "NotificationClosed", &(id, reason));
+    }
+}
+
+pub fn replied(id: u32, text: &str) {
+    if let Some(c) = bus() {
+        let _ = c.emit_signal(None::<()>, PATH, IFACE, "NotificationReplied", &(id, text));
     }
 }
 

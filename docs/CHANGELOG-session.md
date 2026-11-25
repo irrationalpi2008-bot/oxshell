@@ -1218,3 +1218,5 @@ Tutorial step 7 (`examples/tutorial/7-control`, docs/tutorial.md): a control-cen
 
 Screenshot regression covers tonight's renderer work: new `examples/drawing` (paths, dashes, even-odd, arcs, radial / conical gradients, rotated text layers, rounded clip, donut, aligned text, Markdown + colour emoji) and `tests/golden/drawing.png`; existing goldens unchanged, the new case reproduces with 0 px difference.
 
+Notification inline replies (Quickshell `inlineReplySupported`): the server advertises `inline-reply`, flags notifications carrying that action (`n.inline_reply`, `n.reply_placeholder` from x-kde-reply-placeholder-text, the action itself hidden from the buttons), and `ox.services.notification_reply(id, text)` / `N.reply` emits `NotificationReplied`. Checked live with gdbus + dbus-monitor.
+

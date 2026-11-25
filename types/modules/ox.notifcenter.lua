@@ -11,6 +11,8 @@ function N.start(o) end
 function N.dismiss(id) end
 function N.dismiss_popup(id) end
 function N.invoke(id, key) end
+--- Answer a notification with inline_reply = true.
+function N.reply(id, text) end
 function N.clear() end
 function N.mark_read() end
 ---@param v boolean|"all"

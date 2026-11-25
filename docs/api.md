@@ -744,6 +744,8 @@ ox.on("notification", function(n) end)     -- n = {id, replaces, app, icon, summ
 ox.notify(summary, body, { urgency = "critical", icon, timeout = ms, actions = {{"open", "Open"}},
           on_action = fn(key), on_close = fn(reason), replaces = id, category, image, sound }, fn(id, err))
 ox.notify_close(id)
+-- n.inline_reply / n.reply_placeholder: the sender accepts a typed answer (KDE's inline-reply, as Quickshell's
+-- inlineReplySupported) — send it with ox.services.notification_reply(id, text) (emits NotificationReplied)
 ox.services.notification_closed(id, reason)   -- 1 expired, 2 dismissed, 3 closed
 ox.services.notification_action(id, key)
 
@@ -880,7 +882,7 @@ local H = require("ox.cliphist").start{ max = 100, file = "~/.local/state/oxshel
 local N = require("ox.notifcenter").start{ max = 100, timeout = 5000, popups = 3 }
                                         -- notification centre: N.history, N.popups (expire; critical stay),
                                         -- N.dnd / N.set_dnd(true | "all"), N.unread, N.mark_read(), N.groups(),
-                                        -- N.dismiss(id), N.dismiss_popup(id), N.invoke(id, key), N.clear()
+                                        -- N.dismiss(id), N.dismiss_popup(id), N.invoke(id, key), N.reply(id, text), N.clear()
                                         -- (stack-tag / replaces updates in place)  events: ox.on("notifcenter", fn(N))
 local W = require("ox.wallpaper")      -- W.set(path, { transition = "fade" | "wipe" | "grow" | "slide" | "none",
                                         --   duration = 700, fit = "cover" | "contain", bg, screen = "all" }),

@@ -5378,6 +5378,11 @@ Sub
             N.set_dnd(false)
             note({ id = 45, app = "a", summary = "res", resident = true })
             N.invoke(45, "default"); assert(N.history[1].id == 45, "resident stays after an action")
+            -- inline reply
+            local replied
+            ox.services.notification_reply = function(id, t) replied = id .. ":" .. t end
+            note({ id = 46, app = "chat", summary = "Alex", inline_reply = true })
+            N.reply(46, "on my way"); assert(replied == "46:on my way" and N.history[1].id ~= 46)
             "##,
         )
         .exec()

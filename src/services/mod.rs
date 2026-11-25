@@ -114,6 +114,14 @@ pub fn install(lua: &Lua, tx: Sender<Msg>) -> mlua::Result<()> {
             Ok(())
         })?,
     )?;
+    // ox.services.notification_reply(id, text): answer a notification with inline_reply = true
+    svc.set(
+        "notification_reply",
+        lua.create_function(|_, (id, text): (u32, String)| {
+            notify::replied(id, &text);
+            Ok(())
+        })?,
+    )?;
 
     // ── polkit agent ──
     let t = tx.clone();

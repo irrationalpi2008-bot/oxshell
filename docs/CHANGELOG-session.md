@@ -433,3 +433,10 @@ reports the cursor rectangle via `ui:ime_cursor`. `oxtest ime PREEDIT COMMIT`
 acts as an input method (input-method-v2) in the nested compositor: the
 widgets field showed "nihon" underlined, then "日本" committed. Surrounding
 text isn't sent yet.
+
+## Editor support
+
+`types/ox.lua`: lua-language-server (`---@meta`) annotations for the whole
+API — panels/windows/popups, `ui`, widgets, services, protocols — plus a
+repo `.luarc.json` for the examples. Syntax-checked with `luac -p`; no
+language server installed here to check the annotations against the examples.

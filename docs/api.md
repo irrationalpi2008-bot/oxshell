@@ -9,6 +9,12 @@ D-Bus/service event, async callback) every panel without `lazy = true` is
 redrawn at its next frame callback. Lazy panels redraw only on
 `panel:redraw()`, configure, input and scale changes.
 
+**Editor support:** `types/ox.lua` has lua-language-server annotations for
+the whole API (completion, signatures, type checks). Point your config's
+`.luarc.json` at it: `{"runtime.version": "Lua 5.4", "workspace.library":
+["/path/to/oxshell/types"]}` (the repo's own `.luarc.json` does this for the
+examples).
+
 ---
 
 ## Panels

@@ -132,7 +132,8 @@ field with selection, clipboard and input-method support (`ox.textfield` /
 `ox.textedit` / `ox.textedit_ime`), and
 drag handlers with pointer grabs.
 
-Full API: [docs/api.md](docs/api.md). Tutorial: [docs/tutorial.md](docs/tutorial.md)
+Full API: [docs/api.md](docs/api.md); editor completion via
+lua-language-server annotations in [`types/ox.lua`](types/ox.lua). Tutorial: [docs/tutorial.md](docs/tutorial.md)
 (bar → workspaces → volume slider → launcher, runnable steps in
 [`examples/tutorial`](examples/tutorial)). Widget gallery:
 `oxshell -p examples/widgets`.

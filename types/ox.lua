@@ -1,0 +1,382 @@
+---@meta
+-- LuaLS / lua-language-server definitions for oxshell's `ox` API.
+-- Editors pick this up through the `.luarc.json` next to your shell.lua:
+--   { "workspace.library": ["/path/to/oxshell/types"], "runtime.version": "Lua 5.4" }
+-- (docs/api.md is the reference; these annotations mirror it.)
+
+---@alias ox.Color string                         "#rgb" | "#rrggbb" | "#rrggbbaa"
+---@alias ox.Gradient { [integer]: ox.Color, stops?: { [1]: number, [2]: ox.Color }[], angle?: number }
+---@alias ox.Paint ox.Color|ox.Gradient
+---@alias ox.Button "left"|"right"|"middle"|"back"|"forward"|"other"
+---@alias ox.Argv string|string[]
+
+---@class ox.TextOpts
+---@field color? ox.Color
+---@field font? string
+---@field size? number
+---@field bold? boolean
+---@field italic? boolean
+---@field maxw? number   ellipsize to this width
+---@field wrap? number   wrap at this width
+
+---@class ox.ImageOpts
+---@field cover? boolean   crop to fill instead of fit
+---@field opacity? number
+---@field cache? boolean   keep one cover image cached
+---@field radius? number   rounded corners
+
+---@class ox.AreaHandlers
+---@field click? fun(button: ox.Button, x: number, y: number)
+---@field wheel? fun(dir: "up"|"down", x: number, y: number)
+---@field drag? fun(x: number, y: number)            left press, then motion until release
+---@field release? fun(x?: number, y?: number)
+---@field background? fun(button: ox.Button, x: number, y: number)
+---@field cursor? "pointer"|"text"|"default"|"grab"|"move"|"crosshair"|"not-allowed"|"ew-resize"|"ns-resize"
+
+---@class ox.UI
+---@field w number            panel width (logical px)
+---@field h number
+---@field scale number        output scale (may be fractional)
+---@field output string       output name
+---@field mx number|nil       pointer x, nil when outside
+---@field my number|nil
+---@field down boolean        left button held
+local UI = {}
+---@param x number @param y number @param w number @param h number @param c ox.Color
+function UI:rect(x, y, w, h, c) end
+---@param r number radius @param c ox.Paint @param stroke? number stroke width (default: fill)
+function UI:rrect(x, y, w, h, r, c, stroke) end
+---@param g ox.Gradient @param radius? number
+function UI:gradient(x, y, w, h, g, radius) end
+---@param c ox.Paint @param stroke? number
+function UI:circle(cx, cy, r, c, stroke) end
+---@param s string @param o? ox.TextOpts @return number width
+function UI:text(x, y, s, o) end
+---@param s string @param o? ox.TextOpts @return number w, number h
+function UI:measure(s, o) end
+---@param src string icon name, path, file:// URL or image key @param o? ox.ImageOpts @return boolean drawn
+function UI:image(x, y, w, h, src, o) end
+--- Set (absolute) or clear the clip rectangle.
+---@param x? number @param y? number @param w? number @param h? number
+function UI:clip(x, y, w, h) end
+--- Intersect the clip with a rectangle; undo with pop_clip.
+function UI:push_clip(x, y, w, h) end
+function UI:pop_clip() end
+---@param t ox.AreaHandlers
+function UI:area(x, y, w, h, t) end
+---@return boolean
+function UI:hover(x, y, w, h) end
+--- Text cursor position, for input-method candidate windows.
+function UI:ime_cursor(x, y, w, h) end
+
+---@class ox.ImeEvent
+---@field commit? string
+---@field preedit string          "" when there is none
+---@field preedit_cursor? integer[]
+---@field delete_before? integer  bytes
+---@field delete_after? integer
+
+---@class ox.Mods
+---@field ctrl boolean
+---@field alt boolean
+---@field shift boolean
+---@field super boolean
+
+---@class ox.PanelOpts
+---@field draw fun(ui: ox.UI)
+---@field key? fun(name: string, text: string|nil, mods: ox.Mods)
+---@field ime? fun(ev: ox.ImeEvent)
+---@field close? fun()              windows / popups: closed by the compositor
+---@field anchor? string            "top left right", "all", "" (centred), …
+---@field width? integer
+---@field height? integer
+---@field layer? "background"|"bottom"|"top"|"overlay"
+---@field exclusive? boolean|integer
+---@field margin? integer|{top?: integer, right?: integer, bottom?: integer, left?: integer}
+---@field keyboard? "none"|"ondemand"|"exclusive"
+---@field screen? string|"all"
+---@field namespace? string
+---@field passthrough? boolean
+---@field lazy? boolean
+---@field reactive? boolean
+---@field visible? boolean
+
+---@class ox.WindowOpts: ox.PanelOpts
+---@field title? string
+---@field app_id? string
+---@field min_width? integer
+---@field min_height? integer
+
+---@class ox.PopupOpts: ox.PanelOpts
+---@field parent ox.Panel
+---@field rect? {x: number, y: number, w: number, h: number}
+---@field gravity? string
+---@field offset? number[]
+---@field grab? boolean
+
+---@class ox.Panel
+---@field visible boolean
+---@field id integer
+local Panel = {}
+function Panel:show() end
+function Panel:hide() end
+---@return boolean visible
+function Panel:toggle() end
+---@param o ox.PanelOpts
+function Panel:set(o) end
+function Panel:redraw() end
+---@param on? boolean
+function Panel:inhibit_idle(on) end
+
+---@class ox.TextState
+---@field text string
+---@field cursor? integer   codepoint index
+---@field sel? integer      selection anchor
+---@field scroll? number
+---@field preedit? string
+
+---@class ox.Toplevel
+---@field id integer
+---@field title string
+---@field app_id string
+---@field activated boolean
+---@field maximized boolean
+---@field minimized boolean
+---@field fullscreen boolean
+---@field outputs string[]
+---@field parent integer|nil
+
+---@class ox.Workspace
+---@field id integer
+---@field name string
+---@field wid string
+---@field coords integer[]
+---@field active boolean
+---@field urgent boolean
+---@field hidden boolean
+---@field outputs string[]
+
+---@class ox
+ox = {}
+
+-- ── surfaces ────────────────────────────────────────────────────────────────
+---@param o ox.PanelOpts @return ox.Panel
+function ox.panel(o) end
+---@param o ox.WindowOpts @return ox.Panel
+function ox.window(o) end
+---@param o ox.PopupOpts @return ox.Panel
+function ox.popup(o) end
+---@param o {draw: fun(ui: ox.UI), key?: fun(name: string, text: string|nil, mods: ox.Mods), ime?: fun(ev: ox.ImeEvent)}
+function ox.lock(o) end
+function ox.unlock() end
+---@param password string @param cb fun(ok: boolean, err: string|nil) @param service? string
+function ox.authenticate(password, cb, service) end
+
+-- ── state / events ──────────────────────────────────────────────────────────
+---@generic T: table
+---@param init? T @return T
+function ox.state(init) end
+---@param s table @return table
+function ox.raw(s) end
+---@param name string @param fn fun(...)
+function ox.on(name, fn) end
+---@param name string
+function ox.emit(name, ...) end
+---@param name string @param fns table<string, fun(...): any>
+function ox.ipc(name, fns) end
+
+-- ── timers / processes ──────────────────────────────────────────────────────
+---@param ms integer @param fn fun() @return integer id
+function ox.timer(ms, fn) end
+---@param ms integer @param fn fun() @param now? boolean @return integer id
+function ox.every(ms, fn, now) end
+---@param id integer
+function ox.cancel(id) end
+---@param ms integer @param fn function @return function
+function ox.debounce(ms, fn) end
+---@param argv ox.Argv
+function ox.exec(argv) end
+---@param argv ox.Argv @param cb fun(stdout: string, code: integer) @return integer id
+function ox.run(argv, cb) end
+---@param argv ox.Argv @param o? {line?: fun(l: string), exit?: fun(code: integer), stdin?: boolean} @return integer id
+function ox.spawn(argv, o) end
+---@param id integer
+function ox.kill(id) end
+---@param argv ox.Argv @return string stdout   BLOCKING
+function ox.sh(argv) end
+---@param path string @param o? {line?: fun(l: string), exit?: fun()} @return integer id
+function ox.socket(path, o) end
+---@param id integer @param data string @return boolean ok
+function ox.send(id, data) end
+---@param id integer
+function ox.close_stdin(id) end
+---@param path string @param data string @param cb fun(reply: string|nil, err: string|nil)
+function ox.request(path, data, cb) end
+
+-- ── files / misc ────────────────────────────────────────────────────────────
+---@return string|nil
+function ox.read(path) end
+---@return boolean
+function ox.write(path, s) end
+---@return boolean
+function ox.exists(path) end
+---@return string[]
+function ox.ls(dir) end
+---@return {size: integer, mtime: integer, dir: boolean}|nil
+function ox.stat(path) end
+---@param fn fun(contents: string|nil) @param ms? integer @return integer id
+function ox.watch(path, fn, ms) end
+---@generic T: table
+---@param path string @param defaults T @return T
+function ox.store(path, defaults) end
+---@param t table @return boolean
+function ox.save(t) end
+ox.json = {}
+---@return any
+function ox.json.decode(s) end
+---@return string
+function ox.json.encode(v) end
+---@return string|nil
+function ox.env(name) end
+---@param fmt? string @param epoch? number @return string
+function ox.time(fmt, epoch) end
+---@return number seconds
+function ox.now() end
+---@param family? string @param size? number
+function ox.font(family, size) end
+---@return string|nil
+function ox.icon(name) end
+---@param key string @param w integer @param h integer @param bytes string
+function ox.argb(key, w, h, bytes) end
+---@return string[]
+function ox.outputs() end
+---@type string
+ox.config_dir = nil
+---@type integer
+ox.pid = nil
+function ox.quit() end
+function ox.reload() end
+---@return {frames: integer, bytes_damaged: integer, draws: integer, rss_kb: integer|nil}
+function ox.stats() end
+---@return string[]
+function ox.split(s, sep) end
+---@return string
+function ox.trim(s) end
+---@return string[]
+function ox.lines(s) end
+---@return string
+function ox.pad(v, n) end
+---@return string
+function ox.gauge(pct, cells) end
+---@return number
+function ox.lerp(a, b, t) end
+---@return ox.Color
+function ox.mix(c1, c2, t) end
+---@param ms integer @param fn fun(t: number) @param o? {ease?: fun(t: number): number, done?: fun()} @return fun() cancel
+function ox.animate(ms, fn, o) end
+ox.ease = { linear = function(t) end, out_cubic = function(t) end, in_out_cubic = function(t) end, out_back = function(t) end }
+
+-- ── screenshots / clipboard / windows / idle ────────────────────────────────
+---@param output string|nil @param o? {scale?: number, blur?: integer, key?: string} @param cb fun(key: string|nil, err: string|nil)
+function ox.screenshot(output, o, cb) end
+---@param key string
+function ox.forget_image(key) end
+ox.clipboard = {}
+---@param cb fun(text: string|nil, mime_or_err: string) @param o? {primary?: boolean, mime?: string}
+function ox.clipboard.get(cb, o) end
+---@param text string @param o? {primary?: boolean, mimes?: string[]}
+function ox.clipboard.set(text, o) end
+function ox.clipboard.watch() end
+---@return ox.Toplevel[]
+function ox.toplevels() end
+---@param action "activate"|"close"|"minimize"|"unminimize"|"maximize"|"unmaximize"|"fullscreen"|"unfullscreen"
+function ox.toplevel(id, action) end
+---@return ox.Workspace[]
+function ox.workspaces() end
+---@param action "activate"|"deactivate"|"remove"
+function ox.workspace(id, action) end
+---@param ms integer @param h {idle?: fun(), resume?: fun()} @return integer id
+function ox.idle(ms, h) end
+function ox.idle_cancel(id) end
+---@param req table @param cb fun(reply: table|nil, err: string|nil)
+function ox.greetd(req, cb) end
+
+-- ── layout / widgets (prelude) ──────────────────────────────────────────────
+---@class ox.FlexItem
+---@field w? number
+---@field h? number
+---@field grow? number
+---@field cross? "stretch"|"start"|"center"|"end"
+---@field text? string
+---@field draw? fun(ui: ox.UI, x: number, y: number, w: number, h: number)
+
+---@class ox.FlexOpts
+---@field x? number
+---@field y? number
+---@field w? number
+---@field h? number
+---@field spacing? number
+---@field padding? number|{x?: number, y?: number}
+---@field align? "start"|"center"|"end"|"between"
+---@field cross? "stretch"|"start"|"center"|"end"
+
+---@param items (ox.FlexItem|false)[] @param o? ox.FlexOpts @return number w, number h
+function ox.row(ui, items, o) end
+---@param items (ox.FlexItem|false)[] @param o? ox.FlexOpts @return number w, number h
+function ox.col(ui, items, o) end
+---@return number[] pos, number[] size, number total
+function ox.layout(sizes, grows, avail, o) end
+---@return number x0, number width
+function ox.hbox(ui, items, o) end
+---@return number
+function ox.hbox_width(ui, items, o) end
+---@return number
+function ox.textc(ui, x, y, h, s, o) end
+ox.theme = { fg = "", bg = "", hover = "", pressed = "", accent = "", track = "", knob = "", radius = 4 }
+---@param o? {label?: string, icon?: string, icon_size?: number, bg?: ox.Color, hover?: ox.Color, pressed?: ox.Color, color?: ox.Color, radius?: number, size?: number, font?: string, bold?: boolean, on_click?: fun(b: ox.Button)} @return boolean hovered
+function ox.button(ui, x, y, w, h, o) end
+---@param o? {min?: number, max?: number, step?: number, accent?: ox.Color, track?: ox.Color, knob?: ox.Color, on_change?: fun(v: number)}
+function ox.slider(ui, x, y, w, h, value, o) end
+---@param o? {accent?: ox.Color, track?: ox.Color, knob?: ox.Color, on_change?: fun(on: boolean)}
+function ox.toggle(ui, x, y, w, h, on, o) end
+function ox.progress(ui, x, y, w, h, value, o) end
+---@param state {offset?: number} @param draw fun(ui: ox.UI, x: number, y: number)
+function ox.scroll(ui, x, y, w, h, content_h, state, draw, o) end
+---@param st ox.TextState
+function ox.textfield(ui, x, y, w, h, st, o) end
+---@param st ox.TextState @return "edit"|"move"|"submit"|"cancel"|nil
+function ox.textedit(st, name, text, mods, o) end
+---@param st ox.TextState @param ev ox.ImeEvent @return boolean changed
+function ox.textedit_ime(st, ev) end
+---@return number w, number h
+function ox.spans(ui, x, y, spans, o) end
+---@return number w, number h
+function ox.markup(ui, x, y, s, o) end
+function ox.parse_markup(s, o) end
+function ox.shadow(ui, x, y, w, h, radius, o) end
+function ox.popup_margin(o) end
+
+-- ── services ────────────────────────────────────────────────────────────────
+ox.services = {}
+---@return string bus_name
+function ox.services.notifications() end
+function ox.services.notification_closed(id, reason) end
+function ox.services.notification_action(id, key) end
+function ox.services.mpris() end
+function ox.services.mpris_call(bus, method) end
+function ox.services.mpris_seek(bus, seconds) end
+function ox.services.mpris_set_position(bus, track_id, seconds) end
+function ox.services.mpris_set(bus, prop, value) end
+function ox.services.tray() end
+function ox.services.tray_activate(service, path, method) end
+function ox.services.tray_menu(key, service, menu) end
+function ox.services.tray_menu_click(service, menu, id) end
+function ox.services.polkit() end
+function ox.services.polkit_respond(id, user, password) end
+function ox.services.polkit_cancel(id) end
+function ox.services.polkit_stop() end
+ox.dbus = {}
+function ox.dbus.get(q, cb) end
+function ox.dbus.get_all(q, cb) end
+function ox.dbus.call(q, cb) end
+function ox.dbus.watch(q, cb) end

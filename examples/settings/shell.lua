@@ -27,7 +27,15 @@ local dialog = { title = "Reset settings?", text = "All values return to their d
 local function label(t) return { text = t, color = C.dim, h = 24 } end
 local function ctl(h, fn) return { h = h, draw = fn } end
 
-local tabs = { "General", "Display", "About" }
+local procs = {}
+for i = 1, 40 do procs[i] = { name = ({ "niri", "oxshell", "foot", "firefox", "pipewire", "mpv" })[i % 6 + 1] .. i, cpu = (i * 37) % 100 / 10, mem = (i * 53) % 900 + 20 } end
+S.table = { st = {}, sort = { col = 1, desc = false }, rows = procs }
+local function resort(col)
+  local t = S.table
+  if t.sort.col == col then t.sort.desc = not t.sort.desc else t.sort.col, t.sort.desc = col, false end
+  t.rows = ox.table_sorted(procs, ({ "name", "cpu", "mem" })[col], t.sort.desc)
+end
+local tabs = { "General", "Display", "Data", "About" }
 local pages = {
   function(ui, x, y, w, h)
     ox.grid(ui, {
@@ -49,6 +57,13 @@ local pages = {
       label("dark mode"), ctl(24, function(ui, x, y, w, h) ox.toggle(ui, x, y + 3, 36, 18, S.dark, { focus = F, id = "dark", on_change = function(v) S.dark = v end }) end),
     }, { x = x, y = y, w = w, cols = 2, col_w = { 100 }, spacing = 8 })
     ox.calendar(ui, x, y + 110, 250, 210, S.cal, { focus = F, id = "cal", week_start = 1 })
+  end,
+  function(ui, x, y, w, h)
+    ox.table(ui, x, y, w, h - 8, S.table.rows, S.table.st, {
+      columns = { { title = "process", key = "name", grow = 2 },
+                  { title = "cpu %", key = "cpu", w = 70, align = "right", format = function(v) return string.format("%.1f", v) end },
+                  { title = "mem MB", key = "mem", w = 80, align = "right" } },
+      sort = S.table.sort, on_sort = resort, smooth = true, redraw = function() win:redraw() end })
   end,
   function(ui, x, y, w, h)
     ox.markup(ui, x, y, "<b>oxshell</b> — a Rust + Lua shell toolkit\nno Qt, no GPU, ~15 MB", { color = C.fg })

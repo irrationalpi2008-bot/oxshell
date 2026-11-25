@@ -2956,6 +2956,55 @@ mod tests {
     }
 
     #[test]
+    fn table_widget() {
+        let l = lua();
+        l.load(
+            r##"
+            local texts, areas = {}, {}
+            local ui = { w = 300, h = 200 }
+            function ui:measure(s) return #s * 7, 14 end
+            function ui:text(x, y, s) texts[#texts + 1] = { s, x, y } end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, y = y, t = t } end
+            local rows = { { name = "b", n = 2 }, { name = "a", n = 10 }, { name = "c", n = 2 } }
+            local sorted = ox.table_sorted(rows, "n")
+            assert(sorted[1].name == "b" and sorted[2].name == "c" and sorted[3].name == "a", "stable ascending")
+            assert(ox.table_sorted(rows, "name", true)[1].name == "c")
+            assert(ox.table_sorted(rows, function(r) return -r.n end)[1].name == "a")
+            local clicked, act
+            local st = {}
+            local o = { columns = { { title = "Name", key = "name", w = 100 }, { title = "N", key = "n", grow = 1, align = "right",
+                          format = function(v) return v .. "!" end } },
+                        sort = { col = 2, desc = true }, on_sort = function(i) clicked = i end,
+                        on_activate = function(row) act = row.name end, header_h = 20, row_h = 20 }
+            ox.table(ui, 0, 0, 300, 100, rows, st, o)
+            local seen = {}
+            for _, t in ipairs(texts) do seen[#seen + 1] = t[1] end
+            local joined = table.concat(seen, "|")
+            assert(joined:find("Name|N ▼", 1, true), "header with sort arrow: " .. joined)
+            assert(joined:find("b|2!", 1, true) and joined:find("a|10!", 1, true), "cells use format: " .. joined)
+            -- right-aligned numbers end at the column's right edge: column 2 spans 116..286 (padding 8, spacing 8)
+            local x2
+            for _, t in ipairs(texts) do if t[1] == "2!" then x2 = t[2] end end
+            assert(x2 == 286 - 2 * 7, "right aligned at " .. tostring(x2))
+            -- clicking the header of column 1 reports it; clicking a row activates it
+            for _, a in ipairs(areas) do if a.t.click and a.y == 0 and a.x < 20 then a.t.click(); break end end
+            assert(clicked == 1, tostring(clicked))
+            for _, a in ipairs(areas) do if a.y == 20 + 20 and a.t.click then a.t.click("left", 5, 45, 1); break end end   -- second row
+            assert(act == "a", tostring(act))
+            -- no columns / no rows don't error
+            texts = {}; ox.table(ui, 0, 0, 100, 50, {}, {}, { columns = {} })
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

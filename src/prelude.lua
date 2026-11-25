@@ -2225,6 +2225,71 @@ function ox.list_key(st, items, name, o)
   return true
 end
 
+-- ── table ───────────────────────────────────────────────────────────────────
+-- ox.table(ui, x, y, w, h, rows, st, {columns = {{title, key | get = fn(row), w = px | grow = n,
+--          align = "left" | "right" | "center", format = fn(value, row)}, ...}, row_h = 24,
+--          header_h = 26, sort = {col = 1, desc = false}, on_sort = fn(col_index), on_activate = fn(row, i),
+--          color, header_color})                                          (QML TableView)
+-- A header with click-to-sort (the callback decides what to do; the current `sort`
+-- is shown as an arrow), then a virtualised ox.list of rows (st = {sel, offset}).
+-- ox.table_sorted(rows, key_or_fn, desc) -> new sorted array (stable, numbers or strings).
+function ox.table(ui, x, y, w, h, rows, st, o)
+  local cols = o.columns or {}
+  local header_h, rh = o.header_h or 26, o.row_h or 24
+  local sizes, grows = {}, {}
+  for i, c in ipairs(cols) do
+    sizes[i] = c.w or 0
+    grows[i] = c.w and 0 or (c.grow or 1)
+  end
+  local bar_w = w - 6                                  -- the list keeps room for its scroll bar
+  local pos, size = ox.layout(sizes, grows, bar_w, { spacing = 8, padding = 8, n = #cols })
+  local function value(c, row)
+    local v = c.get and c.get(row) or (c.key ~= nil and row[c.key]) or ""
+    if c.format then return c.format(v, row) end
+    return tostring(v)
+  end
+  local function text_x(ui, c, i, s, cx)
+    if c.align == "right" then return cx + size[i] - ui:measure(s) end
+    if c.align == "center" then return cx + math.floor((size[i] - ui:measure(s)) / 2) end
+    return cx
+  end
+  -- header
+  ui:rect(x, y, w, header_h, ox.theme.hover)
+  for i, c in ipairs(cols) do
+    local title = c.title or ""
+    if o.sort and o.sort.col == i then title = title .. (o.sort.desc and " ▼" or " ▲") end
+    ox.textc(ui, text_x(ui, c, i, title, x + pos[i]), y, header_h, title,
+      { color = o.header_color or ox.theme.fg, bold = true, maxw = size[i] })
+    if o.on_sort then
+      ui:area(x + pos[i] - 4, y, size[i] + 8, header_h, { click = function() o.on_sort(i) end })
+    end
+  end
+  ox.list(ui, x, y + header_h, w, h - header_h, rows, st, {
+    row_h = rh, on_activate = o.on_activate, double_click = o.double_click, smooth = o.smooth,
+    draw_row = function(ui, row, rx, ry, rw, rhh, selected, hovered)
+      if selected or hovered then ui:rect(rx, ry, rw, rhh, selected and ox.theme.pressed or ox.theme.hover) end
+      for i, c in ipairs(cols) do
+        local s = value(c, row)
+        ox.textc(ui, text_x(ui, c, i, s, x + pos[i]), ry, rhh, s, { color = o.color or ox.theme.fg, maxw = size[i] })
+      end
+    end,
+  })
+end
+function ox.table_sorted(rows, key, desc)
+  local get = type(key) == "function" and key or function(r) return r[key] end
+  local idx = {}
+  for i, r in ipairs(rows) do idx[i] = { r = r, i = i, k = get(r) } end
+  table.sort(idx, function(a, b)
+    if a.k == b.k then return a.i < b.i end             -- stable
+    if type(a.k) ~= type(b.k) then return tostring(a.k) < tostring(b.k) end
+    if desc then return a.k > b.k end
+    return a.k < b.k
+  end)
+  local out = {}
+  for i, e in ipairs(idx) do out[i] = e.r end
+  return out
+end
+
 -- ── tooltip ─────────────────────────────────────────────────────────────────
 -- ox.tooltip(ui, x, y, w, h, text, {parent = panel, delay = 500, size, color, bg, border})
 -- Shows `text` after the pointer rests on the box for `delay` ms. With

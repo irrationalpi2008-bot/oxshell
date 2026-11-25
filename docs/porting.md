@@ -46,6 +46,11 @@ if it isn't drawn this frame, it doesn't exist.
 | `TextArea` | `ox.textarea` + `ox.textedit(…, { multiline = true })` |
 | `ComboBox` | `ox.dropdown(ui, x, y, w, h, st, { parent, items })` |
 | `CheckBox` / `RadioButton` | `ox.checkbox` / `ox.radio` |
+| `TableView` | `ox.table` (+ `ox.table_sorted`) |
+| `RangeSlider` | `ox.rangeslider` |
+| `BusyIndicator` / `ProgressBar.indeterminate` | `ox.spinner` / `ox.progress(…, nil)` |
+| `Shortcut` | `ox.shortcuts{ ["ctrl+q"] = fn }` |
+| `Behavior on x` | `ox.smooth(st, key, target, ms)` |
 | `SpinBox` / `TabBar` | `ox.spinbox` / `ox.tabbar` |
 | `Dialog` / `Popup { modal: true }` | `ox.dialog(ui, { title, text, buttons })` + `ox.dialog_key` |
 | `Slider` (also `orientation: Vertical`), `Switch`, `Button`, `ProgressBar` | `ox.slider` (`vertical = true`), `ox.toggle`, `ox.button`, `ox.progress` |

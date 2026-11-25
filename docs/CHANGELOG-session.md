@@ -1001,3 +1001,5 @@ Tutorial step 6 (a form in a window: focus, dropdown, checkbox, radio, text area
 Text shaping check (nested niri, no code change): colour emoji (Noto Color Emoji, skin-tone sequences), bidi (Arabic / Hebrew reorder correctly), Devanagari conjuncts (हिन्दी), CJK and ligatures (fi ffi) all render correctly through cosmic-text.
 
 `ox.calendar_key`: keyboard for a focused calendar (day / week / month moves with clamping, Home = today, Return selects). Tests: 54 (calendar test extended).
+
+`ox.table` (header with click-to-sort arrows, fixed / growing / aligned columns, formatters, virtualised rows via ox.list) and `ox.table_sorted`; examples/settings has a Data tab. Tests: 55.

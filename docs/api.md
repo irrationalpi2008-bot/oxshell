@@ -271,6 +271,11 @@ With `on_reorder = fn(from, to)` rows can be dragged over each other; move the
 item in your array in the callback (the selection follows, and the click that
 ends a drag does not activate).
 
+`ox.table(ui, x, y, w, h, rows, st, { columns = {{ title, key | get, w | grow, align, format }}, sort = { col, desc }, on_sort = fn(col), on_activate })`
+(QML `TableView`) is a header with click-to-sort arrows over a virtualised `ox.list` of rows;
+`ox.table_sorted(rows, key_or_fn, desc)` returns a stable sorted copy. You own the sorting:
+`on_sort` tells you the column, you re-sort and pass the new `sort`. See the Data tab of `examples/settings`.
+
 `ox.menu{ parent = panel, items = {...} | fn() }` is a popup menu (QML
 `Menu`): items are `"-"` (separator) or `{ label, on_click, checked, disabled,
 shortcut, items = submenu }`. `m:open(rect)` / `m:toggle(rect)` show it under

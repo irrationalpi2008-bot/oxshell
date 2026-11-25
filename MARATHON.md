@@ -43,6 +43,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.sway` module (i3/sway IPC frames via `ox.socket{i3 = true}`), tested against contrib/fake-sway.py
 - [x] `ox.grid` (GridLayout) and `ox.flow` (Flow) layouts
 - [x] Tutorial step 6: a form (examples/tutorial/6-form, docs/tutorial.md); disabled buttons with a custom bg dim too
+- [x] `ox.table` / `ox.table_sorted` (sortable header + virtualised rows), Data tab in examples/settings
 - [ ] (deferred) Drag-and-drop drops on panels — needs a fake drag source with its own surface + pointer grab to test; rarely used by shells
 - [x] Region screenshots (`{region = {x, y, w, h}}`) + `ox.pick_color(output, x, y, fn(hex))`
 - [x] Panel `opacity` (0..1, e.g. fade-in/out with `ox.animate`), exact under damage tracking

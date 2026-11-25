@@ -174,7 +174,13 @@ fn to_value(sig: &str, j: &J) -> Result<Value<'static>, String> {
                 return Err(bad());
             }
             let mut a = Array::new(&Signature::try_from(es).map_err(|e| e.to_string())?);
-            for x in j.as_array().ok_or_else(bad)? {
+            // an empty Lua table arrives as {} (a JSON object): that is an empty array too
+            let empty = vec![];
+            let items = match j {
+                J::Object(o) if o.is_empty() => &empty,
+                _ => j.as_array().ok_or_else(bad)?,
+            };
+            for x in items {
                 a.append(to_value(es, x)?).map_err(|e| e.to_string())?;
             }
             Value::Array(a)
@@ -424,6 +430,14 @@ mod tests {
         let v = to_value("(su)", &json!(["k", 7])).unwrap();
         assert_eq!(to_json(&v), json!(["k", 7]));
         assert!(to_value("u", &json!("nope")).is_err());
+    }
+
+    #[test]
+    fn empty_tables_are_empty_arrays() {
+        // a Lua {} reaches us as a JSON object: notifications without actions, portal filters without patterns
+        assert!(matches!(to_value("as", &json!({})), Ok(Value::Array(ref a)) if a.is_empty()));
+        assert!(to_value("a(sa(us))", &json!([["All", {}]])).is_ok());
+        assert!(to_value("as", &json!({"k": 1})).is_err(), "a non-empty object is still not an array");
     }
 
     #[test]

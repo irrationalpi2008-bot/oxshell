@@ -1135,3 +1135,14 @@ Text options `align` (left / center / right / justify inside the wrap width, via
 
 `require("ox.power_profiles")`: active profile, list, degraded reason, holds; `set` (Properties.Set), `cycle`, `hold` / `release`; falls back from org.freedesktop.UPower.PowerProfiles to net.hadess.PowerProfiles. Unit-tested with a stubbed bus; read-only live check against the real daemon (performance / 3 profiles) — never switched the profile on the real system. Tests: 98.
 
+### Review of round 3 (subagent) — 8 findings, all fixed
+1. `ox.notify` without actions failed: an empty Lua table reaches D-Bus encoding as a JSON object, so `as` (and a filter with no patterns in `a(sa(us))`) could not be encoded. Arrays now accept an empty object (Rust test); checked live — a plain notification reaches the server. My earlier live test only used actions.
+2. `ui:arc` wrote stroke / fill / width / cap into the caller's options table; it now works on a copy.
+3. `ox.flick`: a horizontal bar made necessary by the vertical one didn't shrink the viewport, hiding the last 8 px.
+4. Markdown: an `_` inside a word closed an open italic (`*see my_var here*`).
+5. Markdown: `# Using C#` lost the `#`; closing hashes are stripped only after a space.
+6. `ox.filepicker_key`: Alt+Left was unreachable behind the modifier early-return.
+7. `ox.tree` row areas covered 4 px of the scroll bar.
+8. Charts: ±infinity produced NaN geometry; non-finite values are now gaps everywhere in the chart code.
+Tests: 101 (new: review_round3_fixes, arc_leaves_options_alone, empty_tables_are_empty_arrays).
+

@@ -516,10 +516,14 @@ impl UserData for Frame {
         m.add_method_mut("arc", |lua, this, (cx, cy, r, a0, a1, c, w, o): (f32, f32, f32, f32, f32, Value, Option<f32>, Option<Table>)| {
             let stroked = w.is_some_and(|w| w > 0.0);
             let Some(path) = crate::path::arc(cx, cy, r, a0, a1, !stroked) else { return Ok(()) };
-            let o = match o {
-                Some(o) => o,
-                None => lua.create_table()?,
-            };
+            // a private copy: the caller's options table is never modified
+            let copy = lua.create_table()?;
+            if let Some(o) = o {
+                for (k, v) in o.pairs::<Value, Value>().flatten() {
+                    copy.set(k, v)?;
+                }
+            }
+            let o = copy;
             if stroked {
                 o.set("stroke", c)?;
                 o.set("width", w)?;
@@ -1670,6 +1674,28 @@ mod tests {
         assert_eq!(e.measure(&Key { align: 1, ..wrapped.clone() }).0, 80.0, "aligned text spans the wrap width");
         // alignment without a wrap width changes nothing
         assert_eq!(e.measure(&Key { align: 2, ..base.clone() }).0, w0);
+    }
+
+    #[test]
+    fn arc_leaves_options_alone() {
+        let lua = mlua::Lua::new();
+        let ud = lua.create_userdata(frame(vec![], 1.0)).unwrap();
+        lua.globals().set("ui", ud.clone()).unwrap();
+        let ok: bool = lua
+            .load(
+                r##"
+                local o = { dash = { 4, 2 } }
+                ui:arc(50, 50, 20, 0, 90, "#ff0000", 3, o)
+                ui:arc(50, 50, 20, 0, 90, "#00ff00", nil, o)
+                return o.stroke == nil and o.fill == nil and o.width == nil and o.cap == nil and o.dash[1] == 4
+                "##,
+            )
+            .eval()
+            .unwrap();
+        assert!(ok, "ui:arc must not write into the caller's table");
+        let f = ud.take::<Frame>().unwrap();
+        assert_eq!(f.ops.len(), 2);
+        assert!(matches!(f.ops[1], Op::Shape { stroke, .. } if stroke == 0.0), "the second arc is a filled wedge only");
     }
 
     #[test]

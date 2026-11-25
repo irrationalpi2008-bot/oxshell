@@ -173,7 +173,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [ ] Review pass over round 3, then docs (api, widgets, porting, README) and examples
 
 ## Round 4 backlog — remaining Quickshell / Qt types
-- [ ] Review pass over round 3 (subagent) and fixes
+- [x] Review pass over round 3 (subagent) and fixes — 8 findings, all fixed
 - [x] `ox.palette(src, n)`: dominant colours of an image (Quickshell ColorQuantizer, wallpaper theming)
 - [x] `require("ox.power_profiles")` (Quickshell PowerProfiles: power-profiles-daemon over D-Bus)
 - [ ] `ox.serve(path, {line, connect, close})`: Unix socket server (Quickshell SocketServer)

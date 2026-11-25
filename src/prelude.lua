@@ -1074,6 +1074,9 @@ function ox.flick(ui, x, y, w, h, cw, ch, st, draw, o)
   -- a bar takes room from the other axis
   local vw, vh = w - (needy and bar or 0), h - (needx and bar or 0)
   needx, needy = cw > vw, ch > vh
+  -- one bar can make the other necessary: settle the viewport once more
+  vw, vh = w - (needy and bar or 0), h - (needx and bar or 0)
+  needx, needy = cw > vw, ch > vh
   local mx, my = math.max(0, cw - vw), math.max(0, ch - vh)
   st.x = math.max(0, math.min(mx, st.x or 0))
   st.y = math.max(0, math.min(my, st.y or 0))
@@ -2271,9 +2274,10 @@ function ox.filepicker_key(st, name, mods, o)
   o = o or {}
   mods = mods or {}
   if mods.ctrl and (name == "h" or name == "H") then st.hidden = not st.hidden; st.sel = 1; return true end
+  if name == "Left" and mods.alt and not mods.ctrl then fp_up(st); return true end
   if mods.ctrl or mods.alt or mods.super then return false end
   local items = fp_entries(st, o)
-  if name == "BackSpace" or (name == "Left" and mods.alt) then fp_up(st); return true end
+  if name == "BackSpace" then fp_up(st); return true end
   if name == "Return" or name == "KP_Enter" then
     local e = items[st.sel or 1]
     if o.dirs_only and (not e or name == "Return" and mods.shift) then
@@ -2355,6 +2359,7 @@ function ox.sound(name, o)
 end
 
 -- ── charts ──────────────────────────────────────────────────────────────────
+local function fin(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end   -- finite number
 -- ox.alpha("#rrggbb", 0.25) -> "#rrggbb40"
 function ox.alpha(c, a)
   c = tostring(c or "#ffffff")
@@ -2364,7 +2369,7 @@ end
 -- ox.nice_ticks(lo, hi, n = 4) -> ticks, lo', hi': "nice" axis steps (1, 2, 2.5, 5 x 10^k) covering lo..hi
 function ox.nice_ticks(lo, hi, n)
   n = math.max(1, n or 4)
-  if not (lo == lo and hi == hi) or lo == math.huge or hi == -math.huge then lo, hi = 0, 1 end
+  if not fin(lo) or not fin(hi) then lo, hi = 0, 1 end
   if hi < lo then lo, hi = hi, lo end
   if hi - lo < 1e-12 then
     local d = math.abs(hi) > 0 and math.abs(hi) * 0.1 or 1
@@ -2403,7 +2408,7 @@ local function line_tokens(s, n, xat, yat)
   local t, pen = {}, false
   for i = 1, n do
     local v = s.values[i]
-    if type(v) == "number" and v == v then
+    if fin(v) then
       t[#t + 1] = pen and "L" or "M"
       t[#t + 1] = xat(i); t[#t + 1] = yat(v)
       pen = true
@@ -2422,7 +2427,7 @@ function ox.sparkline(ui, x, y, w, h, values, o)
   local lo, hi = o.min, o.max
   if not lo or not hi then
     local a, b = math.huge, -math.huge
-    for i = 1, n do local v = values[i]; if type(v) == "number" and v == v then a = math.min(a, v); b = math.max(b, v) end end
+    for i = 1, n do local v = values[i]; if fin(v) then a = math.min(a, v); b = math.max(b, v) end end
     if a == math.huge then return end
     lo, hi = lo or a, hi or b
   end
@@ -2442,7 +2447,7 @@ function ox.sparkline(ui, x, y, w, h, values, o)
       area[#area + 1] = "L"; area[#area + 1] = run.x0; area[#area + 1] = y + h; area[#area + 1] = "Z"; run = nil end end
     for i = 1, n do
       local v = values[i]
-      if type(v) == "number" and v == v then
+      if fin(v) then
         area[#area + 1] = run and "L" or "M"; area[#area + 1] = xat(i); area[#area + 1] = yat(v)
         run = run or { x0 = xat(i) }; run.x1 = xat(i)
       else close() end
@@ -2453,7 +2458,7 @@ function ox.sparkline(ui, x, y, w, h, values, o)
   ui:path(t, { stroke = col, width = lw, join = "round", cap = "round" })
   if o.dot ~= false and n > 1 then
     local v = values[n]
-    if type(v) == "number" and v == v then ui:circle(xat(n), yat(v), lw + 1, col) end
+    if fin(v) then ui:circle(xat(n), yat(v), lw + 1, col) end
   end
 end
 -- ox.chart(ui, x, y, w, h, data, {kind = "line" | "area" | "bar", min, max, zero = true, ticks = 4, grid = true,
@@ -2481,7 +2486,7 @@ function ox.chart(ui, x, y, w, h, data, o)
       local pos, neg = 0, 0
       for _, s in ipairs(bars) do
         local v = s.values[i]
-        if type(v) == "number" and v == v then if v >= 0 then pos = pos + v else neg = neg + v end end
+        if fin(v) then if v >= 0 then pos = pos + v else neg = neg + v end end
       end
       lo = math.min(lo, neg); hi = math.max(hi, pos)
     end
@@ -2490,7 +2495,7 @@ function ox.chart(ui, x, y, w, h, data, o)
     if not (o.stacked and kind(s) == "bar") then
       for i = 1, series_n(s) do
         local v = s.values[i]
-        if type(v) == "number" and v == v then lo = math.min(lo, v); hi = math.max(hi, v) end
+        if fin(v) then lo = math.min(lo, v); hi = math.max(hi, v) end
       end
     end
   end
@@ -2567,7 +2572,7 @@ function ox.chart(ui, x, y, w, h, data, o)
       local pos, neg = 0, 0
       for bi, s in ipairs(bars) do
         local v = s.values[i]
-        if type(v) == "number" and v == v then
+        if fin(v) then
           local col = s.color or chart_palette[(bi - 1) % #chart_palette + 1]
           local bx = px + (i - 1) * slot + gap / 2 + (o.stacked and 0 or (bi - 1) * bw)
           local y0, y1
@@ -2596,7 +2601,7 @@ function ox.chart(ui, x, y, w, h, data, o)
         local function close() if run then for _, v in ipairs({ "L", run.x1, base, "L", run.x0, base, "Z" }) do area[#area + 1] = v end; run = nil end end
         for i = 1, sn do
           local v = s.values[i]
-          if type(v) == "number" and v == v then
+          if fin(v) then
             area[#area + 1] = run and "L" or "M"; area[#area + 1] = xat(i); area[#area + 1] = yat(v)
             run = run or { x0 = xat(i) }; run.x1 = xat(i)
           else close() end
@@ -2608,7 +2613,7 @@ function ox.chart(ui, x, y, w, h, data, o)
       if o.points or s.points then
         for i = 1, sn do
           local v = s.values[i]
-          if type(v) == "number" and v == v then ui:circle(xat(i), yat(v), 2.5, col) end
+          if fin(v) then ui:circle(xat(i), yat(v), 2.5, col) end
         end
       end
     end
@@ -2638,7 +2643,7 @@ function ox.chart(ui, x, y, w, h, data, o)
       if o.labels and o.labels[hit] ~= nil then lines[#lines + 1] = { text = tostring(o.labels[hit]), bold = true } end
       for si, s in ipairs(series) do
         local v = s.values[hit]
-        if type(v) == "number" and v == v then
+        if fin(v) then
           local col = s.color or chart_palette[(si - 1) % #chart_palette + 1]
           if kind(s) ~= "bar" then ui:circle(gx, yat(math.max(lo, math.min(hi, v))), 3.5, col) end
           lines[#lines + 1] = { text = (s.label and (tostring(s.label) .. ": ") or "") .. fmt(v), color = col }
@@ -3200,7 +3205,10 @@ function ox.parse_inline(s)
     elseif (c == "*" or c == "_") and (st.italic or (s:sub(i + 1, i + 1):match("%S") and s:find(c, i + 1, true))) then
       -- `_` inside a word (snake_case) is a literal
       local prev = i > 1 and s:sub(i - 1, i - 1) or " "
-      if c == "_" and not st.italic and prev:match("[%w]") then buf = buf .. c
+      local nxt = s:sub(i + 1, i + 1)
+      -- `_` with word characters on both sides (snake_case) is a literal, opening or closing;
+      -- an opening `_` also needs a non-word character before it
+      if c == "_" and ((prev:match("%w") and nxt:match("%w")) or (not st.italic and prev:match("%w"))) then buf = buf .. c
       else flush(); st.italic = not st.italic end
       i = i + 1
     elseif c == "[" then
@@ -3245,7 +3253,8 @@ function ox.parse_markdown(text)
       end_para(); blocks[#blocks + 1] = { kind = "hr" }
     elseif l:match("^%s*#+%s") or l:match("^%s*#+$") then
       end_para()
-      local hashes, rest = l:match("^%s*(#+)%s*(.-)%s*#*%s*$")
+      local hashes, rest = l:match("^%s*(#+)%s*(.-)%s*$")
+      rest = rest:gsub("%s+#+$", ""):gsub("^#+$", "")   -- closing hashes only after a space ("C#" stays)
       blocks[#blocks + 1] = { kind = "h", level = math.min(6, #hashes), spans = ox.parse_inline(rest) }
     elseif l:match("^%s*>") then
       if not para or para.kind ~= "quote" then end_para(); para = { kind = "quote", lines = {} } end
@@ -4201,7 +4210,7 @@ function ox.tree(ui, x, y, w, h, roots, st, o)
     if row.has then
       ui:area(ax - 16, ry, 16, rh, { click = function() st.sel = row.key; tree_toggle(st, row, o) end })
     end
-    ui:area(ax, ry, math.max(0, x + w - 6 - ax), rh, { click = function(_, _, _, count)
+    ui:area(ax, ry, math.max(0, x + w - 10 - ax), rh, { click = function(_, _, _, count)   -- stops before the scroll bar
       st.sel = row.key
       if o.on_select then o.on_select(row.node, row.key) end
       if (count or 1) >= 2 and row.has and not o.on_activate then tree_toggle(st, row, o)

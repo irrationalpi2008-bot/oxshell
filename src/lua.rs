@@ -4944,6 +4944,51 @@ Sub
     }
 
     #[test]
+    fn review_round3_fixes() {
+        let l = lua();
+        l.load(
+            r###"
+            local ui = { w = 300, h = 300 }
+            local paths, areas = {}, {}
+            for _, k in ipairs({ "rect", "rrect", "text", "push_clip", "pop_clip", "circle" }) do ui[k] = function() end end
+            function ui:path(d, o) paths[#paths + 1] = { d = d, o = o } end
+            function ui:measure(s) return #(s or "") * 6, 12 end
+            function ui:pointer() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, y = y, w = w, h = h, t = t } end
+            -- flick: a horizontal bar forced by the vertical one shrinks the viewport too
+            local st, clip = {}, nil
+            ui.push_clip = function(_, x, y, w, h) clip = { x, y, w, h } end
+            ox.flick(ui, 0, 0, 100, 100, 95, 200, st, function() end)
+            assert(clip[3] == 92 and clip[4] == 92, "viewport " .. clip[3] .. "x" .. clip[4])
+            areas[1].t.scroll(0, 1000, true); assert(st.y == 108, "bottom reachable above the bar: " .. st.y)
+            ui.push_clip = function() end
+            -- italics around snake_case
+            local sp = ox.parse_inline("*see my_var here*")
+            assert(#sp == 1 and sp[1][1] == "see my_var here" and sp[1].italic, sp[1][1])
+            local sp2 = ox.parse_inline("_a_ and b_c_d")
+            assert(sp2[1][1] == "a" and sp2[1].italic and sp2[2][1] == " and b_c_d", sp2[2] and sp2[2][1])
+            -- headings keep a hash that belongs to a word; closing hashes after a space go
+            assert(ox.parse_markdown("# Using C#")[1].spans[1][1] == "Using C#")
+            assert(ox.parse_markdown("## Title ##")[1].spans[1][1] == "Title")
+            -- non-finite chart values are gaps, never NaN geometry
+            local t, a, b = ox.nice_ticks(0, math.huge); assert(a == 0 and b == 1)
+            ox.chart(ui, 0, 0, 300, 200, { 1, math.huge, 3, -math.huge, 0 / 0, 2 }, {})
+            for _, p in ipairs(paths) do for _, v in ipairs(p.d) do
+                if type(v) == "number" then assert(v == v and v ~= math.huge and v ~= -math.huge, "finite geometry") end
+            end end
+            -- filepicker: Alt+Left goes up
+            function ox.ls() return {} end
+            function ox.env() return "/h" end
+            local fs = { dir = "/a/b" }
+            assert(ox.filepicker_key(fs, "Left", { alt = true }, {}) and fs.dir == "/a")
+            "###,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

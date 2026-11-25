@@ -548,3 +548,10 @@ A failing `draw()` is reported once per distinct message (then at most every
 committing a half-drawn one (first frames are still committed). Tested: a
 panel failing from frame 6 at 10 redraws/s → 1 log line in 3 s, screen kept
 the last good frame.
+
+## Horizontal scroll, click counts
+
+`wheel` handlers now also get `"left"`/`"right"` (horizontal axis, own
+accumulator); `click` handlers get a 4th argument `count` (2 = double click:
+same button, < 400 ms, < 5 px). oxtest gained `dclick` and `hwheel`. Tested
+nested: single click → 1, double click → 1 then 2, hwheel left/right, wheel.

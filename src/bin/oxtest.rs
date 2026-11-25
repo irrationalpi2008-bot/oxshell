@@ -157,6 +157,25 @@ fn main() {
             btn(0x110, false);
             flush(&mut q);
         }
+        Some("dclick") => {
+            mv(num(1), num(2));
+            flush(&mut q);
+            // no roundtrips in between: a nested compositor can take long to answer
+            for _ in 0..2 {
+                btn(0x110, true);
+                btn(0x110, false);
+            }
+            flush(&mut q);
+        }
+        Some("hwheel") => {
+            mv(num(1), num(2));
+            flush(&mut q);
+            let dir = if args.get(3).map(|s| s.as_str()) == Some("left") { -1 } else { 1 };
+            p.axis_source(wl_pointer::AxisSource::Wheel);
+            p.axis_discrete(now(), wl_pointer::Axis::HorizontalScroll, 15.0 * dir as f64, dir);
+            p.frame();
+            flush(&mut q);
+        }
         Some("wheel") => {
             mv(num(1), num(2));
             flush(&mut q);

@@ -14,7 +14,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 
 ## Backlog (top first)
 - [x] Draw errors: rate-limit the message and keep the last good frame instead of committing a half-drawn one
-- [ ] Pointer: horizontal scroll (`wheel` dir "left"/"right") and click count (double-click) for `click`
+- [x] Pointer: horizontal scroll (`wheel` dir "left"/"right") and click count (double-click) for `click`
 - [ ] Keyboard: `key_up` handler (key releases, e.g. hold-to-show overlays)
 - [ ] Tests for `ox.parse_markup` / `ox.spans` / `ox.layout` edge cases
 - [ ] `ox.mirror(output, {fps, scale})`: throttled live screencopy view

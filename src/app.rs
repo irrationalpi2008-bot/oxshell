@@ -207,6 +207,9 @@ pub struct App {
     kb_focus: Option<wl_surface::WlSurface>,
     mods: Modifiers,
     scroll_acc: f64,
+    hscroll_acc: f64,
+    /// (button, time, position, count) of the last press, for double clicks
+    last_click: Option<(u32, Instant, (f32, f32), u32)>,
     dirty_all: bool,
     /// drag capture: (panel surface, area handler table) from a left press on
     /// an area with a `drag` handler; gets drag(x, y) on motion until release
@@ -284,6 +287,8 @@ impl App {
             kb_focus: None,
             mods: Modifiers::default(),
             scroll_acc: 0.0,
+            hscroll_acc: 0.0,
+            last_click: None,
             dirty_all: true,
             grab: None,
             exit: false,
@@ -1058,6 +1063,7 @@ impl App {
     }
 
     fn fire(&mut self, i: usize, name: &str, arg: Value) -> bool {
+        let count = if name == "click" || name == "background" { self.last_click.map(|c| c.3).unwrap_or(1) } else { 1 };
         let Some((mx, my)) = self.panels[i].mouse else { return false };
         let f = self.panels[i]
             .areas
@@ -1068,7 +1074,7 @@ impl App {
         if let Some(f) = f {
             // input always redraws the panel it hit (reactive/lazy panels too)
             self.panels[i].dirty = true;
-            self.call(&f, (arg, mx, my));
+            self.call(&f, (arg, mx, my, count));
             true
         } else {
             false
@@ -1847,6 +1853,16 @@ impl PointerHandler for App {
                 }
                 PointerEventKind::Press { button, serial, .. } => {
                     self.last_serial = Some(serial);
+                    // same button, within 400 ms and 5 px: count up (double/triple click)
+                    let n = match self.last_click {
+                        Some((b, t, (px, py), n))
+                            if b == button && t.elapsed().as_millis() < 400 && (px - pos.0).abs() < 5.0 && (py - pos.1).abs() < 5.0 =>
+                        {
+                            n + 1
+                        }
+                        _ => 1,
+                    };
+                    self.last_click = Some((button, Instant::now(), pos, n));
                     self.last_input = Some(ev.surface.clone());
                     self.panels[i].mouse = Some(pos);
                     if button == 0x110 {
@@ -1883,18 +1899,26 @@ impl PointerHandler for App {
                     }
                 }
                 PointerEventKind::Axis { vertical, horizontal, .. } => {
-                    let v = if vertical.value120 != 0 {
-                        vertical.value120 as f64 / 120.0
-                    } else if vertical.discrete != 0 {
-                        vertical.discrete as f64
-                    } else {
-                        vertical.absolute / 15.0
+                    let steps = |a: &smithay_client_toolkit::seat::pointer::AxisScroll| {
+                        if a.value120 != 0 {
+                            a.value120 as f64 / 120.0
+                        } else if a.discrete != 0 {
+                            a.discrete as f64
+                        } else {
+                            a.absolute / 15.0
+                        }
                     };
-                    let _ = horizontal;
-                    self.scroll_acc += v;
+                    self.scroll_acc += steps(&vertical);
+                    self.hscroll_acc += steps(&horizontal);
                     while self.scroll_acc.abs() >= 1.0 {
                         let dir = if self.scroll_acc > 0.0 { "down" } else { "up" };
                         self.scroll_acc -= self.scroll_acc.signum();
+                        let v = Value::String(self.lua.create_string(dir).unwrap());
+                        self.fire(i, "wheel", v);
+                    }
+                    while self.hscroll_acc.abs() >= 1.0 {
+                        let dir = if self.hscroll_acc > 0.0 { "right" } else { "left" };
+                        self.hscroll_acc -= self.hscroll_acc.signum();
                         let v = Value::String(self.lua.create_string(dir).unwrap());
                         self.fire(i, "wheel", v);
                     }

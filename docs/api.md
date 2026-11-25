@@ -126,7 +126,7 @@ Text opts: `{ color, font, size, bold, italic, maxw (ellipsize), wrap (wrap widt
 Gradients: `{ "#from", "#via", "#to", angle = deg }` (evenly spaced) or
 `{ stops = { {0, "#a"}, {0.3, "#b"}, {1, "#c"} }, angle = deg }`; angle 0 =
 left → right, 90 = top → bottom, across the shape's box.
-Buttons are `"left" | "right" | "middle" | "back" | "forward"`; wheel dirs `"up" | "down"`.
+Buttons are `"left" | "right" | "middle" | "back" | "forward"`; wheel dirs `"up" | "down" | "left" | "right"`.
 Areas added later win (per handler name: an area without `wheel` doesn't block
 the wheel for areas below it). Parts of an area outside the current `ui:clip`
 take no input.
@@ -135,8 +135,8 @@ Area handlers (x, y are panel-local logical coordinates):
 
 | handler | fires |
 |---|---|
-| `click(button, x, y)` | on button press |
-| `wheel(dir, x, y)` | per wheel notch / 15 px of touchpad scroll |
+| `click(button, x, y, count)` | on button press; `count` = 2 for a double click, 3 for triple (same button, < 400 ms, < 5 px apart) |
+| `wheel(dir, x, y)` | per wheel notch / 15 px of touchpad scroll; `dir` = `"up" \| "down" \| "left" \| "right"` |
 | `drag(x, y)` | left press on the area, then every motion until release, even outside the area (pointer grab) |
 | `release(x, y)` | end of a drag (x, y nil if the pointer left the surface) |
 | `background(button, x, y)` | clicks that hit no `click` handler |

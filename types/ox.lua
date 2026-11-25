@@ -26,8 +26,8 @@
 ---@field radius? number   rounded corners
 
 ---@class ox.AreaHandlers
----@field click? fun(button: ox.Button, x: number, y: number)
----@field wheel? fun(dir: "up"|"down", x: number, y: number)
+---@field click? fun(button: ox.Button, x: number, y: number, count: integer)   count 2 = double click
+---@field wheel? fun(dir: "up"|"down"|"left"|"right", x: number, y: number)
 ---@field drag? fun(x: number, y: number)            left press, then motion until release
 ---@field release? fun(x?: number, y?: number)
 ---@field background? fun(button: ox.Button, x: number, y: number)

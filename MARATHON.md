@@ -29,8 +29,8 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Windows: change title in place (no recreate) and request maximize / fullscreen / minimize
 - [x] Popups: move/resize in place with xdg_popup.reposition instead of recreating
 - [x] Fuzz test: add wrapped text and nested push/pop clips
-- [ ] Lua GC: try generational mode; measure RSS/anon and CPU
-- [ ] README: troubleshooting section (nothing shows, fonts, scale, IPC, logs)
+- [x] Lua GC generational vs incremental — no difference worth a change (Lua heap ~0.7 MB after a 60 s stress either way; RSS 25.5 vs 25.6 MB, idle CPU 6 vs 7 ticks/30 s)
+- [x] README: troubleshooting section (nothing shows, fonts, scale, IPC, logs)
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

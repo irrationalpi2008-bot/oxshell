@@ -608,3 +608,9 @@ anchor…}` repositions the live popup (xdg_popup.reposition, xdg-shell ≥ 3;
 older compositors still recreate it). Tested nested: title seen by niri,
 fullscreen → 945×1026, popup moved/resized with one reposition request and
 no new get_popup.
+
+## GC experiment, README troubleshooting
+
+Generational vs incremental Lua GC on termshell (60 s stress + 30 s idle):
+Lua heap ~0.7 MB either way, RSS 25.5 vs 25.6 MB, idle CPU 6 vs 7 ticks —
+kept the default. README gained a troubleshooting section.

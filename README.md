@@ -174,6 +174,30 @@ Native PipeWire bindings (`ox.audio` drives `pactl`), window (toplevel) thumbnai
 ext-background-effect (niri has it: `blur = true`),
 GPU rendering, Wi-Fi enterprise / VPN setup (use nmcli or nm-connection-editor).
 
+## Troubleshooting
+
+- **Nothing appears.** Run `oxshell -c NAME check` for syntax errors, then
+  start it in a terminal: Lua errors are printed (and shown in a small error
+  panel). `layer-shell` is required (niri, Hyprland, sway, river, labwc,
+  KDE; not GNOME).
+- **"already running".** Each config has one instance; talk to it with
+  `oxshell -c NAME msg shell quit` (or `reload`).
+- **Wrong or boxy font.** `ox.font("Family Name", size)` takes a fontconfig
+  family name (`fc-list : family`); generic `"monospace"` / `"sans"` resolve
+  through `fc-match`. Missing glyphs fall back automatically.
+- **Blurry at fractional scale.** The compositor must offer
+  `wp_fractional_scale_v1` + `wp_viewporter`; otherwise oxshell renders at
+  the next integer scale.
+- **A click/scroll does nothing.** Areas added later win per handler; areas
+  outside the current `ui:clip` are inactive; popups grab input until
+  dismissed.
+- **Performance numbers.** `OXSHELL_STATS=1` prints commits / damaged bytes /
+  `draw()` calls every 10 s; `ox.stats()` gives the same from Lua;
+  `contrib/bench.sh PID` samples CPU and memory.
+- **Testing without touching your desktop.** `contrib/nested.sh` runs a
+  nested niri with an isolated runtime dir, D-Bus session and HOME (see
+  `examples/README.md`).
+
 ## Layout
 
 ```

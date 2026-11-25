@@ -12,7 +12,9 @@ struct Theme {
 }
 
 pub struct Images {
-    cache: HashMap<(String, u32), Option<Rc<Pixmap>>>,
+    /// decoded icons/images by (source, px): image and last-use tick
+    cache: HashMap<(String, u32), (Option<Rc<Pixmap>>, u64)>,
+    tick: u64,
     raw: HashMap<String, Rc<Pixmap>>,
     themes: HashMap<String, Option<Theme>>,
     icon_paths: HashMap<String, Option<PathBuf>>,
@@ -51,6 +53,7 @@ impl Images {
     pub fn new() -> Self {
         Images {
             cache: HashMap::new(),
+            tick: 0,
             raw: HashMap::new(),
             themes: HashMap::new(),
             icon_paths: HashMap::new(),
@@ -218,11 +221,11 @@ impl Images {
             return Some(r.clone());
         }
         let k = (src.to_string(), px);
-        if let Some(v) = self.cache.get(&k) {
-            return v.clone();
-        }
-        if self.cache.len() > 512 {
-            self.cache.clear();
+        self.tick += 1;
+        let tick = self.tick;
+        if let Some(v) = self.cache.get_mut(&k) {
+            v.1 = tick;
+            return v.0.clone();
         }
         let path = if src.starts_with('/') || src.starts_with('~') {
             let s = if let Some(rest) = src.strip_prefix("~/") {
@@ -237,8 +240,39 @@ impl Images {
             self.lookup_icon(src)
         };
         let img = path.and_then(|p| load(&p, px)).map(Rc::new);
-        self.cache.insert(k, img.clone());
+        self.cache.insert(k, (img.clone(), tick));
+        self.trim_cache();
         img
+    }
+
+    /// Keep decoded images within a byte budget (and a count limit for misses),
+    /// dropping the least recently used first. Images still drawn stay alive
+    /// through their Rc anyway; this only bounds what the cache itself holds.
+    fn trim_cache(&mut self) {
+        const BUDGET: usize = 16 << 20;
+        const MAX_ENTRIES: usize = 1024;
+        let bytes = |c: &HashMap<(String, u32), (Option<Rc<Pixmap>>, u64)>| -> usize {
+            c.values().map(|(p, _)| p.as_ref().map_or(0, |p| p.data().len())).sum()
+        };
+        let mut total = bytes(&self.cache);
+        if total <= BUDGET && self.cache.len() <= MAX_ENTRIES {
+            return;
+        }
+        let mut order: Vec<((String, u32), u64, usize)> = self
+            .cache
+            .iter()
+            .map(|(k, (p, t))| (k.clone(), *t, p.as_ref().map_or(0, |p| p.data().len())))
+            .collect();
+        order.sort_by_key(|e| e.1);
+        let mut n = self.cache.len();
+        for (k, _, b) in order {
+            if total <= BUDGET && n <= MAX_ENTRIES {
+                break;
+            }
+            self.cache.remove(&k);
+            total -= b;
+            n -= 1;
+        }
     }
 }
 
@@ -301,4 +335,38 @@ fn cover_pixmap(src: &Pixmap, w: u32, h: u32) -> Option<Pixmap> {
         None,
     );
     Some(out)
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn cache_stays_within_budget_lru() {
+        let dir = std::env::temp_dir().join(format!("oximg-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut im = Images::new();
+        let mut paths = vec![];
+        for i in 0..10 {
+            let p = dir.join(format!("{i}.png"));
+            let mut pm = Pixmap::new(1024, 1024).unwrap();
+            pm.fill(tiny_skia::Color::from_rgba8(i * 20, 0, 0, 255));
+            pm.save_png(&p).unwrap();
+            paths.push(p.to_str().unwrap().to_string());
+        }
+        // 1024 px each = 4 MB decoded: a 16 MB budget keeps 4
+        for p in &paths {
+            assert!(im.get(p, 1024).is_some());
+        }
+        let total: usize = im.cache.values().map(|(p, _)| p.as_ref().map_or(0, |p| p.data().len())).sum();
+        assert!(total <= 16 << 20, "cache holds {total} bytes");
+        assert_eq!(im.cache.len(), 4);
+        // the most recent ones survive; touching an old survivor keeps it
+        assert!(im.cache.contains_key(&(paths[9].clone(), 1024)));
+        let _ = im.get(&paths[6], 1024);
+        let _ = im.get(&paths[0], 1024); // reload evicts the LRU (7), not 6
+        assert!(im.cache.contains_key(&(paths[6].clone(), 1024)));
+        assert!(!im.cache.contains_key(&(paths[7].clone(), 1024)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

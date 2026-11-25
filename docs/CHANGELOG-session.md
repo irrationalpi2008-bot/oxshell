@@ -653,3 +653,10 @@ there is no virtual touch device in the nested compositor to test it with.
 `os.exit` in a config now goes through `ox.quit` (refused while locked).
 Tested: lock → `os.exit(1)` → still running and locked; unlock → `os.exit`
 → exits.
+
+## Image cache budget
+
+The decoded-image cache was capped at 512 entries (then cleared entirely);
+512 album covers at 300 px would be ~180 MB. Now LRU with a 16 MB byte
+budget and 1024 entries. Unit test: ten 1024 px images → 4 kept, LRU order
+respected.

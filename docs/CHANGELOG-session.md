@@ -997,3 +997,5 @@ examples/minimal: clicking the clock opens an `ox.calendar` popup (checked live)
 `ox.rangeslider(ui, x, y, w, h, st{lo,hi}, {min,max,step,minimum_gap,on_change})`: a press grabs the nearer handle, handles can't cross (or get closer than the gap). Tests: 54.
 
 Tutorial step 6 (a form in a window: focus, dropdown, checkbox, radio, text area, disabled Save, dialog, shortcuts). A disabled `ox.button` with its own `bg` now dims the background too.
+
+Text shaping check (nested niri, no code change): colour emoji (Noto Color Emoji, skin-tone sequences), bidi (Arabic / Hebrew reorder correctly), Devanagari conjuncts (हिन्दी), CJK and ligatures (fi ffi) all render correctly through cosmic-text.

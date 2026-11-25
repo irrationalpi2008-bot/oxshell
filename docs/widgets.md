@@ -32,11 +32,11 @@ text editors take `readonly`, `maxlength`, `filter` (see `ox.textedit` in api.md
 | `ox.table(ui,x,y,w,h,rows,st,{columns})` | `st = {sel, offset}`, `sort`, `rows` | `on_sort(col)`, `on_activate` | `ox.table_sorted` |
 | `ox.scroll(ui,x,y,w,h,content_h,st,draw)` | `st = {offset}` | – | wheel, bar drag, `smooth` |
 | `ox.calendar(ui,x,y,w,h,st)` | `st = {year, month, sel}` | `on_select(y, m, d)` | keys → `ox.calendar_key` |
-| `ox.menu{parent,items}` | the menu object | item `on_click` | `m:open(rect)`, submenus, type-ahead |
+| `ox.menu{parent,items}` | the menu object | item `on_click` | `m:open(rect)`, submenus, type-ahead, `checked` / `radio` / `icon` items |
 | `ox.tooltip(ui,x,y,w,h,text,{parent})` | – | – | hover delay |
 | `ox.dialog(ui,{title,text,buttons})` | `{sel}` inside the dialog table | button `on_click`, `on_cancel` | draw last; keys → `ox.dialog_key` |
 
-Layout: `ox.row`, `ox.col` (flex), `ox.grid` (columns), `ox.flow` (wrapping).
+Layout: `ox.row`, `ox.col` (flex), `ox.grid` (columns), `ox.flow` (wrapping), `ox.splitter` (draggable divider).
 Helpers: `ox.shortcuts` (key bindings), `ox.smooth` (eased values), `ox.animate`, `ox.focus`.
 
 Keyboard pattern for a window / panel with controls:

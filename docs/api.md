@@ -313,6 +313,14 @@ the pure 6×7 day matrix behind it.
 `ox.splitter(ui, x, y, w, h, st, { vertical, min = 40, handle = 6 })` (QML `SplitView`) draws a draggable divider
 (`st.pos` = size of the first pane) and returns the two pane rects.
 
+**Charts.** `ox.chart(ui, x, y, w, h, data, o)` draws line, area and bar series (QtCharts-lite): `data` is a list
+of numbers or of series `{ values, label, color, kind = "line" | "area" | "bar" }`. Options: `min` / `max` (auto with
+"nice" ticks otherwise), `labels` (x axis, thinned to fit), `format = fn(v)`, `stacked` bars, `title`, `legend`,
+`grid`, `axis`, `points`. `nil` values (pass `n`) leave gaps. With the pointer over the plot it draws a guide line and
+a tooltip with every series' value at that index; it returns the plot rect and that index. `ox.sparkline(ui, x, y, w,
+h, values, { fill = true })` is the axis-less version for bars. Helpers: `ox.nice_ticks(lo, hi, n)`,
+`ox.alpha("#rrggbb", 0.3)`.
+
 **Multi-select.** `ox.list` and `ox.table` take `multi = true`: click selects one row, Ctrl+click toggles, Shift+click
 selects the range from the anchor (the click handler's 5th argument is the modifier table `{ctrl, shift, alt, super}`);
 the set is `st.selected = { [index] = true }` (`st.anchor` = range start, `st.sel` = keyboard cursor).

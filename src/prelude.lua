@@ -1935,6 +1935,316 @@ function ox.imageview_key(st, name, mods)
   return true
 end
 
+-- ── charts ──────────────────────────────────────────────────────────────────
+-- ox.alpha("#rrggbb", 0.25) -> "#rrggbb40"
+function ox.alpha(c, a)
+  c = tostring(c or "#ffffff")
+  if #c == 4 then c = "#" .. c:sub(2, 2):rep(2) .. c:sub(3, 3):rep(2) .. c:sub(4, 4):rep(2) end
+  return c:sub(1, 7) .. string.format("%02x", math.floor(math.max(0, math.min(1, a or 1)) * 255 + 0.5))
+end
+-- ox.nice_ticks(lo, hi, n = 4) -> ticks, lo', hi': "nice" axis steps (1, 2, 2.5, 5 x 10^k) covering lo..hi
+function ox.nice_ticks(lo, hi, n)
+  n = math.max(1, n or 4)
+  if not (lo == lo and hi == hi) or lo == math.huge or hi == -math.huge then lo, hi = 0, 1 end
+  if hi < lo then lo, hi = hi, lo end
+  if hi - lo < 1e-12 then
+    local d = math.abs(hi) > 0 and math.abs(hi) * 0.1 or 1
+    lo, hi = lo - d, hi + d
+  end
+  local raw = (hi - lo) / n
+  local mag = 10 ^ math.floor(math.log(raw, 10))
+  local step = mag * 10
+  for _, m in ipairs({ 1, 2, 2.5, 5, 10 }) do
+    if raw <= m * mag * (1 + 1e-9) then step = m * mag; break end
+  end
+  local a, b = math.floor(lo / step + 1e-9) * step, math.ceil(hi / step - 1e-9) * step
+  local ticks = {}
+  for i = 0, math.floor((b - a) / step + 0.5) do
+    local v = a + i * step
+    if math.abs(v) < step * 1e-9 then v = 0 end
+    ticks[#ticks + 1] = math.tointeger(v) or v   -- 25, not 25.0, for custom formatters
+  end
+  return ticks, math.tointeger(a) or a, math.tointeger(b) or b
+end
+local function fmt_num(v)
+  if v == math.floor(v) and math.abs(v) < 1e15 then return string.format("%d", v) end
+  local s = string.format("%.2f", v):gsub("0+$", ""):gsub("%.$", "")
+  return s
+end
+local chart_palette = { "#7aa2f7", "#9ece6a", "#e0af68", "#f7768e", "#bb9af7", "#7dcfff", "#ff9e64", "#c0caf5" }
+local function series_of(data)
+  if type(data) ~= "table" then return {} end
+  if data.values then return { data } end          -- one series table
+  if type(data[1]) == "table" then return data end -- a list of series
+  return { { values = data, n = data.n } }         -- plain numbers (gaps allowed with .n)
+end
+local function series_n(s) return s.n or #s.values end
+-- line through the values, broken at nil / NaN gaps; returns path tokens (or nil)
+local function line_tokens(s, n, xat, yat)
+  local t, pen = {}, false
+  for i = 1, n do
+    local v = s.values[i]
+    if type(v) == "number" and v == v then
+      t[#t + 1] = pen and "L" or "M"
+      t[#t + 1] = xat(i); t[#t + 1] = yat(v)
+      pen = true
+    else
+      pen = false
+    end
+  end
+  return #t > 0 and t or nil
+end
+-- ox.sparkline(ui, x, y, w, h, values, {color, width = 1.5, fill = true | color, min, max, dot = true})
+-- A tiny line chart without axes (CPU / network history in a bar). `fill` shades the area below.
+function ox.sparkline(ui, x, y, w, h, values, o)
+  o = o or {}
+  local n = (type(values) == "table" and (values.n or #values)) or 0
+  if n < 1 or w <= 0 or h <= 0 then return end
+  local lo, hi = o.min, o.max
+  if not lo or not hi then
+    local a, b = math.huge, -math.huge
+    for i = 1, n do local v = values[i]; if type(v) == "number" and v == v then a = math.min(a, v); b = math.max(b, v) end end
+    if a == math.huge then return end
+    lo, hi = lo or a, hi or b
+  end
+  if hi - lo < 1e-12 then hi = lo + 1 end
+  local col = o.color or ox.theme.accent
+  local lw = o.width or 1.5
+  local pad = lw / 2
+  local function xat(i) return n == 1 and x + w / 2 or x + (i - 1) / (n - 1) * w end
+  local function yat(v) return y + pad + (1 - (math.max(lo, math.min(hi, v)) - lo) / (hi - lo)) * (h - 2 * pad) end
+  local s = { values = values }
+  local t = line_tokens(s, n, xat, yat)
+  if not t then return end
+  if o.fill then
+    -- area: each run of values down to the baseline
+    local area, run = {}, nil
+    local function close() if run then area[#area + 1] = "L"; area[#area + 1] = run.x1; area[#area + 1] = y + h
+      area[#area + 1] = "L"; area[#area + 1] = run.x0; area[#area + 1] = y + h; area[#area + 1] = "Z"; run = nil end end
+    for i = 1, n do
+      local v = values[i]
+      if type(v) == "number" and v == v then
+        area[#area + 1] = run and "L" or "M"; area[#area + 1] = xat(i); area[#area + 1] = yat(v)
+        run = run or { x0 = xat(i) }; run.x1 = xat(i)
+      else close() end
+    end
+    close()
+    ui:path(area, { fill = o.fill == true and ox.alpha(col, 0.25) or o.fill })
+  end
+  ui:path(t, { stroke = col, width = lw, join = "round", cap = "round" })
+  if o.dot ~= false and n > 1 then
+    local v = values[n]
+    if type(v) == "number" and v == v then ui:circle(xat(n), yat(v), lw + 1, col) end
+  end
+end
+-- ox.chart(ui, x, y, w, h, data, {kind = "line" | "area" | "bar", min, max, zero = true, ticks = 4, grid = true,
+--          labels = {x labels}, label_every, format = fn(v) -> string, legend = true, hover = true, stacked = false,
+--          title, color = text colour, grid_color, bar_gap = 0.2, width = 2, points = false})
+-- data: a list of numbers (one series) or a list of series {values = {...}, label, color, kind}.
+-- Line / area / bar series can be mixed; bars of several series are grouped (or stacked). nil / NaN values
+-- leave gaps. With `hover`, the pointer shows a guide line and the values at that index (QtCharts-lite).
+-- Returns the plot rect {x, y, w, h} and the index under the pointer (or nil).
+function ox.chart(ui, x, y, w, h, data, o)
+  o = o or {}
+  local series = series_of(data)
+  local fg = o.color or ox.theme.fg
+  local dim = ox.alpha(fg, 0.55)
+  local gridc = o.grid_color or ox.alpha(fg, 0.12)
+  local n = 0
+  for _, s in ipairs(series) do n = math.max(n, series_n(s)) end
+  local function kind(s) return s.kind or o.kind or "line" end
+  local bars = {}
+  for _, s in ipairs(series) do if kind(s) == "bar" then bars[#bars + 1] = s end end
+  -- value range
+  local lo, hi = math.huge, -math.huge
+  if o.stacked and #bars > 0 then
+    for i = 1, n do
+      local pos, neg = 0, 0
+      for _, s in ipairs(bars) do
+        local v = s.values[i]
+        if type(v) == "number" and v == v then if v >= 0 then pos = pos + v else neg = neg + v end end
+      end
+      lo = math.min(lo, neg); hi = math.max(hi, pos)
+    end
+  end
+  for _, s in ipairs(series) do
+    if not (o.stacked and kind(s) == "bar") then
+      for i = 1, series_n(s) do
+        local v = s.values[i]
+        if type(v) == "number" and v == v then lo = math.min(lo, v); hi = math.max(hi, v) end
+      end
+    end
+  end
+  if lo == math.huge then lo, hi = 0, 1 end
+  if o.zero ~= false or #bars > 0 or kind(series[1] or {}) == "area" then lo = math.min(lo, 0); hi = math.max(hi, 0) end
+  local ticks
+  if o.min and o.max then
+    lo, hi = o.min, o.max
+    if hi <= lo then hi = lo + 1 end
+    ticks = ox.nice_ticks(lo, hi, o.ticks or 4)
+    local keep = {}
+    for _, t in ipairs(ticks) do if t >= lo - 1e-9 and t <= hi + 1e-9 then keep[#keep + 1] = t end end
+    ticks = keep
+  else
+    ticks, lo, hi = ox.nice_ticks(o.min or lo, o.max or hi, o.ticks or 4)
+  end
+  local fmt = o.format or fmt_num
+  -- layout: title, y labels on the left, x labels below, legend at the bottom
+  local lh = 14
+  local top = y + (o.title and lh + 12 or 8)   -- room for the top y label (drawn centred on its line)
+  local yw = 0
+  if o.axis ~= false then
+    for _, t in ipairs(ticks) do yw = math.max(yw, ui:measure(fmt(t), { size = 11 })) end
+    yw = yw + 6
+  end
+  local show_legend = o.legend ~= false and #series > 1
+  local bottom = y + h - (o.labels and lh + 4 or 2) - (show_legend and lh + 6 or 0)
+  local px, pw = x + yw, w - yw - 4
+  local py, ph = top, bottom - top
+  if pw < 4 or ph < 4 then return { x = px, y = py, w = math.max(0, pw), h = math.max(0, ph) }, nil end
+  if o.title then ox.textc(ui, x, y, lh + 2, tostring(o.title), { color = fg, bold = true, maxw = w }) end
+  local function yat(v) return py + (1 - (v - lo) / (hi - lo)) * ph end
+  local slot = pw / math.max(1, n)
+  local has_bars = #bars > 0
+  local function xat(i) -- centre of index i
+    if has_bars or n == 1 then return px + (i - 0.5) * slot end
+    return px + (i - 1) / (n - 1) * pw
+  end
+  -- grid + y labels
+  for _, t in ipairs(ticks) do
+    local ty = math.floor(yat(t)) + 0.5
+    if o.grid ~= false then ui:rect(px, math.floor(ty), pw, 1, t == 0 and ox.alpha(fg, 0.3) or gridc) end
+    if o.axis ~= false then
+      local s = fmt(t)
+      ui:text(px - 6 - ui:measure(s, { size = 11 }), ty - 7, s, { size = 11, color = dim })
+    end
+  end
+  -- x labels (thinned so they don't collide)
+  if o.labels and n > 0 then
+    local every = o.label_every
+    if not every then
+      local widest = 0
+      for i = 1, n do widest = math.max(widest, ui:measure(tostring(o.labels[i] or ""), { size = 11 })) end
+      every = math.max(1, math.ceil((widest + 8) / math.max(1, has_bars and slot or pw / math.max(1, n - 1))))
+    end
+    for i = 1, n, every do
+      local l = o.labels[i]
+      if l ~= nil then
+        local s = tostring(l)
+        local tw = ui:measure(s, { size = 11 })
+        local lx = math.max(x, math.min(x + w - tw, xat(i) - tw / 2))
+        ui:text(lx, bottom + 3, s, { size = 11, color = dim })
+      end
+    end
+  end
+  ui:push_clip(px, py - 2, pw, ph + 4)
+  -- bars
+  if has_bars then
+    local gap = slot * (o.bar_gap or 0.2)
+    local groups = o.stacked and 1 or #bars
+    local bw = math.max(1, (slot - gap) / groups)
+    local base = yat(math.max(lo, math.min(hi, 0)))
+    for i = 1, n do
+      local pos, neg = 0, 0
+      for bi, s in ipairs(bars) do
+        local v = s.values[i]
+        if type(v) == "number" and v == v then
+          local col = s.color or chart_palette[(bi - 1) % #chart_palette + 1]
+          local bx = px + (i - 1) * slot + gap / 2 + (o.stacked and 0 or (bi - 1) * bw)
+          local y0, y1
+          if o.stacked then
+            if v >= 0 then y0, y1 = yat(pos), yat(pos + v); pos = pos + v
+            else y0, y1 = yat(neg), yat(neg + v); neg = neg + v end
+          else
+            y0, y1 = base, yat(v)
+          end
+          local ty, bh = math.min(y0, y1), math.abs(y1 - y0)
+          if bh > 0 then ui:rrect(bx, ty, math.max(1, bw - (groups > 1 and 1 or 0)), bh, math.min(3, bw / 3, bh / 2), col) end
+        end
+      end
+    end
+  end
+  -- lines / areas
+  for si, s in ipairs(series) do
+    local k = kind(s)
+    if k ~= "bar" then
+      local col = s.color or chart_palette[(si - 1) % #chart_palette + 1]
+      local sn = series_n(s)
+      local t = line_tokens(s, sn, xat, yat)
+      if t and k == "area" then
+        local base = yat(math.max(lo, math.min(hi, 0)))
+        local area, run = {}, nil
+        local function close() if run then for _, v in ipairs({ "L", run.x1, base, "L", run.x0, base, "Z" }) do area[#area + 1] = v end; run = nil end end
+        for i = 1, sn do
+          local v = s.values[i]
+          if type(v) == "number" and v == v then
+            area[#area + 1] = run and "L" or "M"; area[#area + 1] = xat(i); area[#area + 1] = yat(v)
+            run = run or { x0 = xat(i) }; run.x1 = xat(i)
+          else close() end
+        end
+        close()
+        ui:path(area, { fill = { ox.alpha(col, 0.35), ox.alpha(col, 0.02), angle = 90 } })
+      end
+      if t then ui:path(t, { stroke = col, width = s.width or o.width or 2, join = "round", cap = "round" }) end
+      if o.points or s.points then
+        for i = 1, sn do
+          local v = s.values[i]
+          if type(v) == "number" and v == v then ui:circle(xat(i), yat(v), 2.5, col) end
+        end
+      end
+    end
+  end
+  ui:pop_clip()
+  -- legend
+  if show_legend then
+    local lx, ly = px, y + h - lh - 2
+    for si, s in ipairs(series) do
+      local col = s.color or chart_palette[(si - 1) % #chart_palette + 1]
+      local label = tostring(s.label or ("series " .. si))
+      ui:rrect(lx, ly + 3, 10, 10, 2, col)
+      local tw = ui:text(lx + 14, ly, label, { size = 11, color = dim })
+      lx = lx + 14 + (tw or ui:measure(label, { size = 11 })) + 14
+    end
+  end
+  -- hover readout
+  local hit = nil
+  if o.hover ~= false and n > 0 then
+    local mx, my = ui:pointer()
+    if mx and mx >= px and mx < px + pw and my >= py and my < py + ph then
+      if has_bars or n == 1 then hit = math.max(1, math.min(n, math.floor((mx - px) / slot) + 1))
+      else hit = math.max(1, math.min(n, math.floor((mx - px) / pw * (n - 1) + 1.5))) end
+      local gx = xat(hit)
+      ui:rect(math.floor(gx), py, 1, ph, ox.alpha(fg, 0.35))
+      local lines = {}
+      if o.labels and o.labels[hit] ~= nil then lines[#lines + 1] = { text = tostring(o.labels[hit]), bold = true } end
+      for si, s in ipairs(series) do
+        local v = s.values[hit]
+        if type(v) == "number" and v == v then
+          local col = s.color or chart_palette[(si - 1) % #chart_palette + 1]
+          if kind(s) ~= "bar" then ui:circle(gx, yat(math.max(lo, math.min(hi, v))), 3.5, col) end
+          lines[#lines + 1] = { text = (s.label and (tostring(s.label) .. ": ") or "") .. fmt(v), color = col }
+        end
+      end
+      if #lines > 0 then
+        local bw2 = 0
+        for _, l in ipairs(lines) do bw2 = math.max(bw2, ui:measure(l.text, { size = 11, bold = l.bold })) end
+        local bw, bh = bw2 + 16 + 10, #lines * lh + 8
+        local bx = gx + 10
+        if bx + bw > x + w then bx = gx - 10 - bw end
+        local by = math.max(y, math.min(y + h - bh, my - bh / 2))
+        ui:rrect(bx, by, bw, bh, 4, ox.alpha(ox.theme.bg, 0.92))
+        ui:rrect(bx, by, bw, bh, 4, ox.alpha(fg, 0.2), 1)
+        for li, l in ipairs(lines) do
+          local ly = by + 4 + (li - 1) * lh
+          if l.color then ui:rrect(bx + 6, ly + 3, 8, 8, 2, l.color) end
+          ui:text(bx + (l.color and 18 or 8), ly, l.text, { size = 11, bold = l.bold, color = fg })
+        end
+      end
+    end
+  end
+  return { x = px, y = py, w = pw, h = ph }, hit
+end
+
 -- ── text area ───────────────────────────────────────────────────────────────
 -- ox.textarea(ui, x, y, w, h, state, {line_numbers = false, gutter_color, focused, placeholder, color, bg, border, accent,
 --             sel_color, size, font, pad = 6, focus, id, on_click})

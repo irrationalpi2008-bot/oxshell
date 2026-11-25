@@ -4221,6 +4221,93 @@ mod tests {
     }
 
     #[test]
+    fn charts() {
+        let l = lua();
+        l.load(
+            r##"
+            -- nice ticks
+            local t, a, b = ox.nice_ticks(0, 97, 4)
+            assert(a == 0 and b == 100 and #t == 5 and t[2] == 25, table.concat(t, ","))
+            t, a, b = ox.nice_ticks(-3.2, 7.9, 4); assert(a == -5 and b == 10 and t[2] == -2.5 or t[2] == 0, table.concat(t, ","))
+            t, a, b = ox.nice_ticks(5, 5); assert(a < 5 and b > 5, "flat range widened")
+            t, a, b = ox.nice_ticks(0 / 0, 1); assert(a == 0 and b == 1, "NaN falls back")
+            t = ox.nice_ticks(0.001, 0.0042, 4); assert(#t >= 3 and #t <= 7, #t)
+            t = ox.nice_ticks(10, 0); assert(t[1] == 0, "swapped bounds")
+            assert(ox.alpha("#112233", 0.5) == "#11223380" and ox.alpha("#abc", 1) == "#aabbccff" and ox.alpha("#112233aa", 0) == "#11223300")
+
+            local paths, rects, texts, circles, clips = {}, 0, {}, 0, 0
+            local ptr = {}
+            local ui = { w = 400, h = 200 }
+            function ui:path(d, o) paths[#paths + 1] = { d = d, o = o } end
+            function ui:rect() rects = rects + 1 end
+            function ui:rrect() rects = rects + 1 end
+            function ui:circle() circles = circles + 1 end
+            function ui:text(x, y, s) texts[#texts + 1] = s; return #s * 6 end
+            function ui:measure(s) return #(s or "") * 6, 12 end
+            function ui:push_clip() clips = clips + 1 end
+            function ui:pop_clip() clips = clips - 1 end
+            function ui:pointer() return ptr.x, ptr.y end
+            local function reset() paths, rects, texts, circles = {}, 0, {}, 0 end
+            local function has(s) for _, v in ipairs(texts) do if v == s then return true end end end
+            local function coords(p)  -- the numbers of a path token list, as x,y pairs
+                local xs, ys, k = {}, {}, 0
+                for _, v in ipairs(p.d) do if type(v) == "number" then k = k + 1; if k % 2 == 1 then xs[#xs + 1] = v else ys[#ys + 1] = v end end end
+                return xs, ys
+            end
+
+            -- sparkline: one stroke, optional area, the last point dotted; flat data doesn't divide by zero
+            ox.sparkline(ui, 0, 0, 100, 20, { 1, 5, 3 }, { fill = true })
+            assert(#paths == 2 and paths[1].o.fill and paths[2].o.stroke and circles == 1)
+            local xs, ys = coords(paths[2]); assert(xs[1] == 0 and xs[3] == 100 and ys[2] < ys[1], "high values are up")
+            reset(); ox.sparkline(ui, 0, 0, 100, 20, { 2, 2, 2 }); assert(#paths == 1)
+            for _, y in ipairs(select(2, coords(paths[1]))) do assert(y == y, "no NaN") end
+            reset(); ox.sparkline(ui, 0, 0, 100, 20, {}); ox.sparkline(ui, 0, 0, 0, 20, { 1 }); assert(#paths == 0)
+            -- gaps split the line into subpaths
+            reset(); ox.sparkline(ui, 0, 0, 100, 20, { 1, 2, n = 4, [4] = 3 }, { dot = false })
+            local ms = 0; for _, v in ipairs(paths[1].d) do if v == "M" then ms = ms + 1 end end
+            assert(ms == 2, "two runs: " .. ms)
+
+            -- line chart: axis labels from nice ticks, clip balanced, plot rect returned
+            reset()
+            local r, hit = ox.chart(ui, 0, 0, 400, 200, { 3, 9, 4, 12 }, { labels = { "a", "b", "c", "d" } })
+            assert(clips == 0 and r.w > 300 and r.h > 100 and hit == nil)
+            assert(has("0") and has("15") or has("12"), table.concat(texts, ","))
+            assert(has("a") and has("d"))
+            -- multiple series: legend + palette colours; bars grouped
+            reset()
+            ox.chart(ui, 0, 0, 400, 200, { { values = { 1, 2, 3 }, label = "cpu", kind = "bar" }, { values = { 3, 2, 1 }, label = "gpu", kind = "bar" },
+                                          { values = { 2, 2, 2 }, label = "avg" } })
+            assert(has("cpu") and has("gpu") and has("avg"), "legend")
+            assert(rects >= 6 + 3, "six bars + legend swatches: " .. rects)
+            -- stacked bars widen the range to the sums
+            reset()
+            ox.chart(ui, 0, 0, 400, 200, { { values = { 5, 5 }, kind = "bar" }, { values = { 7, 1 }, kind = "bar" } }, { stacked = true, legend = false })
+            assert(has("12") or has("15"), "stacked max reaches 12: " .. table.concat(texts, ","))
+            -- hover: index under the pointer, guide + tooltip with the values
+            reset()
+            ptr.x, ptr.y = 395, 100
+            local rr, h2 = ox.chart(ui, 0, 0, 400, 200, { values = { 1, 2, 30 }, label = "rx" }, { labels = { "x", "y", "z" } })
+            assert(h2 == 3, "rightmost index: " .. tostring(h2))
+            assert(has("rx: 30") and has("z"), table.concat(texts, ","))
+            ptr.x = nil
+            -- fixed range, custom format, area kind, degenerate sizes and empty data never error
+            reset()
+            ox.chart(ui, 0, 0, 300, 150, { 20, 40 }, { min = 0, max = 100, kind = "area", format = function(v) return v .. "%" end })
+            assert(has("100%") and has("0%"))
+            for _, sz in ipairs({ { 0, 0 }, { 10, 10 }, { -5, 50 }, { 1e6, 1e6 } }) do
+                ox.chart(ui, 0, 0, sz[1], sz[2], { 1, 2 }, {})
+                ox.chart(ui, 0, 0, sz[1], sz[2], {}, { labels = {} })
+                ox.chart(ui, 0, 0, sz[1], sz[2], { { values = {} } }, { stacked = true })
+                ox.sparkline(ui, 0, 0, sz[1], sz[2], { 0 / 0, 1 })
+            end
+            assert(clips == 0, "push / pop balanced")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

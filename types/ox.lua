@@ -431,6 +431,38 @@ function ox.rangeslider(ui, x, y, w, h, st, o) end
 ---@param o? {vertical?: boolean, min?: number, handle?: number, color?: ox.Color, hot_color?: ox.Color}
 ---@return {x: number, y: number, w: number, h: number} a, {x: number, y: number, w: number, h: number} b
 function ox.splitter(ui, x, y, w, h, st, o) end
+---@class ox.ChartSeries
+---@field values (number|nil)[]
+---@field n? integer           length when values has nil gaps
+---@field label? string
+---@field color? ox.Color
+---@field kind? "line"|"area"|"bar"
+---@field width? number
+---@field points? boolean
+---@class ox.ChartOpts
+---@field kind? "line"|"area"|"bar"   default for series without one
+---@field min? number @field max? number
+---@field zero? boolean        include 0 in the auto range (default true)
+---@field ticks? integer       about how many y steps (default 4)
+---@field grid? boolean @field axis? boolean @field legend? boolean @field hover? boolean
+---@field labels? any[]        x labels, one per index
+---@field label_every? integer
+---@field format? fun(v: number): string
+---@field stacked? boolean     stack bar series
+---@field title? string @field color? ox.Color @field grid_color? ox.Color
+---@field bar_gap? number      fraction of a slot (default 0.2)
+---@field width? number        line width (default 2)
+---@field points? boolean
+--- Line / area / bar chart with axes, grid, legend and a hover readout (QtCharts-lite).
+---@param data number[]|ox.ChartSeries|ox.ChartSeries[] @param o? ox.ChartOpts
+---@return {x: number, y: number, w: number, h: number} plot, integer|nil hovered_index
+function ox.chart(ui, x, y, w, h, data, o) end
+---@param values (number|nil)[] @param o? {color?: ox.Color, width?: number, fill?: boolean|ox.Paint, min?: number, max?: number, dot?: boolean}
+function ox.sparkline(ui, x, y, w, h, values, o) end
+---@return number[] ticks, number lo, number hi
+function ox.nice_ticks(lo, hi, n) end
+---@param c ox.Color @param a number 0..1 @return string
+function ox.alpha(c, a) end
 ---@param o? {on_reorder?: fun(from: integer, to: integer), on_select?: fun(i: integer, tab: any), on_close?: fun(i: integer, tab: any)} @return boolean handled
 function ox.tabbar_key(tabs, active, name, mods, o) end
 function ox.progress(ui, x, y, w, h, value, o) end

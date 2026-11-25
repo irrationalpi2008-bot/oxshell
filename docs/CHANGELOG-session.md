@@ -1107,3 +1107,5 @@ Shapes honour the clip. Before, `rrect` / `circle` / `polyline` / gradients igno
 
 `ui:path(d, opts)`: SVG path data (M L H V C S Q T A Z, absolute and relative, compact numbers / arc flags), from a string or a table of tokens; fill and / or stroke with colour or gradient, caps, joins, dashes, even-odd, `x` / `y` / `scale` for icons drawn in their own units. `ui:arc(cx, cy, r, from, to, color, width?)`: stroked arcs (progress rings) or pie wedges. New `src/path.rs` (parser + elliptical-arc → Bézier conversion, unit-tested incl. garbage input). The damage fuzz now also draws dashed / butt / square / bevel / round-join / even-odd strokes. Checked live in the nested niri. Tests: 83.
 
+`ox.chart` (line / area / bar, mixed series, grouped or stacked bars, nice ticks, thinned x labels, legend, hover guide + tooltip, nil gaps), `ox.sparkline`, `ox.nice_ticks`, `ox.alpha`. Pure Lua over `ui:path`; unit-tested incl. degenerate sizes and empty data, checked live (hover tooltip on a stacked bar). Tests: 84.
+

@@ -73,8 +73,7 @@ dialog = ox.panel{
     ui:text(62, 16, "Authentication required", { bold = true, size = 14, color = C.fg })
     ui:text(62, 40, req.message, { color = C.dim, wrap = ui.w - 80, size = 11 })
     ui:text(18, 96, "Password for " .. (req.user or "?"), { color = C.dim, size = 11 })
-    local masked = { text = string.rep("•", ox.te.len(field.text)), cursor = field.cursor }
-    ox.textfield(ui, 18, 114, ui.w - 36, 30, masked, { placeholder = "password" })
+    ox.textfield(ui, 18, 114, ui.w - 36, 30, field, { placeholder = "password", secret = true })
     if status then ui:text(18, 150, status, { color = busy and C.dim or C.err, size = 11 }) end
     ox.button(ui, ui.w - 196, ui.h - 40, 84, 26, { label = "Cancel", on_click = cancel })
     ox.button(ui, ui.w - 102, ui.h - 40, 84, 26, { label = "OK", bg = C.accent, color = C.bg, hover = "#89b4fa",

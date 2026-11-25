@@ -60,6 +60,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `contrib/check-api.sh`: runtime `ox.*` vs `types/ox.lua` (found and fixed `ox.redraw`)
 - [x] `ox.download(url, path, fn)` for binary downloads (ox.fetch is text-only)
 - [ ] regress.sh: add the windows example's bar + an open popup
+- [x] `ox.textfield{secret = true}` (password fields; lockscreen / greeter / polkit examples use it)
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

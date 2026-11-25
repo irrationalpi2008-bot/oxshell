@@ -58,9 +58,8 @@ screen = ox.panel{
     ox.textfield(ui, x + 80, y + 64, w - 80, 28, user, { focused = focus == "user",
       on_click = function() focus = "user" end })
     ui:text(x, y + 110, G.prompt and G.prompt:lower():gsub(":%s*$", "") or "password", { color = C.dim })
-    local shown = { text = string.rep("•", ox.te.len(pass.text)), cursor = pass.cursor }
-    if G.secret == false and G.prompt then shown = pass end
-    ox.textfield(ui, x + 80, y + 104, w - 80, 28, shown, { focused = focus == "pass",
+    -- PAM decides: "secret" prompts are masked, "visible" ones (e.g. OTP codes) not
+    ox.textfield(ui, x + 80, y + 104, w - 80, 28, pass, { focused = focus == "pass", secret = G.secret ~= false,
       on_click = function() focus = "pass" end })
     local status = ({ busy = "authenticating…", authenticated = "starting session…", starting = "starting session…",
                       started = "welcome" })[G.state]

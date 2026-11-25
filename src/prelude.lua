@@ -718,13 +718,23 @@ local function hit(ui, s, px, topts)
 end
 
 -- ox.textfield(ui, x, y, w, h, state, {focused=true, placeholder, color, bg, border,
---              accent, sel_color, size, font, pad=6, on_click=fn()})
+--              accent, sel_color, size, font, pad=6, on_click=fn(), secret=false, mask="•"})
 -- Draws the field; click / drag place the cursor and select. Keys go through
 -- ox.textedit from the panel's `key` handler. state.scroll keeps the
 -- horizontal offset when the text is wider than the field.
 function ox.textfield(ui, x, y, w, h, st, o)
   o = o or {}
   st.text = st.text or ""
+  if o.secret then
+    -- passwords: draw (and hit-test) a row of bullets of the same length;
+    -- cursor / selection are codepoint indices, so they carry over as is
+    local real = st.text
+    st.text = string.rep(o.mask or "•", te.len(real))
+    local ok, err = pcall(ox.textfield, ui, x, y, w, h, st, setmetatable({ secret = false }, { __index = o }))
+    st.text = real
+    if not ok then error(err, 0) end
+    return
+  end
   local n = te.len(st.text)
   st.cursor = math.max(0, math.min(n, st.cursor or n))
   local focused = o.focused ~= false

@@ -272,7 +272,8 @@ Widgets register in drawing order; the focused one gets an accent ring.
 ```lua
 local field = { text = "", cursor = 0 }            -- cursor / sel are codepoint indices
 ox.textfield(ui, x, y, w, h, field, { focused = true, placeholder, color, bg, border,
-             accent, sel_color, size, font, pad = 6, on_click = fn() })
+             accent, sel_color, size, font, pad = 6, on_click = fn(),
+             secret = false, mask = "•" })              -- secret: passwords (shows bullets)
 -- in the panel's key handler:
 ox.textedit(field, name, text, mods, { on_submit = fn(text), on_cancel = fn(),
             on_change = fn(text), clipboard = { copy = fn(s), paste = fn(cb) } })

@@ -810,3 +810,11 @@ Unit test for panel/window/popup option parsing and merging (`set{}`),
 including clamping (opacity, NaN), rect rounding, blur forms. regress.sh now
 refuses to run while other sandbox instances exist: a running termshell's
 exclusive zone shifted panels by 26 px and made two cases fail spuriously.
+
+## Password fields
+
+`ox.textfield(..., {secret = true, mask = "•"})` draws and hit-tests bullets
+for the real text (cursor/selection are codepoint indices, so they map 1:1).
+The lockscreen, greeter (masked only for PAM "secret" prompts) and polkit
+examples use it instead of hand-rolled masking. Checked nested: "héllo" → 5
+bullets, cursor moves correctly.

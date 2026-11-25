@@ -37,8 +37,7 @@ local function lock_now()
         ui:text(cx - tw / 2, cy - 140, ox.time("%H:%M"), { size = 64, bold = true, color = C.fg })
         local d = ox.time("%A, %d %B")
         ui:text(cx - ui:measure(d, { size = 16 }) / 2, cy - 50, d, { size = 16, color = C.dim })
-        local masked = { text = string.rep("•", ox.te.len(field.text)), cursor = field.cursor }
-        ox.textfield(ui, cx - 140, cy, 280, 36, masked, { placeholder = "password", bg = "#00000066", color = C.fg })
+        ox.textfield(ui, cx - 140, cy, 280, 36, field, { placeholder = "password", secret = true, bg = "#00000066", color = C.fg })
         if status then
           ui:text(cx - ui:measure(status, { size = 12 }) / 2, cy + 48, status, { size = 12, color = busy and C.dim or C.err })
         end

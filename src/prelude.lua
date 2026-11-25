@@ -447,6 +447,11 @@ ox.theme = {
   accent = "#3dff7f", track = "#3a3a3a", knob = "#f0f0f0", radius = 4,
 }
 local function th(o, k) local v = o[k]; if v == nil then v = ox.theme[k] end; return v end
+-- `disabled = true` on a widget: drawn dimmed, no input, not focusable (QML `enabled: false`)
+local function dim(c)
+  local ok, r = pcall(ox.mix, c, ox.theme.bg, 0.55)
+  return ok and r or c
+end
 
 -- ── keyboard focus ──────────────────────────────────────────────────────────
 -- local F = ox.focus()                       -- one per panel
@@ -502,7 +507,8 @@ end
 --           radius, size, font, bold, on_click = fn(btn)}) -> hovered
 function ox.button(ui, x, y, w, h, o)
   o = o or {}
-  local hov = ui:hover(x, y, w, h)
+  local off = o.disabled
+  local hov = not off and ui:hover(x, y, w, h)
   -- a custom bg without custom hover/pressed colours gets lightened variants,
   -- so state colours (e.g. "active") stay recognisable under the pointer
   local hover, pressed = o.hover, o.pressed
@@ -513,7 +519,7 @@ function ox.button(ui, x, y, w, h, o)
   local bg = (hov and ui.down and (pressed or ox.theme.pressed)) or (hov and (hover or ox.theme.hover)) or th(o, "bg")
   local r = th(o, "radius")
   if r > 0 then ui:rrect(x, y, w, h, r, bg) else ui:rect(x, y, w, h, bg) end
-  local topts = { color = o.color or ox.theme.fg, size = o.size, font = o.font, bold = o.bold, maxw = w - 8 }
+  local topts = { color = off and dim(o.color or ox.theme.fg) or (o.color or ox.theme.fg), size = o.size, font = o.font, bold = o.bold, maxw = w - 8 }
   local cw = 0
   local isz = o.icon and (o.icon_size or math.min(h - 6, 16)) or 0
   local tw, tht = 0, 0
@@ -525,8 +531,8 @@ function ox.button(ui, x, y, w, h, o)
     cx = cx + isz + (o.label and 6 or 0)
   end
   if o.label then ui:text(cx, y + math.floor((h - tht) / 2), o.label, topts) end
-  if o.on_click then ui:area(x, y, w, h, { click = o.on_click }) end
-  if o.focus then
+  if o.on_click and not off then ui:area(x, y, w, h, { click = o.on_click }) end
+  if o.focus and not off then
     local id = o.id or o.label or o.icon
     o.focus:item(id, o.on_click and function() o.on_click("left") end)
     o.focus:ring(ui, id, x, y, w, h, r)
@@ -544,6 +550,8 @@ function ox.slider(ui, x, y, w, h, value, o)
   local step = o.step or (hi - lo) / 20
   local t = clamp01((value - lo) / (hi - lo))
   local vert = o.vertical
+  local off = o.disabled
+  local th = off and function(oo, k) return dim(oo[k] or ox.theme[k]) end or th
   -- thickness / knob radius across the short axis, track along the long one
   local short = vert and w or h
   local th_ = math.max(2, math.floor(short / 4))
@@ -562,7 +570,7 @@ function ox.slider(ui, x, y, w, h, value, o)
     if t > 0 then ui:rrect(tx, ty, tl * t, th_, th_ / 2, th(o, "accent")) end
     ui:circle(tx + tl * t, y + h / 2, kr, th(o, "knob"))
   end
-  if o.on_change then
+  if o.on_change and not off then
     local function set(v)
       v = math.max(lo, math.min(hi, v))
       if v ~= value then value = v; o.on_change(v) end
@@ -585,11 +593,13 @@ end
 -- ox.toggle(ui, x, y, w, h, on, {accent, track, knob, on_change = fn(new)})
 function ox.toggle(ui, x, y, w, h, on, o)
   o = o or {}
-  ui:rrect(x, y, w, h, h / 2, on and th(o, "accent") or th(o, "track"))
+  local off = o.disabled
+  local c = function(k) return off and dim(th(o, k)) or th(o, k) end
+  ui:rrect(x, y, w, h, h / 2, on and c("accent") or c("track"))
   local r = h / 2 - 2
-  ui:circle(on and (x + w - 2 - r) or (x + 2 + r), y + h / 2, r, th(o, "knob"))
-  if o.on_change then ui:area(x, y, w, h, { click = function() o.on_change(not on) end }) end
-  if o.focus and o.on_change then
+  ui:circle(on and (x + w - 2 - r) or (x + 2 + r), y + h / 2, r, c("knob"))
+  if o.on_change and not off then ui:area(x, y, w, h, { click = function() o.on_change(not on) end }) end
+  if o.focus and o.on_change and not off then
     local id = o.id or "toggle"
     o.focus:item(id, function() o.on_change(not on) end)
     o.focus:ring(ui, id, x, y, w, h, h / 2)
@@ -600,9 +610,12 @@ end
 --             focus, id})   -- the whole w x h box is clickable (label included)
 -- ox.radio(ui, x, y, w, h, selected, {label, on_select = fn(), ...}) -- round, selects only
 local function check_like(ui, x, y, w, h, on, o, round, act)
+  local off = o.disabled
+  if off then act = nil end
+  local th = off and function(oo, k) return dim(oo[k] or ox.theme[k]) end or th
   local sz = math.min(o.size or 16, h)
   local by = y + math.floor((h - sz) / 2)
-  local hov = ui:hover(x, y, w, h)
+  local hov = not off and ui:hover(x, y, w, h)
   local accent = th(o, "accent")
   if round then
     ui:circle(x + sz / 2, by + sz / 2, sz / 2, hov and th(o, "hover") or th(o, "track"))
@@ -620,7 +633,7 @@ local function check_like(ui, x, y, w, h, on, o, round, act)
   if o.label then
     local _, lh = ui:measure(o.label, { size = o.size_text })
     ui:text(x + sz + 8, y + math.floor((h - lh) / 2), o.label,
-      { color = o.color or ox.theme.fg, size = o.size_text, maxw = w - sz - 8 })
+      { color = off and dim(o.color or ox.theme.fg) or (o.color or ox.theme.fg), size = o.size_text, maxw = w - sz - 8 })
   end
   if act then
     ui:area(x, y, w, h, { click = function() act() end })
@@ -687,19 +700,22 @@ function ox.dropdown(ui, x, y, w, h, st, o)
     }
   end
   st._items, st._choose = items, choose
-  local hov = ui:hover(x, y, w, h)
+  local off = o.disabled
+  if off and st._menu.visible then st._menu:close() end
+  local hov = not off and ui:hover(x, y, w, h)
   local open = st._menu.visible
   local r = th(o, "radius")
   ui:rrect(x, y, w, h, r, (open or hov) and th(o, "hover") or th(o, "track"))
   local label = cur_i and (norm(items[cur_i])) or o.placeholder or ""
   local color = cur_i and (o.color or ox.theme.fg) or "#808080"
+  if off then color = dim(color) end
   ox.textc(ui, x + 8, y, h, label, { color = color, maxw = w - 28 })
   ox.textc(ui, x + w - 18, y, h, open and "▴" or "▾", { color = o.color or ox.theme.fg })
-  ui:area(x, y, w, h, {
+  if not off then ui:area(x, y, w, h, {
     click = function() st._menu:toggle({ x = x, y = y, w = w, h = h }) end,
     wheel = function(d) if cur_i then choose(math.max(1, math.min(#items, cur_i + (d == "up" and -1 or 1)))) end end,
-  })
-  if o.focus then
+  }) end
+  if o.focus and not off then
     local id = o.id or "dropdown"
     o.focus:item(id, function() st._menu:toggle({ x = x, y = y, w = w, h = h }) end,
       function(dir, key)
@@ -1045,12 +1061,14 @@ function ox.textfield(ui, x, y, w, h, st, o)
   st.cursor = math.max(0, math.min(n, st.cursor or n))
   local focused = o.focused ~= false
   local fid = o.id or "text"
-  if o.focus then
+  local off = o.disabled
+  if o.focus and not off then
     o.focus:item(fid)
     if o.focused == nil then focused = o.focus:is(fid) end
   end
+  if off then focused = false end
   local pad = o.pad or 6
-  local topts = { color = o.color or ox.theme.fg, size = o.size, font = o.font }
+  local topts = { color = off and dim(o.color or ox.theme.fg) or (o.color or ox.theme.fg), size = o.size, font = o.font }
   local inner = math.max(1, w - 2 * pad)
   -- pointer input from the last event, resolved here where text can be measured
   if st._px then
@@ -1101,6 +1119,7 @@ function ox.textfield(ui, x, y, w, h, st, o)
     if ui.ime_cursor then ui:ime_cursor(tx + cx, ty, 1, lh) end
   end
   ui:pop_clip()
+  if off then return end
   ui:area(x, y, w, h, {
     cursor = "text",
     click = function()
@@ -1118,28 +1137,29 @@ end
 function ox.spinbox(ui, x, y, w, h, value, o)
   o = o or {}
   local lo, hi, step = o.min or 0, o.max or 100, o.step or 1
+  local off = o.disabled
   local function set(v)
     v = math.max(lo, math.min(hi, v))
-    if v ~= value and o.on_change then o.on_change(v) end
+    if v ~= value and o.on_change and not off then o.on_change(v) end
   end
   local bw = math.min(h, 28)
   ui:rrect(x, y, w, h, th(o, "radius"), o.bg or th(o, "track"))
   local fmt = o.format or function(v) return tostring(v) end
   local label = fmt(value)
   local tw = ui:measure(label)
-  ox.textc(ui, x + bw + math.floor((w - 2 * bw - tw) / 2), y, h, label, { color = o.color or ox.theme.fg })
+  ox.textc(ui, x + bw + math.floor((w - 2 * bw - tw) / 2), y, h, label, { color = off and dim(o.color or ox.theme.fg) or (o.color or ox.theme.fg) })
   local function btn(bx, sign, txt)
-    local enabled = (sign < 0 and value > lo) or (sign > 0 and value < hi)
+    local enabled = not off and ((sign < 0 and value > lo) or (sign > 0 and value < hi))
     local hov = enabled and ui:hover(bx, y, bw, h)
     if hov then ui:rrect(bx, y, bw, h, th(o, "radius"), ui.down and ox.theme.pressed or ox.theme.hover) end
     local sw = ui:measure(txt)
     ox.textc(ui, bx + math.floor((bw - sw) / 2), y, h, txt, { color = enabled and (o.color or ox.theme.fg) or "#606060" })
-    ui:area(bx, y, bw, h, { click = function() set(value + sign * step) end })
+    if not off then ui:area(bx, y, bw, h, { click = function() set(value + sign * step) end }) end
   end
   btn(x, -1, "−")
   btn(x + w - bw, 1, "+")
-  ui:area(x + bw, y, w - 2 * bw, h, { wheel = function(d) set(value + (d == "up" and step or -step)) end })
-  if o.focus then
+  if not off then ui:area(x + bw, y, w - 2 * bw, h, { wheel = function(d) set(value + (d == "up" and step or -step)) end }) end
+  if o.focus and not off then
     local id = o.id or "spinbox"
     o.focus:item(id, nil, function(dir) set(value + dir * step) end)
     o.focus:ring(ui, id, x, y, w, h, th(o, "radius"))

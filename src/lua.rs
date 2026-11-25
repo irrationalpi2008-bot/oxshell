@@ -2649,6 +2649,56 @@ mod tests {
     }
 
     #[test]
+    fn disabled_widgets() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas, texts = {}, {}
+            function ox.popup() return { set = function() end, show = function() end, hide = function() end, visible = false } end
+            local ui = { w = 200, h = 100 }
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:text(x, y, s, o) texts[#texts + 1] = { s, o and o.color } end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:polyline() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return true end
+            function ui:pointer() return nil, nil end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local F = ox.focus(); F:begin()
+            local fired = 0
+            local function f() fired = fired + 1 end
+            local d = { disabled = true, focus = F }
+            local function with(extra) local t = { disabled = true, focus = F }; for k, v in pairs(extra) do t[k] = v end; return t end
+            ox.button(ui, 0, 0, 80, 20, with({ label = "b", on_click = f }))
+            ox.toggle(ui, 0, 0, 36, 18, true, with({ on_change = f }))
+            ox.slider(ui, 0, 0, 100, 16, 0.5, with({ on_change = f }))
+            ox.checkbox(ui, 0, 0, 100, 18, false, with({ label = "c", on_change = f }))
+            ox.radio(ui, 0, 0, 100, 18, false, with({ label = "r", on_select = f }))
+            ox.spinbox(ui, 0, 0, 100, 24, 5, with({ on_change = f }))
+            ox.dropdown(ui, 0, 0, 100, 24, { value = "a" }, with({ parent = {}, items = { "a", "b" }, on_change = f }))
+            ox.textfield(ui, 0, 0, 100, 24, { text = "x", cursor = 1 }, with({}))
+            assert(#areas == 0, "no input areas for disabled widgets: " .. #areas)
+            assert(#F.order == 0, "not focusable")
+            -- the same widgets enabled do register input
+            areas = {}
+            ox.button(ui, 0, 0, 80, 20, { label = "b", on_click = f })
+            ox.toggle(ui, 0, 0, 36, 18, true, { on_change = f })
+            assert(#areas == 2)
+            -- disabled text is dimmed (mixed toward the background)
+            texts = {}
+            ox.button(ui, 0, 0, 80, 20, { label = "b", disabled = true })
+            assert(texts[1][2] ~= ox.theme.fg and texts[1][2]:match("^#%x%x%x%x%x%x$"), tostring(texts[1][2]))
+            assert(fired == 0)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

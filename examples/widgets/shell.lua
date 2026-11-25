@@ -126,6 +126,9 @@ panel = ox.panel{
             ox.checkbox(ui, x, y, w, h, st.check_b, { label = "checkbox B", focus = F, id = "cb",
               on_change = function(v) st.check_b = v end })
           end },
+          { w = 110, draw = function(ui, x, y, w, h)
+            ox.checkbox(ui, x, y, w, h, true, { label = "disabled", disabled = true, on_change = function() end })
+          end },
         }, { x = x, y = y, w = w, h = h, spacing = 8 })
       end },
       { h = 22, draw = function(ui, x, y, w, h)

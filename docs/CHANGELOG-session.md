@@ -960,3 +960,7 @@ glides between wheel notches (accumulating, touchpad input stays immediate and c
 Tests: 48.
 
 `ox.menu` type-ahead (letters jump to the next usable item starting with them; dropdowns inherit it). Tests: 48.
+
+`disabled = true` on button, toggle, slider, checkbox, radio, dropdown, spinbox
+and textfield: dimmed, no input areas, skipped by ox.focus (test
+`disabled_widgets`; the gallery has a disabled checkbox). Tests: 49.

@@ -91,6 +91,12 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Startup: `first_frame_ms` in `msg shell stats` (≈55–70 ms hello/minimal/widgets, termshell ≈45 ms; noisy). Tried a background font preload + face warm-up thread: no measurable gain, reverted
 - [x] `ox.menu` (so `ox.dropdown`) type-ahead: a letter jumps to the next item starting with it
 
+- [x] `disabled = true` on widgets (QML `enabled: false`): button, toggle, slider, checkbox, radio, dropdown, spinbox, textfield — dimmed, no input, skipped by ox.focus
+- [ ] `ox.smooth(st, key, target, ms)`: QML `Behavior on` — a value that eases toward its target between draws, schedules its own redraws
+- [ ] `tooltip = text` option on ox.button / checkbox / radio (QML ToolTip.text on controls)
+- [ ] `ox.themes` presets (tokyonight, gruvbox, nord, light) + `ox.theme.apply(name)`
+- [ ] Long-text perf: textarea with 20k characters — layout cost per edit, make `ox.textarea_layout` incremental if slow
+
 ## Next session — start here
 1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).
 2. `ox.dropdown` on top of `ox.menu` (selected value shown on the button, checkmark on current item).

@@ -285,6 +285,8 @@ each tab) and `ox.dialog(ui, { title, text, buttons = {{label, on_click,
 primary}}, on_cancel })` (QML `Dialog`: modal box on a dimmed backdrop, draw it
 last; forward keys with `ox.dialog_key(d, name, mods)`: Return = primary
 button, Escape = cancel, Tab/Left/Right move) are built the same way.
+Every control accepts `disabled = true` (QML `enabled: false`): drawn dimmed,
+no input areas, skipped by `ox.focus`.
 `ox.checkbox` / `ox.radio` make the whole box (label included) clickable and
 register with `ox.focus` (Return / space toggle).
 

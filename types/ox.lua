@@ -7,6 +7,8 @@
 ---@alias ox.Color string                         "#rgb" | "#rrggbb" | "#rrggbbaa"
 ---@alias ox.Gradient { [integer]: ox.Color, stops?: { [1]: number, [2]: ox.Color }[], angle?: number }
 ---@alias ox.Paint ox.Color|ox.Gradient
+--- Gradient tables also take type = "linear" (default) | "radial" | "conical", center = {fx, fy} (fractions
+--- of the box) and radius (fraction of half the longer side) for radial ones.
 ---@alias ox.Button "left"|"right"|"middle"|"back"|"forward"|"other"
 ---@alias ox.Argv string|string[]
 

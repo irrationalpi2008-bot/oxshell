@@ -60,12 +60,22 @@ pub struct Style {
     pub even_odd: bool,
 }
 
-/// Linear gradient in device pixels.
+/// Gradient in device pixels: linear from p0 to p1, or radial / sweep around p0.
 #[derive(PartialEq, Debug)]
 pub struct Grad {
     pub p0: (f32, f32),
     pub p1: (f32, f32),
     pub stops: Vec<(f32, Rgba)>,
+    pub kind: GradKind,
+}
+
+#[derive(PartialEq, Debug, Clone, Copy)]
+pub enum GradKind {
+    Linear,
+    /// radius in device px (centre = p0)
+    Radial(f32),
+    /// conical / sweep: start angle in degrees, 0 = 3 o'clock, clockwise (centre = p0)
+    Sweep(f32),
 }
 
 impl Grad {
@@ -75,13 +85,22 @@ impl Grad {
             .iter()
             .map(|(t, c)| tiny_skia::GradientStop::new(*t, tiny_skia::Color::from_rgba8(c[0], c[1], c[2], c[3])))
             .collect();
-        tiny_skia::LinearGradient::new(
-            tiny_skia::Point::from_xy(self.p0.0, self.p0.1),
-            tiny_skia::Point::from_xy(self.p1.0, self.p1.1),
-            stops,
-            tiny_skia::SpreadMode::Pad,
-            Transform::identity(),
-        )
+        let c = tiny_skia::Point::from_xy(self.p0.0, self.p0.1);
+        match self.kind {
+            GradKind::Linear => tiny_skia::LinearGradient::new(
+                c,
+                tiny_skia::Point::from_xy(self.p1.0, self.p1.1),
+                stops,
+                tiny_skia::SpreadMode::Pad,
+                Transform::identity(),
+            ),
+            GradKind::Radial(r) => tiny_skia::RadialGradient::new(c, 0.0, c, r.max(0.01), stops, tiny_skia::SpreadMode::Pad, Transform::identity()),
+            GradKind::Sweep(a) => {
+                // tiny-skia sweeps from 0°; rotate the shader so the first stop sits at `a`
+                let t = Transform::from_rotate_at(a, c.x, c.y);
+                tiny_skia::SweepGradient::new(c, 0.0, 360.0, stops, tiny_skia::SpreadMode::Pad, t)
+            }
+        }
     }
 }
 
@@ -107,12 +126,27 @@ fn grad_of(t: &Table, x: f32, y: f32, w: f32, h: f32) -> Option<Rc<Grad>> {
     if stops.len() == 1 {
         stops.push((1.0, stops[0].1));
     }
+    let kind = t.get::<Option<String>>("type").ok().flatten().unwrap_or_default();
+    if kind == "radial" || kind == "conical" || kind == "sweep" {
+        // centre as fractions of the box (default the middle); radius as a fraction of half the longer side
+        let (fx, fy) = match t.get::<Option<Table>>("center").ok().flatten() {
+            Some(c) => (c.get::<f32>(1).unwrap_or(0.5), c.get::<f32>(2).unwrap_or(0.5)),
+            None => (0.5, 0.5),
+        };
+        let c = (x + w * fx, y + h * fy);
+        let k = if kind == "radial" {
+            GradKind::Radial(t.get::<Option<f32>>("radius").ok().flatten().unwrap_or(1.0).max(0.0) * w.max(h) / 2.0)
+        } else {
+            GradKind::Sweep(t.get::<Option<f32>>("angle").ok().flatten().unwrap_or(0.0))
+        };
+        return Some(Rc::new(Grad { p0: c, p1: c, stops, kind: k }));
+    }
     let a = t.get::<Option<f32>>("angle").ok().flatten().unwrap_or(0.0).to_radians();
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
     // half-length of the box projected on the gradient direction
     let (dx, dy) = (a.cos(), a.sin());
     let half = (w * dx.abs() + h * dy.abs()) / 2.0;
-    Some(Rc::new(Grad { p0: (cx - dx * half, cy - dy * half), p1: (cx + dx * half, cy + dy * half), stops }))
+    Some(Rc::new(Grad { p0: (cx - dx * half, cy - dy * half), p1: (cx + dx * half, cy + dy * half), stops, kind: GradKind::Linear }))
 }
 
 impl Op {
@@ -327,7 +361,12 @@ impl Frame {
                 let grad = grad.map(|g| {
                     let mut pts = [tiny_skia::Point::from_xy(g.p0.0, g.p0.1), tiny_skia::Point::from_xy(g.p1.0, g.p1.1)];
                     dt.map_points(&mut pts);
-                    Rc::new(Grad { p0: (pts[0].x, pts[0].y), p1: (pts[1].x, pts[1].y), stops: g.stops.clone() })
+                    let kind = match g.kind {
+                        GradKind::Linear => GradKind::Linear,
+                        GradKind::Radial(r) => GradKind::Radial(r * k),
+                        GradKind::Sweep(a) => GradKind::Sweep(a + dt.ky.atan2(dt.sx).to_degrees()),
+                    };
+                    Rc::new(Grad { p0: (pts[0].x, pts[0].y), p1: (pts[1].x, pts[1].y), stops: g.stops.clone(), kind })
                 });
                 let style = style.map(|st| {
                     let mut st = (*st).clone();
@@ -1669,6 +1708,7 @@ mod tests {
                                 p0: (x * scale, y * scale),
                                 p1: (x * scale + w, y * scale + h * (rnd(2) as f32)),
                                 stops: vec![(0.0, c), (1.0, [255 - c[0], c[1], 255 - c[2], 255])],
+                                kind: [GradKind::Linear, GradKind::Radial(20.0 * scale), GradKind::Sweep(30.0)][rnd(3) as usize],
                             })),
                             style: None,
                         }

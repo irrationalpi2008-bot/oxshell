@@ -167,7 +167,10 @@ Everything — shapes, paths, text, images — is clipped by `ui:clip` / `ui:pus
 
 Gradients: `{ "#from", "#via", "#to", angle = deg }` (evenly spaced) or
 `{ stops = { {0, "#a"}, {0.3, "#b"}, {1, "#c"} }, angle = deg }`; angle 0 =
-left → right, 90 = top → bottom, across the shape's box.
+left → right, 90 = top → bottom, across the shape's box. `type = "radial"` (with `center = {fx, fy}` as fractions
+of the box, default the middle, and `radius` as a fraction of half the longer side, default 1) and
+`type = "conical"` (a sweep around `center` starting at `angle`, QML `ConicalGradient`) work everywhere a
+gradient does: rects, circles, paths, arcs, also under transforms.
 Buttons are `"left" | "right" | "middle" | "back" | "forward"`; wheel dirs `"up" | "down" | "left" | "right"`.
 Areas added later win (per handler name: an area without `wheel` doesn't block
 the wheel for areas below it). Parts of an area outside the current `ui:clip`

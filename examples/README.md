@@ -12,7 +12,7 @@ contrib/nested.sh stop
 ```
 
 `contrib/regress.sh` (with the sandbox started) renders `render`,
-`widgets` and the `windows` bar with its menu open, and compares them with `tests/golden/`; `--update` accepts changes.
+`widgets`, the `settings` window (General tab) and the `windows` bar with its menu open, and compares them with `tests/golden/`; `--update` accepts changes.
 
 | example | shows |
 |---|---|

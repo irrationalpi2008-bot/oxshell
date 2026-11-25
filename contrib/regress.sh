@@ -22,6 +22,7 @@ cases=(
   "render|examples/render|40,40,560,370|"
   "widgets|examples/widgets|40,40,500,680|"
   "windows-menu|examples/windows|0,0,400,240|click 40 14"
+  "settings|examples/settings|0,0,480,420|"
 )
 fail=0
 for c in "${cases[@]}"; do

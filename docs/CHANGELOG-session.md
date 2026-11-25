@@ -1032,3 +1032,5 @@ Test `widgets_survive_degenerate_sizes`: 25 widgets × 36 size combinations (0, 
 Property / fuzz tests (deterministic seeds): `textedit_fuzz_invariants` (4000 random keys / IME / paste / undo steps ×2 modes: cursor in range, valid UTF-8, bounded undo), `textarea_layout_properties` (400 random texts × widths: contiguous lines, no visible character lost, cache equals plain), `layout_and_calendar_properties` (ox.layout never overlaps / fills; calendar weeks consecutive, month lengths incl. leap years, week_start). All passed on first run. Tests: 61.
 
 The damage fuzz now also draws open stroked polylines (sharp miter corners, widths 1/2/4). Mutation check: reverting the stroke padding to the old `stroke / 2 + 1` makes it fail, so the review's stale-pixel finding is now covered by a test.
+
+ox.sway reconnect checked: after the fake sway server was killed and restarted, the module re-subscribed within ~2 s and a `focus_workspace` round trip worked again.

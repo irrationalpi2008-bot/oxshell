@@ -772,3 +772,12 @@ ox.session); log out / reboot / power off need a second click ("Really
 reboot?"). Tested only against the fake logind (OXSHELL_LOGIN1_BUS=session):
 first Reboot click sent nothing, second sent Reboot(true), Suspend sent at
 once.
+
+## Hyprland module tested (fake IPC)
+
+`contrib/fake-hyprland.py RUNTIME_DIR SIGNATURE LOG` serves both Hyprland
+sockets. examples/minimal under it (`OXSHELL_NESTED_NO_NIRI=1
+HYPRLAND_INSTANCE_SIGNATURE=…`): workspaces 1–3 with the active one, title
+from j/activewindow, title update from an `activewindow>>` event, click →
+`dispatch workspace 2` → event → highlight moves. No changes were needed.
+A real Hyprland is still untested.

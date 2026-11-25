@@ -545,7 +545,8 @@ local niri = require("ox.niri")        -- niri.workspaces, niri.windows, niri.fo
 local hypr = require("ox.hyprland")    -- hypr.available, hypr.workspaces, hypr.monitors, hypr.active,
                                         -- hypr.on_monitor(name), hypr.title(), hypr.class(),
                                         -- hypr.request("j/clients", fn), hypr.dispatch("workspace", "3")
-                                        -- events: ox.on("hyprland", fn(event, data))   (untested: written blind)
+                                        -- events: ox.on("hyprland", fn(event, data))
+                                        -- (tested against a fake Hyprland IPC, not a real Hyprland)
 local up = require("ox.upower")        -- up.percent, up.state, up.time_to_empty, up.time_to_full, up.present
                                         -- events: ox.on("upower", fn(U))
 local apps = require("ox.apps")        -- apps.list() -> entries; apps.launch(entry, {terminal = {"kitty"}})

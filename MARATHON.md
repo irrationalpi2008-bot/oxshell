@@ -53,10 +53,15 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `oxshell msg shell stats`: render counters + RSS from the command line
 - [x] examples/minimal: power menu popup (lock / suspend / reboot / poweroff via ox.session, with confirm)
 - [x] README feature list: focus, opacity, blur, pick_color, fetch, session, mirror
+- [x] Hyprland module: test against a fake Hyprland (socket + socket2 in the sandbox runtime dir) and fix what breaks
+- [ ] 20-minute soak run of termshell under stress: RSS / anon trend
+- [ ] Warn once when a config calls blocking `os.execute` / `io.popen` (they freeze the shell)
+- [ ] docs/SUMMARY.md: short what's-new for the owner (the changelog is long)
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)
 - Push the repo / publish anything
 - polkit agent on the real system bus (`oxshell -p examples/polkit`, then `pkexec true`)
+- Real Hyprland session check (module was only tested against a fake IPC)
 - Touch screen check (tap = click, drag = drag handlers)
 - Multi-monitor check (nested niri has one output); backlight `set`; `connect_wifi` on a real network

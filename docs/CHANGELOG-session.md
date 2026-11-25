@@ -1208,3 +1208,5 @@ Blocker: the anchors commit defined a rect `ox.split`, replacing the string `ox.
 
 Radial and conical (sweep) gradients: `type = "radial" | "conical"` with `center` / `radius` / `angle` in any gradient table (tiny-skia RadialGradient / SweepGradient); transforms move the centre, scale the radius and rotate the sweep. The damage fuzz now draws all three kinds. Checked live (radial rect, conical circle, radial path, rotated conical rrect). Colour emoji also checked live: colour glyphs, flags and skin tones render; two emoji pick a monochrome symbol font through font fallback (not addressed); mixed-script bidi text shapes correctly.
 
+Colour emoji: text containing emoji is shaped in runs, emoji runs (pictographs, flags, anything with U+FE0F, plus joiners / skin tones / keycaps) in fontconfig's emoji family — fallback had picked DejaVu's monochrome 😀 and ignored the emoji selector on ❤️. Text without emoji keeps the single-run fast path. Unit test for the run splitting; checked live (😀 ❤️ 🇮🇳 👍🏽 in colour). Gallery chart tooltips now round the percentage.
+

@@ -53,7 +53,7 @@ local pages = {}
 pages[1] = function(ui, x, y, w, h)
   ox.chart(ui, x, y, w, 170, { { values = S.history.cpu, label = "cpu %", kind = "area" }, { values = S.history.mem, label = "memory %" } },
     { title = string.format("CPU %.0f %%   memory %.0f %%", S.cpu, S.mem.percent), min = 0, max = 100,
-      format = function(v) return v .. "%" end })
+      format = function(v) return string.format("%.0f%%", v) end })
   ox.chart(ui, x, y + 185, w, 150, { { values = { 3, 5, 2, 8, 6, 1, 4 }, label = "in", kind = "bar" },
                                        { values = { 2, 1, 4, 3, 5, 2, 2 }, label = "out", kind = "bar" } },
     { labels = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }, stacked = true })

@@ -51,6 +51,57 @@ pub struct Text {
     pub size: f32,
     /// fontconfig's choice for monospace / sans-serif / serif
     generic: [Option<String>; 3],
+    /// fontconfig's colour emoji family (fc-match emoji), used for emoji runs
+    emoji: Option<String>,
+}
+
+/// Split text into (start, end, is_emoji) byte runs when it contains emoji (None: no emoji, the fast path).
+/// Emoji = pictographs (U+1F000..), regional-indicator flags, and anything followed by the U+FE0F emoji
+/// selector; joiners, selectors, skin-tone modifiers and keycap marks stay with the emoji before them.
+pub fn emoji_runs(s: &str) -> Option<Vec<(usize, usize, bool)>> {
+    let is_pict = |c: char| ('\u{1F000}'..='\u{1FAFF}').contains(&c);
+    let is_attach = |c: char| matches!(c, '\u{200D}' | '\u{FE0F}' | '\u{20E3}') || ('\u{1F3FB}'..='\u{1F3FF}').contains(&c) || ('\u{E0020}'..='\u{E007F}').contains(&c);
+    if !s.chars().any(|c| is_pict(c) || c == '\u{FE0F}') {
+        return None;
+    }
+    let chars: Vec<(usize, char)> = s.char_indices().collect();
+    let mut flags = vec![false; chars.len()];
+    for (i, &(_, c)) in chars.iter().enumerate() {
+        let next_vs = chars.get(i + 1).is_some_and(|&(_, n)| n == '\u{FE0F}');
+        if is_pict(c) || next_vs {
+            flags[i] = true;
+        } else if is_attach(c) && i > 0 && flags[i - 1] {
+            flags[i] = true;
+        } else if i > 0 && chars[i - 1].1 == '\u{200D}' && flags[i - 1] {
+            flags[i] = true;   // the part after a zero-width joiner (👨‍💻)
+        }
+    }
+    let mut runs: Vec<(usize, usize, bool)> = vec![];
+    for (i, &(b, _)) in chars.iter().enumerate() {
+        let end = chars.get(i + 1).map_or(s.len(), |&(n, _)| n);
+        match runs.last_mut() {
+            Some(r) if r.2 == flags[i] => r.1 = end,
+            _ => runs.push((b, end, flags[i])),
+        }
+    }
+    Some(runs)
+}
+
+#[cfg(test)]
+mod emoji_tests {
+    #[test]
+    fn runs() {
+        assert!(super::emoji_runs("plain text").is_none());
+        let s = "Hi 😀 ok";
+        let r = super::emoji_runs(s).unwrap();
+        let parts: Vec<(&str, bool)> = r.iter().map(|&(a, b, e)| (&s[a..b], e)).collect();
+        assert_eq!(parts, vec![("Hi ", false), ("😀", true), (" ok", false)]);
+        let s2 = "a❤️b👍🏽👨‍💻🇮🇳";
+        let r2: Vec<(&str, bool)> = super::emoji_runs(s2).unwrap().iter().map(|&(a, b, e)| (&s2[a..b], e)).collect();
+        assert_eq!(r2, vec![("a", false), ("❤️", true), ("b", false), ("👍🏽👨‍💻🇮🇳", true)]);
+        // a plain ❤ without the selector stays text
+        assert!(super::emoji_runs("I ❤ it").is_none());
+    }
 }
 
 impl Text {
@@ -65,9 +116,11 @@ impl Text {
             (o.status.success() && !name.is_empty()).then_some(name)
         };
         let generic = [fc("monospace"), fc("sans-serif"), fc("serif")];
+        let emoji = fc("emoji");
         Text {
             fs,
             generic,
+            emoji,
             swash: SwashCache::new(),
             cache: HashMap::new(),
             generation: 0,
@@ -105,7 +158,16 @@ impl Text {
             if key.spacing != 0 {
                 attrs = attrs.letter_spacing(key.spacing as f32 / 1000.0);
             }
-            buf.set_text(&key.text, &attrs, Shaping::Advanced, None);
+            match self.emoji.as_deref().map(|e| emoji_runs(&key.text).map(|r| (e, r))) {
+                // emoji runs in the colour emoji font: plain fallback may pick a monochrome text font that
+                // happens to cover them (DejaVu has 😀) and ignores the U+FE0F emoji selector
+                Some(Some((fam, runs))) => {
+                    let emoji_attrs = attrs.clone().family(Family::Name(fam));
+                    let spans = runs.iter().map(|&(a, b, e)| (&key.text[a..b], if e { emoji_attrs.clone() } else { attrs.clone() }));
+                    buf.set_rich_text(spans, &attrs, Shaping::Advanced, None);
+                }
+                _ => buf.set_text(&key.text, &attrs, Shaping::Advanced, None),
+            }
             let align = match key.align {
                 1 => Some(Align::Center),
                 2 => Some(Align::Right),

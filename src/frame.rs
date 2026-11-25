@@ -557,6 +557,20 @@ impl UserData for Frame {
                 let px = ((w.max(h)) * this.scale).round() as u32;
                 this.images.borrow_mut().get(&src, px)
             };
+            // effects (QML ColorOverlay / MultiEffect): tint = colour (keeps the alpha: symbolic icons),
+            // grayscale = true | 0..1, brightness = -1..1
+            let fx = Effect {
+                tint: o.as_ref().and_then(|o| o.get::<Option<String>>("tint").ok().flatten()).map(|c| parse_color(&c)),
+                gray: o.as_ref().and_then(|o| o.get::<Value>("grayscale").ok()).map(|v| match v {
+                    Value::Boolean(true) => 255,
+                    Value::Number(n) => (n.clamp(0.0, 1.0) * 255.0).round() as u8,
+                    Value::Integer(n) => (n.clamp(0, 1) * 255) as u8,
+                    _ => 0,
+                }).unwrap_or(0),
+                bright: o.as_ref().and_then(|o| o.get::<Option<f32>>("brightness").ok().flatten())
+                    .filter(|b| b.is_finite()).map(|b| (b.clamp(-1.0, 1.0) * 255.0).round() as i16).unwrap_or(0),
+            };
+            let img = img.map(|i| if fx.is_none() { i } else { effect(&i, fx) });
             if let Some(img) = img {
                 this.push_op(Op::Image { x, y, w, h, img, opacity, cover, radius });
                 Ok(true)
@@ -1062,6 +1076,74 @@ fn paint(ops: &[Op], s: f32, text: &mut Text, pix: &mut PixmapMut, off: (i32, i3
 }
 
 /// (source, target w, target h, scaled copy) of the last scaled images drawn
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Effect {
+    tint: Option<Rgba>,
+    gray: u8,
+    bright: i16,
+}
+impl Effect {
+    fn is_none(&self) -> bool {
+        self.tint.is_none() && self.gray == 0 && self.bright == 0
+    }
+}
+type EffectEntry = (std::rc::Weak<Pixmap>, Effect, Rc<Pixmap>);
+thread_local! {
+    /// recoloured copies of images, most recent first (the same icon tinted every frame is one entry)
+    static EFFECTS: RefCell<Vec<EffectEntry>> = const { RefCell::new(Vec::new()) };
+}
+/// `img` with an effect applied (premultiplied RGBA), cached while the source lives (≤ 32 entries).
+fn effect(img: &Rc<Pixmap>, fx: Effect) -> Rc<Pixmap> {
+    if let Some(hit) = EFFECTS.with(|c| {
+        let mut c = c.borrow_mut();
+        c.retain(|e| e.0.strong_count() > 0);
+        let i = c.iter().position(|e| e.1 == fx && e.0.upgrade().is_some_and(|s| Rc::ptr_eq(&s, img)))?;
+        let e = c.remove(i);
+        let r = e.2.clone();
+        c.insert(0, e);
+        Some(r)
+    }) {
+        return hit;
+    }
+    let mut out = (**img).clone();
+    for px in out.data_mut().as_chunks_mut::<4>().0 {
+        let a = px[3] as i32;
+        if a == 0 {
+            continue;
+        }
+        let (mut r, mut g, mut b) = (px[0] as i32, px[1] as i32, px[2] as i32);
+        if fx.gray > 0 {
+            let y = (r * 54 + g * 183 + b * 19) >> 8; // Rec. 709 luma, premultiplied stays premultiplied
+            let k = fx.gray as i32;
+            r += (y - r) * k / 255;
+            g += (y - g) * k / 255;
+            b += (y - b) * k / 255;
+        }
+        if fx.bright != 0 {
+            let d = fx.bright as i32 * a / 255;
+            r = (r + d).clamp(0, a);
+            g = (g + d).clamp(0, a);
+            b = (b + d).clamp(0, a);
+        }
+        let mut na = a;
+        if let Some(t) = fx.tint {
+            // the shape (alpha) of the image in the tint colour; the tint's own alpha scales it
+            na = a * t[3] as i32 / 255;
+            r = t[0] as i32 * na / 255;
+            g = t[1] as i32 * na / 255;
+            b = t[2] as i32 * na / 255;
+        }
+        *px = [r as u8, g as u8, b as u8, na as u8];
+    }
+    let out = Rc::new(out);
+    EFFECTS.with(|c| {
+        let mut c = c.borrow_mut();
+        c.insert(0, (Rc::downgrade(img), fx, out.clone()));
+        c.truncate(32);
+    });
+    out
+}
+
 type ScaledEntry = (std::rc::Weak<Pixmap>, u32, u32, Rc<Pixmap>);
 thread_local! {
     /// scaled copies of images: (source, sx bits, sy bits, copy), most recent first
@@ -1696,6 +1778,30 @@ mod tests {
         let f = ud.take::<Frame>().unwrap();
         assert_eq!(f.ops.len(), 2);
         assert!(matches!(f.ops[1], Op::Shape { stroke, .. } if stroke == 0.0), "the second arc is a filled wedge only");
+    }
+
+    #[test]
+    fn image_effects() {
+        let mut pm = Pixmap::new(2, 1).unwrap();
+        // one opaque orange pixel, one half-transparent (premultiplied) blue pixel
+        pm.data_mut().copy_from_slice(&[255, 128, 0, 255, 0, 0, 100, 128]);
+        let src = Rc::new(pm);
+        let fx = |tint: Option<Rgba>, gray: u8, bright: i16| Effect { tint, gray, bright };
+        let t = effect(&src, fx(Some([255, 255, 255, 255]), 0, 0));
+        assert_eq!(t.data(), &[255, 255, 255, 255, 128, 128, 128, 128], "white tint keeps the alpha shape");
+        let t2 = effect(&src, fx(Some([255, 0, 0, 128]), 0, 0));
+        assert_eq!(&t2.data()[..4], &[128, 0, 0, 128], "a translucent tint");
+        let g = effect(&src, fx(None, 255, 0));
+        assert!(g.data()[0] == g.data()[1] && g.data()[1] == g.data()[2] && g.data()[3] == 255, "{:?}", g.data());
+        assert!(g.data()[4] <= 128 && g.data()[4] == g.data()[6], "gray stays premultiplied");
+        let b = effect(&src, fx(None, 0, 255));
+        assert_eq!(&b.data()[..4], &[255, 255, 255, 255]);
+        assert_eq!(&b.data()[4..], &[128, 128, 128, 128], "brightening never exceeds the alpha");
+        let d = effect(&src, fx(None, 0, -255));
+        assert_eq!(&d.data()[..4], &[0, 0, 0, 255]);
+        // cached: the same source + effect is the same copy
+        assert!(Rc::ptr_eq(&t, &effect(&src, fx(Some([255, 255, 255, 255]), 0, 0))));
+        assert_eq!(src.data(), &[255, 128, 0, 255, 0, 0, 100, 128], "the source is untouched");
     }
 
     #[test]

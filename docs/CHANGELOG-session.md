@@ -1148,3 +1148,5 @@ Tests: 101 (new: review_round3_fixes, arc_leaves_options_alone, empty_tables_are
 
 `ox.serve(path, {connect, line, close})` (Quickshell SocketServer): a listener thread parks accepted streams and wakes a persistent Lua callback, which registers each client as a connection id in the existing socket / line machinery (so `ox.send` and `ox.kill` work on it); connection ids start at 2^48 so they never collide with other ids. A stale socket file is replaced, a live one is an error; `ox.kill(server)` stops listening and removes the file. Checked live with Python clients: two concurrent clients, unicode lines, a server-side `ox.kill(conn)`, close events, socket gone after stop.
 
+Image effects on `ui:image`: `tint` (shape in a colour, translucent tints scale the alpha), `grayscale` (true / amount, Rec. 709 on premultiplied data), `brightness` (-1..1, clamped to the alpha so it stays premultiplied). Results are cached per (source, effect) with weak source refs (≤ 32), so the op keeps the same pixmap pointer across frames and damage tracking sees no change. Unit-tested on exact pixel values; checked live. Tests: 102.
+

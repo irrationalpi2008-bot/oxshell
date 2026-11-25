@@ -27,6 +27,9 @@
 ---@field opacity? number
 ---@field cache? boolean   keep one cover image cached
 ---@field radius? number   rounded corners
+---@field tint? string      recolour the shape (keeps alpha): symbolic icons
+---@field grayscale? boolean|number   true or 0..1
+---@field brightness? number   -1..1
 
 ---@class ox.AreaHandlers
 ---@field click? fun(button: ox.Button, x: number, y: number, count: integer, mods: ox.Mods)   count 2 = double click; mods = Ctrl/Shift/Alt/Super held

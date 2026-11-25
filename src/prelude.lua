@@ -935,3 +935,14 @@ function ox.fetch(url, o, cb)
   if o.body then ox.send(id, o.body); ox.close_stdin(id) end
   return id
 end
+
+-- ── safety ──────────────────────────────────────────────────────────────────
+-- os.exit would end the process even while the session is locked, leaving
+-- the compositor locked with nothing to unlock it. Route it through ox.quit,
+-- which refuses while locked.
+if ox.quit then
+  os.exit = function()
+    io.stderr:write("oxshell: os.exit() -> ox.quit()\n")
+    ox.quit()
+  end
+end

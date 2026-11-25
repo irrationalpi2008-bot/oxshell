@@ -151,7 +151,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [ ] Remaining clippy lints (11: too-many-arguments, complex types) — refactor only where it clarifies
 - [ ] `ox.tabbar` keyboard reorder (Ctrl+Left/Right) and `ox.list` Alt+Up/Down reorder
 - [ ] Menu: `ox.menu` radio groups (`radio = "group"` items with exclusive checkmarks)
-- [ ] `ox.splitter(ui, x, y, w, h, st, {vertical})`: draggable divider between two panes (QML SplitView)
+- [x] `ox.splitter` draggable divider (unit-tested)
 - [ ] `ox.image` viewer helper: fit / zoom / pan with wheel and drag
 
 ## Next session — start here

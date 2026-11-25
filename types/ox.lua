@@ -408,6 +408,10 @@ function ox.calendar_weeks(year, month, week_start) end
 ---@param st {lo?: number, hi?: number}
 ---@param o? {min?: number, max?: number, step?: number, minimum_gap?: number, accent?: ox.Color, track?: ox.Color, knob?: ox.Color, on_change?: fun(lo: number, hi: number), disabled?: boolean, focus?: ox.Focus, id?: string}
 function ox.rangeslider(ui, x, y, w, h, st, o) end
+---@param st {pos?: number}
+---@param o? {vertical?: boolean, min?: number, handle?: number, color?: ox.Color, hot_color?: ox.Color}
+---@return {x: number, y: number, w: number, h: number} a, {x: number, y: number, w: number, h: number} b
+function ox.splitter(ui, x, y, w, h, st, o) end
 function ox.progress(ui, x, y, w, h, value, o) end
 ---@param o? {color?: ox.Color, track?: ox.Color, width?: number, speed?: number}
 function ox.spinner(ui, x, y, size, o) end

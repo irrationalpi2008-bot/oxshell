@@ -306,6 +306,9 @@ grid for clock popups (`st = { year, month, sel }`, header arrows change the mon
 today outlined; with `focus` you forward keys: `ox.calendar_key(st, name, { on_select })` from the key handler: arrows move by day / week, Page_Up / Page_Down by month, Home = today, Return selects); `ox.calendar_weeks(y, m)` is
 the pure 6×7 day matrix behind it.
 
+`ox.splitter(ui, x, y, w, h, st, { vertical, min = 40, handle = 6 })` (QML `SplitView`) draws a draggable divider
+(`st.pos` = size of the first pane) and returns the two pane rects.
+
 `ox.shortcuts{ ["ctrl+q"] = fn, F5 = fn }` returns a key handler for a panel's `key`
 (QML `Shortcut`): exact modifiers, letters match either case, returning `false`
 from a handler lets the key through; `ox.shortcut_label("ctrl+q")` -> "Ctrl+Q"

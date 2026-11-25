@@ -1791,6 +1791,41 @@ function ox.calendar_key(st, name, o)
   return true
 end
 
+-- ── splitter ────────────────────────────────────────────────────────────────
+-- ox.splitter(ui, x, y, w, h, st, {vertical = false, min = 40, handle = 6, color}) -> a, b
+-- A draggable divider between two panes (QML SplitView). st = { pos = px of the first pane (default
+-- half the space) }. Horizontal (default): panes side by side, the handle is a vertical bar; vertical =
+-- true stacks them. Returns the two pane rects {x, y, w, h} to draw into.
+function ox.splitter(ui, x, y, w, h, st, o)
+  o = o or {}
+  local hs, minp = o.handle or 6, o.min or 40
+  local total = (o.vertical and h or w) - hs
+  st.pos = math.max(minp, math.min(math.max(minp, total - minp), st.pos or math.floor(total / 2)))
+  local a, b, bar
+  if o.vertical then
+    a = { x = x, y = y, w = w, h = st.pos }
+    bar = { x = x, y = y + st.pos, w = w, h = hs }
+    b = { x = x, y = y + st.pos + hs, w = w, h = h - st.pos - hs }
+  else
+    a = { x = x, y = y, w = st.pos, h = h }
+    bar = { x = x + st.pos, y = y, w = hs, h = h }
+    b = { x = x + st.pos + hs, y = y, w = w - st.pos - hs, h = h }
+  end
+  local hot = st._drag or ui:hover(bar.x, bar.y, bar.w, bar.h)
+  ui:rect(bar.x, bar.y, bar.w, bar.h, hot and (o.hot_color or ox.theme.accent) or (o.color or ox.theme.track))
+  ui:area(bar.x - 2, bar.y - 2, bar.w + 4, bar.h + 4, {
+    cursor = o.vertical and "ns-resize" or "ew-resize",
+    click = function() end,
+    drag = function(mx, my)
+      st._drag = true
+      local v = o.vertical and (my - y - hs / 2) or (mx - x - hs / 2)
+      st.pos = math.max(minp, math.min(math.max(minp, total - minp), math.floor(v)))
+    end,
+    release = function() st._drag = nil end,
+  })
+  return a, b
+end
+
 -- ── text area ───────────────────────────────────────────────────────────────
 -- ox.textarea(ui, x, y, w, h, state, {line_numbers = false, gutter_color, focused, placeholder, color, bg, border, accent,
 --             sel_color, size, font, pad = 6, focus, id, on_click})

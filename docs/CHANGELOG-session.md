@@ -1078,3 +1078,5 @@ Termshell re-check with everything above: 24.9 MB RSS (flat over 30 s), Lua heap
 Tab reorder checked live in the nested niri: dragging `main.lua` from the first tab to the far right gave `notes.md, todo.txt, main.lua`.
 
 clippy --fix pass (style only: collapsible ifs and similar, 8 files): 74 tests incl. the damage fuzz, the screenshot regression and the minimal / termshell examples are unchanged.
+
+`ox.splitter(ui, x, y, w, h, st{pos}, {vertical, min, handle})` (QML SplitView): draggable divider, returns the two pane rects, clamps so both panes keep their minimum (unit-tested; not tried live). Tests: 75.

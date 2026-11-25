@@ -4003,6 +4003,35 @@ mod tests {
     }
 
     #[test]
+    fn splitter_widget() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas = {}
+            local ui = { rect = function() end, hover = function() return false end }
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local st = {}
+            local a, b = ox.splitter(ui, 10, 20, 206, 100, st, {})
+            assert(st.pos == 100 and a.w == 100 and a.x == 10 and b.x == 116 and b.w == 100, "halves: " .. st.pos)
+            areas[1].drag(10 + 3 + 50, 60); assert(st.pos == 50, "drag moves the handle centre: " .. st.pos)
+            areas[1].drag(0, 60); assert(st.pos == 40, "min pane size")
+            areas[1].drag(5000, 60); assert(st.pos == 200 - 40, "max leaves the other pane its minimum: " .. st.pos)
+            areas[1].release(); assert(st._drag == nil)
+            -- vertical: panes stacked
+            local sv = { pos = 50 }
+            local va, vb = ox.splitter(ui, 0, 0, 100, 106, sv, { vertical = true })
+            assert(va.h == 50 and vb.y == 56 and vb.h == 50 and va.w == 100)
+            -- tiny space never errors or inverts
+            local sm = {}
+            local ta, tb = ox.splitter(ui, 0, 0, 20, 20, sm, {})
+            assert(ta.w >= 0 and sm.pos >= 40)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

@@ -396,3 +396,20 @@ another client's surfaces checked upright.
 - A Wayland protocol error left the process idling on a dead connection (seen
   during the screencopy work); the main loop now exits on
   `protocol_error()` / a failed flush. Compositor shutdown → exit verified.
+
+## Generic font families: −15 MB per config
+
+Configs using `"monospace"` / `"sans"` / `"serif"` made cosmic-text consider
+every matching face on the system — 96 font files (~15 MB) mapped on this
+machine (lots of Nerd Font variants). Generic names are now resolved once
+through `fc-match` to a single family (glyph fallback for missing characters
+still works). RSS, nested, after startup:
+
+| example | before | after |
+|---|---|---|
+| tutorial/1-clock | 30.4 MB (PSS 24.8) | 14.0 MB (PSS 8.9) |
+| widgets | 31.7 MB | 15.3 MB |
+| greeter | 34.2 MB | 17.8 MB |
+| tutorial/4-launcher | 30.8 MB | 14.3 MB |
+
+(termshell names its font explicitly and was not affected: 21.6 MB.)

@@ -36,12 +36,25 @@ pub struct Text {
     generation: u64,
     pub family: String,
     pub size: f32,
+    /// fontconfig's choice for monospace / sans-serif / serif
+    generic: [Option<String>; 3],
 }
 
 impl Text {
     pub fn new() -> Self {
+        let fs = FontSystem::new();
+        // Generic families ("monospace", "sans") make cosmic-text consider
+        // every matching face on the system (here ~100 font files, ~15 MB
+        // mapped). Resolve them to one family through fontconfig, once.
+        let fc = |generic: &str| -> Option<String> {
+            let o = std::process::Command::new("fc-match").args(["-f", "%{family[0]}", generic]).output().ok()?;
+            let name = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            (o.status.success() && !name.is_empty()).then_some(name)
+        };
+        let generic = [fc("monospace"), fc("sans-serif"), fc("serif")];
         Text {
-            fs: FontSystem::new(),
+            fs,
+            generic,
             swash: SwashCache::new(),
             cache: HashMap::new(),
             generation: 0,
@@ -62,10 +75,13 @@ impl Text {
                 buf.set_size(None, None);
                 buf.set_wrap(Wrap::None);
             }
+            let g = |i: usize, fallback: Family<'static>| -> Family<'_> {
+                self.generic[i].as_deref().map(Family::Name).unwrap_or(fallback)
+            };
             let family = match key.family.as_str() {
-                "monospace" | "mono" => Family::Monospace,
-                "sans" | "sans-serif" => Family::SansSerif,
-                "serif" => Family::Serif,
+                "monospace" | "mono" => g(0, Family::Monospace),
+                "sans" | "sans-serif" => g(1, Family::SansSerif),
+                "serif" => g(2, Family::Serif),
                 f => Family::Name(f),
             };
             let attrs = Attrs::new()

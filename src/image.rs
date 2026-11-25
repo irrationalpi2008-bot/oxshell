@@ -358,6 +358,87 @@ fn load(p: &Path, px: u32) -> Option<Pixmap> {
     }
 }
 
+/// Dominant colours by median cut (Quickshell's ColorQuantizer): up to `n` colours with their share of
+/// the (mostly opaque) pixels, most common first. Large images are subsampled to ~16k pixels.
+pub fn palette(pm: &Pixmap, n: usize) -> Vec<([u8; 3], f32)> {
+    let n = n.clamp(1, 64);
+    let px = pm.pixels();
+    let stride = (px.len() / 16384).max(1);
+    let mut cols: Vec<[u8; 3]> = Vec::with_capacity(px.len() / stride + 1);
+    for p in px.iter().step_by(stride) {
+        let a = p.alpha();
+        if a < 128 {
+            continue; // transparent edges of icons don't count
+        }
+        let un = |c: u8| ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
+        cols.push([un(p.red()), un(p.green()), un(p.blue())]);
+    }
+    if cols.is_empty() {
+        return vec![];
+    }
+    let total = cols.len() as f32;
+    // boxes are index ranges into `cols`, which gets partially sorted as boxes split
+    let mut boxes: Vec<(usize, usize)> = vec![(0, cols.len())];
+    let range = |c: &[[u8; 3]]| -> (usize, u8) {
+        let mut lo = [255u8; 3];
+        let mut hi = [0u8; 3];
+        for p in c {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let r = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+        let k = if r[0] >= r[1] && r[0] >= r[2] { 0 } else if r[1] >= r[2] { 1 } else { 2 };
+        (k, r[k])
+    };
+    while boxes.len() < n {
+        // split the box with the widest channel range (weighted by size so big flat areas still split)
+        let mut best: Option<(usize, usize, f32)> = None;
+        for (i, &(a, b)) in boxes.iter().enumerate() {
+            if b - a < 2 {
+                continue;
+            }
+            let (k, r) = range(&cols[a..b]);
+            if r == 0 {
+                continue;
+            }
+            let score = r as f32 * ((b - a) as f32).sqrt();
+            if best.is_none_or(|(_, _, s)| score > s) {
+                best = Some((i, k, score));
+            }
+        }
+        let Some((i, k, _)) = best else { break };
+        let (a, b) = boxes[i];
+        // sort along the channel and cut at the value boundary nearest the median, so pixels of one
+        // colour never end up in two boxes (which would report that colour twice)
+        cols[a..b].sort_unstable_by_key(|p| p[k]);
+        let mid = a + (b - a) / 2;
+        let cut = (mid..b).find(|&j| cols[j][k] != cols[j - 1][k]).into_iter()
+            .chain((a + 1..=mid).rev().find(|&j| cols[j][k] != cols[j - 1][k]))
+            .min_by_key(|&j| j.abs_diff(mid));
+        let Some(cut) = cut else { break };
+        boxes[i] = (a, cut);
+        boxes.push((cut, b));
+    }
+    let mut out: Vec<([u8; 3], f32)> = boxes
+        .iter()
+        .filter(|(a, b)| b > a)
+        .map(|&(a, b)| {
+            let mut sum = [0u64; 3];
+            for p in &cols[a..b] {
+                for k in 0..3 {
+                    sum[k] += p[k] as u64;
+                }
+            }
+            let c = (b - a) as u64;
+            ([(sum[0] / c) as u8, (sum[1] / c) as u8, (sum[2] / c) as u8], (b - a) as f32 / total)
+        })
+        .collect();
+    out.sort_by(|x, y| y.1.total_cmp(&x.1));
+    out
+}
+
 fn to_pixmap(img: image::DynamicImage) -> Option<Pixmap> {
     let rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
@@ -398,6 +479,30 @@ fn cover_pixmap(src: &Pixmap, w: u32, h: u32) -> Option<Pixmap> {
 
 #[cfg(test)]
 mod cache_tests {
+    #[test]
+    fn palette_median_cut() {
+        use tiny_skia::{Color, Pixmap};
+        // 3/4 red, 1/4 blue, plus a transparent corner that must not count
+        let mut pm = Pixmap::new(40, 40).unwrap();
+        pm.fill(Color::from_rgba8(220, 20, 30, 255));
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(10, 40, 230, 255);
+        pm.fill_rect(tiny_skia::Rect::from_xywh(0.0, 0.0, 40.0, 10.0).unwrap(), &paint, tiny_skia::Transform::identity(), None);
+        paint.set_color_rgba8(0, 0, 0, 0);
+        paint.blend_mode = tiny_skia::BlendMode::Source;
+        pm.fill_rect(tiny_skia::Rect::from_xywh(30.0, 30.0, 10.0, 10.0).unwrap(), &paint, tiny_skia::Transform::identity(), None);
+        let p = super::palette(&pm, 4);
+        assert_eq!(p[0].0, [220, 20, 30], "{p:?}");
+        assert!((p[0].1 - 1100.0 / 1500.0).abs() < 0.01, "{p:?}");
+        assert_eq!(p.len(), 2, "two colours, never the same one twice: {p:?}");
+        assert!(p.iter().any(|c| c.0 == [10, 40, 230]), "{p:?}");
+        assert!(p.len() <= 4 && (p.iter().map(|c| c.1).sum::<f32>() - 1.0).abs() < 1e-4);
+        // a flat image gives one colour however many are asked for; a transparent one none
+        let flat = Pixmap::new(8, 8).map(|mut m| { m.fill(Color::from_rgba8(1, 2, 3, 255)); m }).unwrap();
+        assert_eq!(super::palette(&flat, 8), vec![([1, 2, 3], 1.0)]);
+        assert!(super::palette(&Pixmap::new(4, 4).unwrap(), 8).is_empty());
+    }
+
     use super::*;
 
     #[test]

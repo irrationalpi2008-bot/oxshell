@@ -1129,3 +1129,7 @@ Transforms: `ui:push_transform{translate, rotate, scale, origin}` / `ui:pop_tran
 
 Text options `align` (left / center / right / justify inside the wrap width, via cosmic-text line alignment), `line_height` (multiple of the size) and `letter_spacing` (px → em) — part of the shaping key, so they cache like everything else. Unit-tested through measure / ink, checked live. Tests: 96.
 
+## Round 4
+
+`ox.palette` (median cut in Rust over a ≤64 px decode, subsampled to ~16k pixels, transparent pixels skipped; boxes are cut at a value boundary so one colour never shows up twice — the first version split a flat red into two "reds") + `ox.luminance` / `ox.contrast_color`. Live: the Arch logo gives #1693d1 at 90 %. Tests: 97.
+

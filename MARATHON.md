@@ -172,6 +172,16 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Text: alignment of wrapped text (center / right), line height, letter spacing
 - [ ] Review pass over round 3, then docs (api, widgets, porting, README) and examples
 
+## Round 4 backlog — remaining Quickshell / Qt types
+- [ ] Review pass over round 3 (subagent) and fixes
+- [x] `ox.palette(src, n)`: dominant colours of an image (Quickshell ColorQuantizer, wallpaper theming)
+- [ ] `require("ox.power_profiles")` (Quickshell PowerProfiles: power-profiles-daemon over D-Bus)
+- [ ] `ox.serve(path, {line, connect, close})`: Unix socket server (Quickshell SocketServer)
+- [ ] Image effects on `ui:image`: tint (symbolic icons / ColorOverlay), grayscale, brightness (MultiEffect)
+- [ ] `ox.spring` (SpringAnimation) and `ox.ease.bezier(x1, y1, x2, y2)` (custom easing curves)
+- [ ] Rounded clipping: `ui:push_clip(x, y, w, h, radius)` (Quickshell ClippingRectangle)
+- [ ] Docs: porting table / README / SUMMARY for rounds 3–4, a gallery example
+
 ## Next session — start here
 The backlog is empty except the deferred item above. Everything below needs a real machine or the owner:
 1. Run the "Needs human" checks on the real session (polkit, Hyprland / sway, touch, multi-monitor, backlight, Wi-Fi).

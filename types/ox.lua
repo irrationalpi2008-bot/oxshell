@@ -510,6 +510,13 @@ function ox.tree_rows(roots, st, o) end
 function ox.flick(ui, x, y, w, h, content_w, content_h, st, draw, o) end
 function ox.flick_to(st, x, y) end
 function ox.flick_stop(st) end
+---@param o? {count?: integer, size?: integer}
+---@return string[] colors, number[] weights
+function ox.palette(src, o) end
+---@return number 0..1
+function ox.luminance(hex) end
+---@return string
+function ox.contrast_color(bg, light, dark) end
 ---@return string hex
 function ox.hsv_to_hex(h, s, v, a) end
 ---@return number|nil h, number s, number v, number a

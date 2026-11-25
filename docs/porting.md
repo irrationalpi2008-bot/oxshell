@@ -52,6 +52,7 @@ if it isn't drawn this frame, it doesn't exist.
 | `CheckBox` / `RadioButton` | `ox.checkbox` / `ox.radio` |
 | `FileDialog` / `FolderDialog` | `ox.portal.open_file{ filters, multiple, directory }` / `save_file` (xdg-desktop-portal), or the in-shell `ox.filepicker` |
 | `FolderListModel` | `ox.ls(dir)` + `ox.stat`, or `ox.filepicker` |
+| `ColorQuantizer { source; depth }` | `ox.palette(src, { count })` |
 | `ColorDialog` | `ox.colorpicker(ui, x, y, w, h, st, { alpha, on_change })` (inline) |
 | `StackView` (push / pop) | `ox.stackview{ initial }` + `S:push(name, data)` / `S:pop()` / `S:draw(ui, …, pages)` |
 | `SwipeView` + `PageIndicator` | `ox.swipeview(ui, x, y, w, h, st, pages)` |

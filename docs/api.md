@@ -347,6 +347,11 @@ with `st = { dir = "~" }` and keys through `ox.filepicker_key(st, name, mods, o)
 BackSpace goes up, Ctrl+H shows hidden files). `ox.glob_match(glob, name)`; `ox.filepicker_refresh(st)` re-reads the
 folder. Tested against `contrib/fake-portal.py` (run it inside the same `dbus-run-session` as the shell).
 
+**Colours from images.** `ox.palette(src, { count = 6, size = 64 })` returns the dominant colours of an image file,
+icon or in-memory image (`ox.screenshot` key) by median cut — `{"#rrggbb", …}, {weight, …}`, most common first,
+transparent pixels ignored (Quickshell `ColorQuantizer`; wallpaper-based themes). `ox.luminance(hex)` and
+`ox.contrast_color(bg, light, dark)` pick readable text for a colour.
+
 **Colour picker.** `ox.colorpicker(ui, x, y, w, h, st, { alpha, swatches = {"#hex", …}, on_change = fn(hex, st) })`
 (QML `ColorDialog`, inline): saturation / value square, hue bar, optional alpha bar over a checkerboard, a preview
 with the hex value and swatches. `st = { h, s, v, a }`; assign `st.color = "#rrggbb"` to load one. Helpers:

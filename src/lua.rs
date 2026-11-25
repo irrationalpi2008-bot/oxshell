@@ -845,6 +845,25 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             })
         })?,
     )?;
+    // ox.palette(src, {count = 6, size = 64}) -> {"#rrggbb", ...}, {weight, ...}: dominant colours (median cut),
+    // most common first (Quickshell ColorQuantizer); empty when the image can't be read
+    ox.set(
+        "palette",
+        lua.create_function(|lua, (src, o): (String, Option<Table>)| {
+            let n = o.as_ref().and_then(|o| o.get::<Option<usize>>("count").ok().flatten()).unwrap_or(6);
+            let size = o.as_ref().and_then(|o| o.get::<Option<u32>>("size").ok().flatten()).unwrap_or(64).clamp(8, 512);
+            let img = host(lua).images.borrow_mut().get(&src, size);
+            let cols = lua.create_table()?;
+            let weights = lua.create_table()?;
+            if let Some(img) = img {
+                for (i, (c, w)) in crate::image::palette(&img, n).into_iter().enumerate() {
+                    cols.set(i + 1, format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]))?;
+                    weights.set(i + 1, w)?;
+                }
+            }
+            Ok((cols, weights))
+        })?,
+    )?;
     // ox.image_size(src) -> w, h (natural pixels) | nil: a file, icon name or in-memory image key
     ox.set(
         "image_size",
@@ -4713,6 +4732,8 @@ Sub
             assert(h == 0 and s == 1 and v == 1 and a == 1)
             assert(select(4, ox.hex_to_hsv("#ff000040")) == 64 / 255)
             assert(ox.hex_to_hsv("nope") == nil and ox.hex_to_hsv("#12345") == nil)
+            assert(math.abs(ox.luminance("#ffffff") - 1) < 1e-9 and ox.luminance("#000000") == 0 and ox.luminance("bad") == 0)
+            assert(ox.contrast_color("#1a1b26") == "#ffffff" and ox.contrast_color("#f0f0f0") == "#000000" and ox.contrast_color("#ffe000") == "#000000")
 
             local areas = {}
             local ui = { w = 300, h = 300 }

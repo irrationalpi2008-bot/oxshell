@@ -3744,6 +3744,25 @@ function ox.hex_to_hsv(hex)
   return h, mx > 0 and d / mx or 0, mx, a
 end
 
+-- ox.luminance("#rrggbb") -> 0..1 (WCAG relative luminance); ox.contrast_color(bg, light = "#ffffff",
+-- dark = "#000000") -> whichever reads better on bg (text on a palette / wallpaper colour)
+function ox.luminance(hex)
+  hex = tostring(hex or ""):gsub("^#", "")
+  if #hex == 3 then hex = hex:sub(1, 1):rep(2) .. hex:sub(2, 2):rep(2) .. hex:sub(3, 3):rep(2) end
+  if not hex:match("^%x%x%x%x%x%x") then return 0 end
+  local function ch(i)
+    local c = tonumber(hex:sub(i, i + 1), 16) / 255
+    return c <= 0.03928 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4
+  end
+  return 0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5)
+end
+function ox.contrast_color(bg, light, dark)
+  light, dark = light or "#ffffff", dark or "#000000"
+  local l = ox.luminance(bg)
+  local function ratio(a, b) return (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05) end
+  return ratio(l, ox.luminance(light)) >= ratio(l, ox.luminance(dark)) and light or dark
+end
+
 -- ox.colorpicker(ui, x, y, w, h, st, {alpha = false, swatches = {"#hex", ...}, on_change = fn(hex, st), bar = 18})
 --   -> hex   (QML ColorDialog, inline)
 -- st = {h, s, v, a} (HSV, 0..360 / 0..1); set st.color = "#hex" to load a colour (read once, then cleared).

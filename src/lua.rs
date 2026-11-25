@@ -145,6 +145,8 @@ pub struct Host {
     pub watch_workspaces: bool,
     /// ox.idle handler tables by id
     pub idle_handlers: HashMap<u64, RegistryKey>,
+    /// ox._inotify watcher threads' stop flags
+    pub inotify: HashMap<u64, std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// greetd connection (kept open: it holds the login session state)
     pub greetd: crate::greetd::Conn,
 }
@@ -179,6 +181,7 @@ impl Host {
             watch_workspaces: false,
             idle_handlers: HashMap::new(),
             greetd: Default::default(),
+            inotify: HashMap::new(),
         }
     }
     fn id(&mut self) -> u64 {
@@ -991,6 +994,75 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 },
                 None => (false, 0),
             })
+        })?,
+    )?;
+    // ox._inotify(path, fn()) -> id: fn runs (debounced 50 ms) when `path` is
+    // written, replaced, created or removed (watches the parent directory, so
+    // editors that save via rename are seen). ox._inotify_cancel(id).
+    ox.set(
+        "_inotify",
+        lua.create_function(|lua, (path, f): (String, Function)| {
+            let path = expand(&path);
+            let (Some(dir), Some(name)) = (path.parent().map(|d| d.to_path_buf()), path.file_name().map(|n| n.to_os_string())) else {
+                return Ok(None);
+            };
+            let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
+            if fd < 0 {
+                return Ok(None);
+            }
+            let cdir = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(dir.as_os_str())).map_err(mlua::Error::external)?;
+            let mask = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_ATTRIB;
+            if unsafe { libc::inotify_add_watch(fd, cdir.as_ptr(), mask) } < 0 {
+                unsafe { libc::close(fd) };
+                return Ok(None);
+            }
+            let id = register_callback(lua, Some(f), true)?;
+            let tx = host(lua).tx.clone();
+            let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            host(lua).inotify.insert(id, stop.clone());
+            thread(move || {
+                let mut buf = [0u8; 4096];
+                let mut last_sent = std::time::Instant::now() - Duration::from_secs(1);
+                let mut pending = false;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+                    let r = unsafe { libc::poll(&mut p, 1, if pending { 50 } else { 1000 }) };
+                    if r > 0 {
+                        let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
+                        let mut off = 0usize;
+                        while n > 0 && off + 16 <= n as usize {
+                            let len = u32::from_ne_bytes(buf[off + 12..off + 16].try_into().unwrap()) as usize;
+                            let nm = &buf[off + 16..(off + 16 + len).min(n as usize)];
+                            let nm = &nm[..nm.iter().position(|b| *b == 0).unwrap_or(nm.len())];
+                            if nm == std::os::unix::ffi::OsStrExt::as_bytes(name.as_os_str()) {
+                                pending = true;
+                            }
+                            off += 16 + len;
+                        }
+                    } else if pending && last_sent.elapsed() >= Duration::from_millis(50) {
+                        pending = false;
+                        last_sent = std::time::Instant::now();
+                        if tx.send(Msg::Callback(id, serde_json::json!([]))).is_err() {
+                            break;
+                        }
+                    }
+                }
+                unsafe { libc::close(fd) };
+            });
+            Ok(Some(id))
+        })?,
+    )?;
+    ox.set(
+        "_inotify_cancel",
+        lua.create_function(|lua, id: u64| {
+            let s = host(lua).inotify.remove(&id);
+            if let Some(s) = s {
+                s.store(true, std::sync::atomic::Ordering::Relaxed);
+                forget_callback(lua, id);
+                Ok(true)
+            } else {
+                Ok(false)
+            }
         })?,
     )?;
     // ox.close_stdin(id): EOF for a process spawned with {stdin = true}

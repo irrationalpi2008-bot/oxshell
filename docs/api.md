@@ -280,7 +280,8 @@ Spawned children lead their own process group (`ox.kill` and reload terminate wh
 ```lua
 ox.read(path) -> string|nil     ox.write(path, s) -> ok (creates dirs)
 ox.exists(path)  ox.ls(dir) -> {names}  ox.stat(path) -> {size, mtime, dir}|nil
-ox.watch(path, fn(contents), ms=1000) -> timer id   -- fires now and on change
+ox.watch(path, fn(contents), ms=1000) -> id   -- fires now and on change (inotify;
+                                               -- /proc, /sys poll every ms); ox.cancel(id)
 ox.json.decode(s) -> value|nil  ox.json.encode(v) -> string   (JSON null -> nil)
 local st = ox.store(path, defaults); st.k = v; ox.save(st)   -- persisted JSON table
 ox.env(name)  ox.time(fmt?, epoch?)  ox.now() -> seconds (float)

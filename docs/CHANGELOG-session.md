@@ -625,3 +625,11 @@ Per-output name, description, make/model, logical position/size, mode
 `ox.exec(argv, opts)`, `ox.run(argv, fn, opts)`, `ox.spawn(argv, {..., cwd,
 env, clear_env})`; env values `false` remove a variable. `expand("~")` now
 means HOME (only `~/…` worked). Tested nested for all three.
+
+## ox.watch on inotify
+
+One watcher thread per `ox.watch` on the parent directory (sees writes,
+rename-replacements, deletes, re-creates), debounced 50 ms; /proc and /sys
+(no inotify events) keep polling. `ox.cancel(id)` stops it. Tested: v2 /
+mv-replace v3 / rm / v4 each reported ~50 ms after the change; after cancel
+no more callbacks and the thread is gone.

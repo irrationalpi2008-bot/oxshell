@@ -162,7 +162,10 @@ function ox.textc(ui, x, y, h, s, o)
 end
 
 -- ── files ───────────────────────────────────────────────────────────────────
--- ox.watch(path, fn(contents), ms=1000): call fn now and whenever the file changes.
+-- ox.watch(path, fn(contents), ms=1000): call fn now and whenever the file
+-- changes. Uses inotify (instant, no polling); /proc, /sys and anything
+-- inotify can't watch fall back to polling every `ms`.
+local inotify_ids = {}
 function ox.watch(path, fn, ms)
   local last
   local function check()
@@ -174,7 +177,24 @@ function ox.watch(path, fn, ms)
     end
   end
   check()
+  local p = tostring(path)
+  if ox._inotify and not p:match("^/proc/") and not p:match("^/sys/") then
+    -- changes within one second keep the same mtime: compare contents too
+    local function changed()
+      local st = ox.stat(path)
+      local data = ox.read(path)
+      local key = (st and (st.mtime .. ":" .. st.size) or "missing") .. "#" .. #(data or "") .. (data or ""):sub(1, 64)
+      if key ~= last then last = key; fn(data) end
+    end
+    local id = ox._inotify(path, changed)
+    if id then inotify_ids[id] = true; return id end
+  end
   return ox.every(ms or 1000, check)
+end
+local native_cancel = ox.cancel
+function ox.cancel(id)
+  if inotify_ids[id] then inotify_ids[id] = nil; return ox._inotify_cancel(id) end
+  return native_cancel(id)
 end
 
 -- ── animation ───────────────────────────────────────────────────────────────

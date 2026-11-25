@@ -914,4 +914,94 @@ mod tests {
         .exec()
         .unwrap();
     }
+
+    #[test]
+    fn flex_layout_math() {
+        let l = lua();
+        l.load(
+            r##"
+            -- fixed sizes, start aligned, spacing + padding
+            local p, s, t = ox.layout({10, 20, 30}, {}, nil, { spacing = 5, padding = 2 })
+            assert(p[1] == 2 and p[2] == 17 and p[3] == 42, "pos")
+            assert(t == 2 + 10 + 5 + 20 + 5 + 30 + 2, "total " .. t)
+            -- grow shares leftover space by weight, remainder to the last grower
+            p, s, t = ox.layout({10, 0, 0}, {nil, 1, 2}, 101, {})
+            assert(s[1] == 10 and s[2] == 30 and s[3] == 61, s[2] .. " " .. s[3])
+            assert(p[3] == 40 and t == 101)
+            -- center / end / between when nothing grows
+            p = ox.layout({10, 10}, {}, 100, { align = "center" }); assert(p[1] == 40, p[1])
+            p = ox.layout({10, 10}, {}, 100, { align = "end" }); assert(p[1] == 80 and p[2] == 90)
+            p = ox.layout({10, 10, 10}, {}, 100, { align = "between" }); assert(p[3] == 90)
+            -- too small: no negative space handed out
+            p, s = ox.layout({60, 0}, {nil, 1}, 50, {}); assert(s[2] == 0)
+            -- empty
+            p, s, t = ox.layout({}, {}, nil, { padding = 3 }); assert(t == 6)
+
+            -- row/col call draw with the computed boxes
+            local got = {}
+            local ui = { w = 200, h = 30 }
+            function ui:measure(s) return #s * 7, 14 end
+            function ui:text() end
+            local function box(tag) return function(_, x, y, w, h) got[#got + 1] = { tag, x, y, w, h } end end
+            local w, h = ox.row(ui, {
+              { w = 20, draw = box("a") },
+              false,
+              { grow = 1, draw = box("b") },
+              { w = 30, h = 10, cross = "center", draw = box("c") },
+            }, { x = 5, y = 0, w = 100, h = 30, spacing = 2, padding = 4 })
+            assert(w == 100 and h == 30)
+            assert(got[1][2] == 9 and got[1][3] == 4 and got[1][4] == 20 and got[1][5] == 22, "a")
+            assert(got[2][2] == 31 and got[2][4] == 100 - 8 - 20 - 30 - 4, "b " .. got[2][4])
+            assert(got[3][3] == 10 and got[3][5] == 10, "c centred")
+            got = {}
+            w, h = ox.col(ui, { { h = 10, draw = box("x") }, { text = "hey", draw = box("y") } }, { spacing = 1 })
+            assert(h == 10 + 1 + 14 and w == 21, w .. "x" .. h)
+            assert(got[2][3] == 11 and got[2][4] == 21)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn widgets_record_areas() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas, ops = {}, {}
+            local ui = { w = 300, h = 100, mx = 50, my = 10, down = false }
+            function ui:measure(s) return #s * 7, 14 end
+            function ui:text(x, y, s) ops[#ops + 1] = "text" end
+            function ui:rect() ops[#ops + 1] = "rect" end
+            function ui:rrect() ops[#ops + 1] = "rrect" end
+            function ui:circle() ops[#ops + 1] = "circle" end
+            function ui:clip() ops[#ops + 1] = "clip" end
+            function ui:image() end
+            function ui:hover(x, y, w, h) return self.mx >= x and self.my >= y and self.mx < x + w and self.my < y + h end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, w = w, t = t } end
+            local clicked
+            assert(ox.button(ui, 0, 0, 100, 20, { label = "ok", on_click = function(b) clicked = b end }))
+            areas[1].t.click("left"); assert(clicked == "left")
+            local v = 0.5
+            ox.slider(ui, 0, 30, 110, 10, v, { on_change = function(x) v = x end })
+            local sl = areas[2].t
+            sl.drag(0); assert(v == 0, v)
+            sl.drag(1000); assert(v == 1)
+            sl.wheel("down"); assert(math.abs(v - 0.95) < 1e-9, v)
+            local on = false
+            ox.toggle(ui, 0, 50, 30, 14, on, { on_change = function(x) on = x end })
+            areas[3].t.click("left"); assert(on == true)
+            ox.progress(ui, 0, 70, 100, 4, 2)  -- clamps, no area
+            assert(#areas == 3)
+            local st = { offset = 999 }
+            ox.scroll(ui, 0, 0, 100, 50, 120, st, function(ui, x, y) ui:rect(x, y, 10, 10) end)
+            assert(st.offset == 70, "clamped " .. st.offset)
+            areas[4].t.wheel("up"); assert(st.offset == 30)
+            areas[4].t.wheel("up"); assert(st.offset == 0)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
 }

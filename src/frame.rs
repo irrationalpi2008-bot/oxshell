@@ -108,6 +108,10 @@ pub struct Frame {
     pub scale: f32,
     pub output: String,
     pub mouse: Option<(f32, f32)>,
+    /// left button held (pressed on this panel)
+    pub down: bool,
+    /// current `ui:clip` rect; areas are clipped by it
+    pub clip: Option<[f32; 4]>,
     pub ops: Vec<Op>,
     pub areas: Vec<Area>,
     pub text: Rc<RefCell<Text>>,
@@ -172,6 +176,7 @@ impl UserData for Frame {
         f.add_field_method_get("output", |_, this| Ok(this.output.clone()));
         f.add_field_method_get("mx", |_, this| Ok(this.mouse.map(|m| m.0)));
         f.add_field_method_get("my", |_, this| Ok(this.mouse.map(|m| m.1)));
+        f.add_field_method_get("down", |_, this| Ok(this.down));
     }
 
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
@@ -240,11 +245,24 @@ impl UserData for Frame {
                 (Some(x), Some(y), Some(w), Some(h)) => Some([x, y, w, h]),
                 _ => None,
             };
+            this.clip = r;
             this.ops.push(Op::Clip(r));
             Ok(())
         });
         // ui:area(x, y, w, h, {click=fn(btn), wheel=fn(dir), key=...})
         m.add_method_mut("area", |lua, this, (x, y, w, h, t): (f32, f32, f32, f32, Table)| {
+            // hidden parts of an area (outside ui:clip) don't take input
+            let (mut x, mut y, mut w, mut h) = (x, y, w, h);
+            if let Some([cx, cy, cw, ch]) = this.clip {
+                let (x1, y1) = ((x + w).min(cx + cw), (y + h).min(cy + ch));
+                x = x.max(cx);
+                y = y.max(cy);
+                w = x1 - x;
+                h = y1 - y;
+                if w <= 0.0 || h <= 0.0 {
+                    return Ok(());
+                }
+            }
             let handlers = lua.create_registry_value(t)?;
             this.areas.push(Area { x, y, w, h, handlers });
             Ok(())
@@ -650,6 +668,8 @@ mod tests {
             scale,
             output: String::new(),
             mouse: None,
+            down: false,
+            clip: None,
             ops,
             areas: vec![],
             text: TEXT.with(|t| t.clone()),

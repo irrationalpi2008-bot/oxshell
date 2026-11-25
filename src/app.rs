@@ -78,13 +78,26 @@ struct Panel {
     frame_pending: Option<Instant>,
     areas: Vec<Area>,
     mouse: Option<(f32, f32)>,
+    /// left button held since a press on this panel
+    down: bool,
     pool: Option<SlotPool>,
     /// fractional scaling: (scale object, viewport) and the preferred scale (0 = unknown)
     frac: Option<(wp_fractional_scale_v1::WpFractionalScaleV1, WpViewport)>,
     fscale: f32,
     /// ops of the last committed frame and the (pw, ph, scale) they were drawn at
     prev_ops: Vec<frame::Op>,
+    prev_bounds: Vec<Option<frame::IRect>>,
     prev_geom: (u32, u32, f32),
+    /// persistent front/back buffers (not for lazy panels)
+    bufs: Vec<PanelBuf>,
+    /// when both buffers were first found held by the compositor
+    busy_since: Option<Instant>,
+}
+
+struct PanelBuf {
+    buf: smithay_client_toolkit::shm::slot::Buffer,
+    /// damage accumulated since this buffer was last drawn into
+    pending: frame::Damage,
 }
 
 impl Drop for Panel {
@@ -151,6 +164,9 @@ pub struct App {
     mods: Modifiers,
     scroll_acc: f64,
     dirty_all: bool,
+    /// drag capture: (panel surface, area handler table) from a left press on
+    /// an area with a `drag` handler; gets drag(x, y) on motion until release
+    grab: Option<(wl_surface::WlSurface, Table)>,
     pub exit: bool,
     pub reload: bool,
     lock_state: SessionLockState,
@@ -203,6 +219,7 @@ impl App {
             mods: Modifiers::default(),
             scroll_acc: 0.0,
             dirty_all: true,
+            grab: None,
             exit: false,
             reload: false,
             lock_state: SessionLockState::new(globals, qh),
@@ -306,11 +323,15 @@ impl App {
             frame_pending: None,
             areas: vec![],
             mouse: None,
+            down: false,
             pool: None,
             frac,
             fscale: 0.0,
             prev_ops: vec![],
+            prev_bounds: vec![],
             prev_geom: (0, 0, 0.0),
+            bufs: vec![],
+            busy_since: None,
         });
     }
 
@@ -361,11 +382,15 @@ impl App {
             frame_pending: None,
             areas: vec![],
             mouse: None,
+            down: false,
             pool: None,
             frac,
             fscale: 0.0,
             prev_ops: vec![],
+            prev_bounds: vec![],
             prev_geom: (0, 0, 0.0),
+            bufs: vec![],
+            busy_since: None,
         });
     }
 
@@ -532,9 +557,9 @@ impl App {
     }
 
     fn draw(&mut self, i: usize) {
-        let (spec, w, h, scale, output, mouse) = {
+        let (spec, w, h, scale, output, mouse, down) = {
             let p = &self.panels[i];
-            (p.spec.clone(), p.w, p.h, p.eff_scale(), p.output_name.clone(), p.mouse)
+            (p.spec.clone(), p.w, p.h, p.eff_scale(), p.output_name.clone(), p.mouse, p.down)
         };
         if w == 0 || h == 0 {
             return;
@@ -546,6 +571,8 @@ impl App {
             scale,
             output,
             mouse,
+            down,
+            clip: None,
             ops: vec![],
             areas: vec![],
             text: self.text.clone(),
@@ -576,30 +603,86 @@ impl App {
             p.dirty = false;
             return;
         }
-        let need = (pw * ph * 4) as usize;
-        if p.spec.opts.borrow().lazy {
+        let need = pw as usize * ph as usize * 4;
+        let (ipw, iph) = (pw as i32, ph as i32);
+        let lazy = p.spec.opts.borrow().lazy;
+        let geom_same = p.prev_geom == (pw, ph, scale);
+        let bounds = frame::op_bounds(&frame.ops, scale, &mut self.text.borrow_mut(), ipw, iph);
+        // what changed since the last committed frame (= what the compositor must repaint)
+        let damage = if lazy || !geom_same {
+            frame::Damage::Full
+        } else {
+            frame::diff(&p.prev_ops, &p.prev_bounds, &frame.ops, &bounds, ipw, iph)
+        };
+        if !geom_same || lazy {
+            // old buffers have the wrong size (or lazy panels keep none);
+            // dropping a buffer the compositor still holds only destroys it on release
+            p.bufs.clear();
+            p.pool = None;
+        }
+        if lazy {
             // Rarely redrawn (wallpapers): a fresh pool each time, so the old
             // buffer's memory is freed once the compositor releases it instead
             // of the pool growing to hold two full-screen buffers forever.
-            p.pool = None;
-        }
-        if p.pool.as_ref().is_none_or(|pl| pl.len() < need) {
             p.pool = SlotPool::new(need, &self.shm).ok();
+        } else if p.pool.is_none() {
+            // room for front + back; SlotPool grows by itself if a third is needed
+            p.pool = SlotPool::new(need * 2, &self.shm).ok();
         }
         let Some(pool) = p.pool.as_mut() else { return };
-        let Ok((buffer, canvas)) = pool.create_buffer(pw as i32, ph as i32, pw as i32 * 4, wl_shm::Format::Argb8888)
-        else {
-            eprintln!("oxshell: shm buffer alloc failed");
-            return;
+        // Pick a buffer the compositor has released (canvas() is None while it
+        // holds one): repaint this frame's damage plus whatever changed since
+        // that buffer was last drawn (buffer age).
+        let idx = p.bufs.iter().position(|b| b.buf.canvas(pool).is_some());
+        let idx = match idx {
+            Some(i) => Some(i),
+            None if !lazy && p.bufs.len() < 2 => {
+                match pool.create_buffer(ipw, iph, ipw * 4, wl_shm::Format::Argb8888) {
+                    Ok((buf, _)) => {
+                        p.bufs.push(PanelBuf { buf, pending: frame::Damage::Full });
+                        Some(p.bufs.len() - 1)
+                    }
+                    Err(_) => None,
+                }
+            }
+            None if !lazy && p.busy_since.is_none_or(|t| t.elapsed().as_millis() < 300) => {
+                // both held: wait for a wl_buffer.release (it wakes the loop and
+                // the next flush retries) rather than growing the pool
+                p.busy_since.get_or_insert_with(Instant::now);
+                return;
+            }
+            None => None,
         };
-        // draw straight into shared memory (RGBA), then swizzle to BGRA in place
-        match tiny_skia::PixmapMut::from_bytes(canvas, pw, ph) {
-            Some(mut pm) => frame::rasterize(&frame, &mut pm),
-            None => return,
+        p.busy_since = None;
+        let repaint = match idx {
+            Some(i) => {
+                let mut r = std::mem::replace(&mut p.bufs[i].pending, frame::Damage::none());
+                r.add(&damage, ipw, iph);
+                r
+            }
+            None => frame::Damage::Full,
+        };
+        for (j, b) in p.bufs.iter_mut().enumerate() {
+            if Some(j) != idx {
+                b.pending.add(&damage, ipw, iph);
+            }
         }
-        for px in canvas.chunks_exact_mut(4) {
-            px.swap(0, 2);
-        }
+        let pool = p.pool.as_mut().unwrap();
+        let temp;
+        let (buffer, canvas) = match idx {
+            Some(i) => (&p.bufs[i].buf, p.bufs[i].buf.canvas(pool).unwrap()),
+            None => {
+                // lazy panel, or both buffers held for too long: a one-off buffer,
+                // dropped after attach (destroyed once the compositor releases it)
+                let Ok((buf, canvas)) = pool.create_buffer(ipw, iph, ipw * 4, wl_shm::Format::Argb8888) else {
+                    eprintln!("oxshell: shm buffer alloc failed");
+                    return;
+                };
+                temp = buf;
+                (&temp, canvas)
+            }
+        };
+        frame::render(&frame, &bounds, canvas, ipw, iph, &repaint);
         let surf = p.layer.wl();
         match &p.frac {
             Some((_, vp)) => {
@@ -608,9 +691,11 @@ impl App {
             }
             None => surf.set_buffer_scale(p.scale),
         }
-        surf.damage_buffer(0, 0, pw as i32, ph as i32);
+        for r in damage.rects(ipw, iph) {
+            surf.damage_buffer(r[0], r[1], r[2] - r[0], r[3] - r[1]);
+        }
         self.stats.frames += 1;
-        self.stats.bytes_damaged += need as u64;
+        self.stats.bytes_damaged += damage.bytes(ipw, iph);
         surf.frame(&self.qh, FrameCallbackData(surf.clone()));
         let _ = buffer.attach_to(surf);
         p.layer.commit();
@@ -620,6 +705,7 @@ impl App {
         // skipping for that panel instead.
         let unique_img = frame.ops.iter().any(|o| matches!(o, frame::Op::Image { img, .. } if Rc::strong_count(img) == 1));
         p.prev_ops = if unique_img { vec![] } else { frame.ops };
+        p.prev_bounds = if unique_img { vec![] } else { bounds };
         p.prev_geom = if unique_img { (0, 0, 0.0) } else { (pw, ph, scale) };
         p.dirty = false;
         if p.spec.opts.borrow().lazy {
@@ -641,7 +727,7 @@ impl App {
             .filter(|a| a.contains(mx, my))
             .find_map(|a| frame::handler(&self.lua, a, name));
         if let Some(f) = f {
-            self.call(&f, arg);
+            self.call(&f, (arg, mx, my));
             true
         } else {
             false
@@ -942,6 +1028,17 @@ impl App {
     }
 }
 
+impl App {
+    fn end_grab(&mut self, pos: Option<(f32, f32)>) {
+        if let Some((_, t)) = self.grab.take() {
+            if let Ok(Some(f)) = t.get::<Option<Function>>("release") {
+                let (x, y) = pos.unzip();
+                self.call(&f, (x, y));
+            }
+        }
+    }
+}
+
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for ev in events {
@@ -951,13 +1048,50 @@ impl PointerHandler for App {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                     self.panels[i].mouse = Some(pos);
                     self.panels[i].dirty = true;
+                    let drag = match &self.grab {
+                        Some((s, t)) if *s == ev.surface => t.get::<Option<Function>>("drag").ok().flatten(),
+                        _ => None,
+                    };
+                    if let Some(f) = drag {
+                        self.call(&f, (pos.0, pos.1));
+                    }
                 }
                 PointerEventKind::Leave { .. } => {
+                    // the compositor keeps an implicit grab while a button is
+                    // held, so leave usually means the button is up or the
+                    // surface went away: end any drag
                     self.panels[i].mouse = None;
+                    self.panels[i].down = false;
                     self.panels[i].dirty = true;
+                    self.end_grab(None);
+                }
+                PointerEventKind::Release { button, .. } => {
+                    if button == 0x110 {
+                        self.panels[i].down = false;
+                        self.panels[i].dirty = true;
+                        self.end_grab(Some(pos));
+                    }
                 }
                 PointerEventKind::Press { button, .. } => {
                     self.panels[i].mouse = Some(pos);
+                    if button == 0x110 {
+                        self.panels[i].down = true;
+                        self.panels[i].dirty = true;
+                        // topmost area under the pointer with a drag handler
+                        let t = self.panels[i]
+                            .areas
+                            .iter()
+                            .rev()
+                            .filter(|a| a.contains(pos.0, pos.1))
+                            .filter_map(|a| self.lua.registry_value::<Table>(&a.handlers).ok())
+                            .find(|t| t.contains_key("drag").unwrap_or(false));
+                        if let Some(t) = t {
+                            if let Ok(f) = t.get::<Function>("drag") {
+                                self.call(&f, (pos.0, pos.1));
+                            }
+                            self.grab = Some((ev.surface.clone(), t));
+                        }
+                    }
                     let b = match button {
                         0x110 => "left",
                         0x111 => "right",
@@ -990,7 +1124,6 @@ impl PointerHandler for App {
                         self.fire(i, "wheel", v);
                     }
                 }
-                _ => {}
             }
         }
     }

@@ -43,3 +43,49 @@ Baseline (termshell, nested):
 | bytes damaged / 10 s | ~4.2 MB | ~1.2 MB |
 | CPU idle | 0.48 % | 0.40 % |
 | RSS / PSS / Anon | 20.8 / 13.5 / 2.9 MB | 21.0 / 13.7 / 3.0 MB |
+
+## Phase 2 — damage tracking
+
+- `frame::op_bounds`: device-pixel bounds per op (text = shaped line box +
+  size/3 px padding for overhanging glyphs; shapes = path bounds + stroke/2 + 1,
+  not clipped because shapes are drawn without the clip; images ±2 px).
+- `frame::diff`: index-wise compare (op differs *or* its clipped bounds differ
+  → damage old ∪ new bounds). That is exact for lists of different lengths
+  too, so the "damage everything after the first difference" rule wasn't
+  needed. `merge`: ≤ 4 rects, near/overlapping rects joined, > 50 % → full.
+- `frame::render`: full damage = old path (rasterize + swizzle the whole
+  buffer); partial = per rect, draw ops whose bounds hit it into a rect-sized
+  pixmap with an integer offset, then copy back with the RGBA→BGRA swizzle
+  (only damaged pixels are touched). Byte-identical to a full redraw at scale
+  1, 1.25 and 2 (unit test, plus a mutation check that tight bounds fail it).
+- Buffers: two persistent buffers per panel from one SlotPool (2× size);
+  a buffer is only drawn when `slot::Buffer::canvas()` returns Some (SCTK
+  returns None until `wl_buffer.release`). Buffer age: each buffer accumulates
+  the damage of frames drawn into the other one and repaints
+  `damage ∪ pending`. If both are held, wait for a release (it wakes the loop)
+  for up to 300 ms, then fall back to a one-off buffer with a full redraw.
+- One `damage_buffer` per rect. Lazy panels keep the old path (fresh pool,
+  no persistent buffers, malloc_trim). Lock surfaces use the layer path.
+- Visual test: 5 min nested with `theme next` every 3 s, launcher toggles and
+  `bar cycle` (100 iterations); final screenshot vs fresh start differs only
+  in time-dependent text (clock, uptime, mem/battery values). Hover could not
+  be exercised (no safe pointer injection into the nested compositor);
+  op-insertion cases that hover causes are covered by unit tests.
+
+| metric | phase 1 | phase 2 |
+|---|---|---|
+| commits / 10 s | ~12 | ~12 |
+| bytes damaged / 10 s | ~1.2 MB | ~77 KB (clock tick ≈ 70×14 px) |
+| CPU idle | 0.40 % | 0.38 % (now dominated by Lua draw calls, ~43 / 10 s) |
+| RSS / PSS / Anon | 21.0 / 13.7 / 3.0 MB | 20.7 / 13.4 / 3.0 MB |
+| after 5 min stress | — | 23.1 / 15.3 / 4.0 MB |
+
+## Phase 3 — layout & widgets
+
+- Rust: `ui.down` (left button held), area handlers get `(button|dir, x, y)`,
+  new `drag(x, y)` / `release(x, y)` handlers with a pointer grab from the
+  press until release, and areas are clipped by the current `ui:clip`.
+- Prelude: `ox.layout` (pure flex math), `ox.row` / `ox.col`, `ox.theme`,
+  `ox.button`, `ox.slider`, `ox.toggle`, `ox.progress`, `ox.scroll`.
+- `examples/widgets`: gallery of every widget (screenshot checked nested).
+- Tests: flex math + row/col boxes, widget handler behaviour (Lua via mlua).

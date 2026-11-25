@@ -45,19 +45,32 @@ Key repeat is handled for you.
 |------|------|
 | `ui.w`, `ui.h`, `ui.scale`, `ui.output` | panel size, scale (may be fractional), output name |
 | `ui.mx`, `ui.my` | pointer position or nil |
+| `ui.down` | left button held (pressed on this panel) |
 | `ui:rect(x, y, w, h, color)` | filled rectangle |
 | `ui:rrect(x, y, w, h, radius, color, stroke?)` | rounded rectangle (filled, or stroked with width) |
 | `ui:circle(cx, cy, r, color, stroke?)` | circle |
 | `ui:text(x, y, s, opts) -> w` | text at top-left `x,y`; returns width |
 | `ui:measure(s, opts) -> w, h` | size without drawing |
 | `ui:image(x, y, w, h, src, {cover, opacity, cache}) -> ok` | icon name, file path, `file://` URL, or `ox.argb` key; SVG/PNG/JPEG/WebP. Default fit is *contain*; `cover = true` crops to fill. Cover images are not cached (use them in `lazy` panels); `cache = true` keeps one, e.g. for a lock screen wallpaper |
-| `ui:clip(x, y, w, h)` / `ui:clip()` | set / clear clip rectangle |
-| `ui:area(x, y, w, h, handlers)` | pointer handlers: `click(button)`, `wheel(dir)`; `background(button)` on any area fires for clicks that hit nothing else |
+| `ui:clip(x, y, w, h)` / `ui:clip()` | set / clear clip rectangle (clips don't nest; areas are clipped too) |
+| `ui:area(x, y, w, h, handlers)` | pointer handlers, see below |
 | `ui:hover(x, y, w, h) -> bool` | pointer inside? (panels redraw on motion) |
 
 Text opts: `{ color, font, size, bold, maxw (ellipsize), wrap (wrap width) }`.
 Buttons are `"left" | "right" | "middle" | "back" | "forward"`; wheel dirs `"up" | "down"`.
-Areas added later win.
+Areas added later win (per handler name: an area without `wheel` doesn't block
+the wheel for areas below it). Parts of an area outside the current `ui:clip`
+take no input.
+
+Area handlers (x, y are panel-local logical coordinates):
+
+| handler | fires |
+|---|---|
+| `click(button, x, y)` | on button press |
+| `wheel(dir, x, y)` | per wheel notch / 15 px of touchpad scroll |
+| `drag(x, y)` | left press on the area, then every motion until release, even outside the area (pointer grab) |
+| `release(x, y)` | end of a drag (x, y nil if the pointer left the surface) |
+| `background(button, x, y)` | clicks that hit no `click` handler |
 
 ## Layout helpers (prelude)
 
@@ -74,6 +87,41 @@ Items: a string, or
 `{ group = {items...}, spacing, pad, bg, on = ... }`,
 `{ draw = function(ui, x, y, h) end, w = px }`. Falsy entries are skipped,
 so `cond and item` works inline.
+
+### Flex layout
+
+```lua
+ox.row(ui, items, { x, y, w, h, spacing = 0, padding = 0, align = "start", cross = "stretch" }) -> w, h
+ox.col(ui, items, opts) -> w, h            -- same, vertical
+ox.layout(sizes, grows, avail, { spacing, padding, align, n }) -> pos[], size[], total   -- pure math
+```
+
+Items: `{ w =, h =, grow = weight, cross =, draw = function(ui, x, y, w, h) end }` or
+`{ text = s, color =, size =, font =, bold = }` (measured, drawn vertically centred).
+Leftover main-axis space goes to `grow` items by weight; when nothing grows,
+`align` = `"start" | "center" | "end" | "between"` positions the items.
+`cross` = `"stretch" | "start" | "center" | "end"` (per item or for all).
+Without `w`/`h` the natural size is used. Falsy items are skipped.
+
+### Widgets
+
+Colours default to `ox.theme` (`fg bg hover pressed accent track knob radius`);
+override fields globally or pass them per call.
+
+```lua
+ox.button(ui, x, y, w, h, { label, icon, icon_size, bg, hover, pressed, color, radius,
+                            size, font, bold, on_click = fn(btn) }) -> hovered
+ox.slider(ui, x, y, w, h, value, { min = 0, max = 1, step, accent, track, knob,
+                                   on_change = fn(v) })   -- drag / click / wheel
+ox.toggle(ui, x, y, w, h, on, { accent, track, knob, on_change = fn(new) })
+ox.progress(ui, x, y, w, h, value01, { accent, track, radius })
+ox.scroll(ui, x, y, w, h, content_h, state, function(ui, x, y_shifted) ... end,
+          { step = 40, bar = true, bar_color })   -- state.offset persists
+```
+
+Widgets are stateless: keep values in your own tables and update them in
+`on_change`. `ox.scroll` ends with `ui:clip()` (clips don't nest), so don't put
+one clipped widget inside another. See `examples/widgets`.
 
 ## Timers, processes, sockets
 

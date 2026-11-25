@@ -603,3 +603,6 @@ function ox.dbus.call(q, cb) end
 ---@return integer id
 function ox.dbus.watch(q, cb) end
 function ox.dbus.unwatch(id) end
+--- A value with an explicit D-Bus type for `v` / `a{sv}` slots: ox.dbus.typed("y", 2)
+---@param sig string @return table
+function ox.dbus.typed(sig, value) end

@@ -326,6 +326,15 @@ on_link })` renders Markdown (`Text.MarkdownText`): ATX / setext headings, parag
 from the freedesktop sound theme (names fall back by dropping the last dash part) or a file, through
 `pw-play` / `paplay` / `aplay` (QtMultimedia `SoundEffect`); `ox.sound_file(name)` only looks it up.
 
+**Page navigation.** `local S = ox.stackview{ initial = "home", transition = "slide" | "fade" | "none", duration,
+redraw }` is QML `StackView`: `S:push(name, data)`, `S:pop()`, `S:replace(name, data)`, `S:clear(name, data)`,
+`S:current() -> name, data`, `S.depth`, `S.busy`; draw it with `S:draw(ui, x, y, w, h, pages)` where
+`pages[name] = fn(ui, x, y, w, h, data, S)`. Push slides the new page in over the old one, pop slides it out.
+`ox.swipeview(ui, x, y, w, h, st, { page_fn, … }, { indicator = true, threshold = 0.25, on_change })` is
+`SwipeView` + `PageIndicator`: drag or flick between pages (rubber band at the ends), Shift+wheel / touchpad,
+click a dot; `st.index`; `ox.swipeview_go(st, i)`, `ox.swipeview_key(st, name, n)`. Page areas win over the swipe,
+so buttons on a page stay clickable.
+
 **File dialogs.** `ox.portal.open_file({ title, multiple, directory, filters = {{"Images", {"*.png", "image/jpeg"}}},
 folder, accept_label }, fn(paths, err))` and `ox.portal.save_file({ title, name, folder, filters }, fn(path, err))`
 open the desktop's own file dialog through xdg-desktop-portal (what Qt's `FileDialog` uses on Wayland); `err` is

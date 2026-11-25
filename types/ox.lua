@@ -529,6 +529,25 @@ function ox.filepicker_key(st, name, mods, o) end
 function ox.filepicker_refresh(st) end
 ---@return boolean
 function ox.glob_match(glob, name) end
+---@class ox.StackView
+---@field depth integer
+---@field busy boolean
+---@field push fun(self: ox.StackView, name: string, data?: any)
+---@field pop fun(self: ox.StackView): boolean
+---@field replace fun(self: ox.StackView, name: string, data?: any)
+---@field clear fun(self: ox.StackView, name: string, data?: any)
+---@field current fun(self: ox.StackView): string|nil, any
+---@field draw fun(self: ox.StackView, ui: ox.UI, x: number, y: number, w: number, h: number, pages: table<string, fun(ui: ox.UI, x: number, y: number, w: number, h: number, data: any, S: ox.StackView)>)
+---@param o? {initial?: string, data?: any, duration?: integer, transition?: "slide"|"fade"|"none", redraw?: fun(), bg?: ox.Color}
+---@return ox.StackView
+function ox.stackview(o) end
+---@param st {index?: integer} @param pages fun(ui: ox.UI, x: number, y: number, w: number, h: number, i: integer)[]
+---@param o? {indicator?: boolean, duration?: integer, threshold?: number, redraw?: fun(), on_change?: fun(i: integer), color?: ox.Color}
+---@return integer index
+function ox.swipeview(ui, x, y, w, h, st, pages, o) end
+function ox.swipeview_go(st, i, n) end
+---@return boolean handled
+function ox.swipeview_key(st, name, n) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

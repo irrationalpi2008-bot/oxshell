@@ -3825,6 +3825,181 @@ function ox.colorpicker(ui, x, y, w, h, st, o)
   return cur
 end
 
+-- ── stack view / swipe view ─────────────────────────────────────────────────
+-- local S = ox.stackview{initial = "home", data = nil, duration = 220, transition = "slide" | "fade" | "none", redraw}
+-- S:push(name, data)  S:pop()  S:replace(name, data)  S:clear(name, data)  S:current() -> name, data  S.depth
+-- S:draw(ui, x, y, w, h, pages)   pages[name] = fn(ui, x, y, w, h, data, S)
+-- QML StackView: settings sub-pages, wizards, launcher categories. During a transition both pages are drawn
+-- (clipped to the view): push slides the new page in from the right, pop slides it back out. Input goes
+-- only to the page being shown; S.busy is true while animating.
+function ox.stackview(o)
+  o = o or {}
+  local S = { stack = {}, busy = false }
+  if o.initial then S.stack[1] = { name = o.initial, data = o.data } end
+  S.depth = #S.stack
+  local cancel
+  local function animate(from, dir)
+    if cancel then cancel() end
+    S.from, S.dir, S.t = from, dir, 0
+    if o.transition == "none" or not from then S.from, S.busy = nil, false; return end
+    S.busy = true
+    cancel = ox.animate(o.duration or 220, function(t)
+      S.t = t
+      if o.redraw then o.redraw() end
+    end, { done = function() S.from, S.busy, cancel = nil, false, nil end })
+  end
+  function S:push(name, data)
+    local from = self.stack[#self.stack]
+    self.stack[#self.stack + 1] = { name = name, data = data }
+    self.depth = #self.stack
+    animate(from, 1)
+  end
+  function S:pop()
+    if #self.stack <= 1 then return false end
+    local from = table.remove(self.stack)
+    self.depth = #self.stack
+    animate(from, -1)
+    return true
+  end
+  function S:replace(name, data)
+    local from = self.stack[#self.stack]
+    self.stack[math.max(1, #self.stack)] = { name = name, data = data }
+    self.depth = #self.stack
+    animate(from, 1)
+  end
+  function S:clear(name, data)
+    local from = self.stack[#self.stack]
+    self.stack = { { name = name, data = data } }
+    self.depth = 1
+    animate(from, -1)
+  end
+  function S:current()
+    local top = self.stack[#self.stack]
+    if top then return top.name, top.data end
+  end
+  function S:draw(ui, x, y, w, h, pages)
+    local top = self.stack[#self.stack]
+    if not top then return end
+    local function page(e, px, alpha_input)
+      local f = pages[e.name]
+      if not f then return end
+      ui:push_clip(x, y, w, h)
+      f(ui, px, y, w, h, e.data, self)
+      ui:pop_clip()
+    end
+    if self.from and self.busy then
+      local t = self.t or 0
+      if o.transition == "fade" then
+        -- crossfade: old page under a curtain that thickens, then the new one
+        if t < 0.5 then page(self.from, x); ui:rect(x, y, w, h, ox.alpha(o.bg or ox.theme.bg, t * 2))
+        else page(top, x); ui:rect(x, y, w, h, ox.alpha(o.bg or ox.theme.bg, (1 - t) * 2)) end
+      elseif self.dir > 0 then
+        page(self.from, x - math.floor(w * 0.3 * t))           -- the old page drifts left (parallax)
+        ui:rect(x, y, w, h, ox.alpha("#000000", 0.25 * t))
+        page(top, x + math.floor(w * (1 - t)))                   -- the new one slides in over it
+      else
+        page(top, x - math.floor(w * 0.3 * (1 - t)))
+        ui:rect(x, y, w, h, ox.alpha("#000000", 0.25 * (1 - t)))
+        page(self.from, x + math.floor(w * t))                   -- the popped page slides out to the right
+      end
+      -- swallow clicks while animating so a page doesn't get input at a moving position
+      ui:area(x, y, w, h, { click = function() end, wheel = function() end })
+    else
+      page(top, x)
+    end
+  end
+  return S
+end
+
+-- ox.swipeview(ui, x, y, w, h, st, pages, {indicator = true, duration = 220, threshold = 0.25, redraw,
+--              on_change = fn(index)})   pages = { fn(ui, x, y, w, h, i), ... }
+-- QML SwipeView + PageIndicator: horizontally paged content; drag (or touchpad / Shift+wheel) to swipe,
+-- releasing past `threshold` of the width or with a quick flick changes page, otherwise it snaps back.
+-- st = {index = 1}. ox.swipeview_go(st, i) animates to page i; ox.swipeview_key(st, name, n) handles Left/Right.
+function ox.swipeview_go(st, i, n)
+  n = n or st._n or i
+  i = math.max(1, math.min(n, i))
+  if i ~= st.index and st._on_change then st._on_change(i) end
+  local from = st._pos or (st.index or 1)
+  st.index = i
+  if st._anim then st._anim() end
+  st._anim = ox.animate(st._dur or 220, function(t)
+    st._pos = from + (i - from) * t
+    if st._redraw then st._redraw() end
+  end, { done = function() st._pos, st._anim = nil, nil end })
+end
+function ox.swipeview_key(st, name, n)
+  if name == "Left" or name == "Prior" then ox.swipeview_go(st, (st.index or 1) - 1, n); return true end
+  if name == "Right" or name == "Next" then ox.swipeview_go(st, (st.index or 1) + 1, n); return true end
+  return false
+end
+function ox.swipeview(ui, x, y, w, h, st, pages, o)
+  o = o or {}
+  local n = #pages
+  st.index = math.max(1, math.min(math.max(1, n), st.index or 1))
+  st._n, st._dur, st._redraw, st._on_change = n, o.duration, o.redraw, o.on_change
+  local ind = (o.indicator ~= false and n > 1) and 18 or 0
+  local ph = h - ind
+  local pos = st._drag_pos or st._pos or st.index   -- fractional page position
+  -- the swipe area goes in first: areas the pages register win (buttons stay clickable), drags that start
+  -- on empty space swipe
+  ui:area(x, y, w, ph, {
+    click = function() end,
+    drag = function(mx)
+      local d = st._sw
+      if not d then
+        if st._anim then st._anim(); st._anim = nil end
+        d = { mx = mx, pos = pos, t = ox.now(), last = mx, lt = ox.now() }
+        st._sw = d
+      end
+      d.v = (mx - d.last) / math.max(1e-3, ox.now() - d.lt)
+      d.last, d.lt = mx, ox.now()
+      local p = d.pos - (mx - d.mx) / w
+      if p < 1 then p = 1 - (1 - p) * 0.3 elseif p > n then p = n + (p - n) * 0.3 end   -- rubber band at the ends
+      st._drag_pos = p
+    end,
+    release = function()
+      local d = st._sw
+      st._sw = nil
+      if not d or not st._drag_pos then return end
+      local p = st._drag_pos
+      st._drag_pos = nil
+      st._pos = p
+      local target = st.index
+      local moved = p - st.index
+      local fast = math.abs(d.v or 0) > 600 and ox.now() - d.lt < 0.08
+      if moved > (o.threshold or 0.25) or (fast and (d.v or 0) < 0) then target = st.index + 1
+      elseif moved < -(o.threshold or 0.25) or (fast and (d.v or 0) > 0) then target = st.index - 1 end
+      ox.swipeview_go(st, target, n)
+    end,
+    scroll = function(dx, dy, notched, _, _, mods)
+      local sx = dx ~= 0 and dx or ((mods and mods.shift) and dy or 0)
+      if sx == 0 then return end
+      if notched then ox.swipeview_go(st, st.index + (sx > 0 and 1 or -1), n)
+      else
+        -- touchpad: accumulate, change page after a third of the width
+        st._acc = (st._acc or 0) + sx
+        if math.abs(st._acc) > w / 3 then ox.swipeview_go(st, st.index + (st._acc > 0 and 1 or -1), n); st._acc = 0 end
+      end
+    end,
+  })
+  ui:push_clip(x, y, w, ph)
+  for i = math.max(1, math.floor(pos)), math.min(n, math.ceil(pos)) do
+    pages[i](ui, x + (i - pos) * w, y, w, ph, i)
+  end
+  ui:pop_clip()
+  if ind > 0 then
+    local dw = 14
+    local sx = x + (w - n * dw) / 2
+    for i = 1, n do
+      local on = i == st.index
+      ui:circle(sx + (i - 0.5) * dw, y + ph + ind / 2, on and 4 or 3, on and ox.theme.accent or ox.alpha(o.color or ox.theme.fg, 0.35))
+      ui:area(sx + (i - 1) * dw, y + ph, dw, ind, { click = function() ox.swipeview_go(st, i, n) end })
+    end
+  end
+  return st.index
+end
+
 -- ── grid view ───────────────────────────────────────────────────────────────
 -- ox.gridview(ui, x, y, w, h, items, st, {cell_w = 96, cell_h = 96, cols = auto, spacing = 6, fill = true,
 --             draw_cell = fn(ui, item, x, y, w, h, selected, hovered, i), on_activate = fn(item, i),

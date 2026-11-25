@@ -1123,3 +1123,5 @@ Shapes honour the clip. Before, `rrect` / `circle` / `polyline` / gradients igno
 
 File dialogs: `ox.portal.open_file` / `save_file` over org.freedesktop.portal.FileChooser (handle_token, Response signal matched by request path, filters as a typed `a(sa(us))` — globs 0, MIME types 1 — folder as a NUL-terminated byte array, URIs percent-decoded). New `contrib/fake-portal.py` (GDBus); the whole round trip — filters, folder, multiple, two files incl. a space, save with the suggested name, cancel — checked against it inside one `dbus-run-session`. `ox.filepicker` / `ox.filepicker_key` is the in-shell fallback (folders first, glob filter, hidden toggle, up selects the folder you came from, path bar elides from the left; checked live in the repo). Tests: 93.
 
+`ox.stackview` (push / pop / replace / clear with slide-over + parallax or crossfade, clicks swallowed mid-transition) and `ox.swipeview` (drag with rubber band, threshold or flick to change page, Shift+wheel / touchpad, page dots; page areas win so buttons work) + `ox.swipeview_go` / `_key`. Checked live (swipe to page 2, push from a page button). Tests: 94.
+

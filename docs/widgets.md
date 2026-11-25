@@ -38,6 +38,8 @@ text editors take `readonly`, `maxlength`, `filter` (see `ox.textedit` in api.md
 | `ox.richtext(ui,x,y,w,spans,{align})` / `ox.markdown(ui,x,y,w,text)` | – | `on_link(url)` | wrapped rich text, Markdown; return the height |
 | `ox.filepicker(ui,x,y,w,h,st,{filter})` | `st = {dir, sel}` | `on_pick(path)` | keys → `ox.filepicker_key`; prefer `ox.portal.open_file` on a desktop |
 | `ox.colorpicker(ui,x,y,w,h,st,{alpha,swatches})` | `st = {h, s, v, a}` (or `st.color = "#hex"` to load) | `on_change(hex, st)` | SV square, hue / alpha bars; returns the hex |
+| `ox.stackview{initial}` | the object (`S:push/pop/replace`) | – | `S:draw(ui,x,y,w,h,pages)`; slide / fade transitions |
+| `ox.swipeview(ui,x,y,w,h,st,pages)` | `st = {index}` | `on_change(i)` | drag / flick pages, dots; keys → `ox.swipeview_key` |
 | `ox.flick(ui,x,y,w,h,cw,ch,st,draw)` | `st = {x, y}` | – | 2D / horizontal scrolling: wheel, Shift+wheel, drag with kinetic fling, two bars |
 | `ox.scroll(ui,x,y,w,h,content_h,st,draw)` | `st = {offset}` | – | wheel, bar drag, `smooth` |
 | `ox.calendar(ui,x,y,w,h,st)` | `st = {year, month, sel}` | `on_select(y, m, d)` | keys → `ox.calendar_key` |

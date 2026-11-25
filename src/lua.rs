@@ -4816,6 +4816,70 @@ Sub
     }
 
     #[test]
+    fn stack_and_swipe_views() {
+        let l = lua();
+        l.load(
+            r##"
+            local now = 0
+            function ox.now() return now end
+            local reps = {}
+            function ox.every(ms, f) ox._id = ox._id + 1; reps[ox._id] = f; return ox._id end
+            function ox.cancel(id) reps[id] = nil end
+            local function run(t) now = now + t; for _, f in pairs(reps) do f() end end
+            local drawn, areas = {}, {}
+            local ui = { w = 300, h = 300 }
+            for _, k in ipairs({ "rect", "rrect", "text", "push_clip", "pop_clip", "circle" }) do ui[k] = function() end end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, y = y, t = t } end
+            local pages = {}
+            for _, n in ipairs({ "home", "a", "b" }) do pages[n] = function(ui, x, y, w, h, data) drawn[#drawn + 1] = { n = n, x = x, data = data } end end
+            local function draw(S) drawn, areas = {}, {}; S:draw(ui, 0, 0, 200, 100, pages) end
+
+            local S = ox.stackview{ initial = "home" }
+            draw(S); assert(#drawn == 1 and drawn[1].n == "home" and drawn[1].x == 0 and S.depth == 1)
+            S:push("a", 42); assert(S.busy and S.depth == 2 and select(2, S:current()) == 42)
+            run(0.11); draw(S)
+            assert(#drawn == 2 and drawn[1].n == "home" and drawn[2].n == "a" and drawn[2].x > 0 and drawn[2].x < 200, "both pages mid-slide")
+            assert(#areas == 1, "clicks swallowed while animating")
+            run(0.2); draw(S); assert(not S.busy and #drawn == 1 and drawn[1].n == "a" and drawn[1].x == 0 and drawn[1].data == 42)
+            S:pop(); run(0.05); draw(S); assert(drawn[#drawn].n == "a", "popped page slides out on top")
+            run(0.3); draw(S); assert(S:current() == "home" and #drawn == 1)
+            assert(S:pop() == false, "never pops the last page")
+            S:replace("b"); run(1); draw(S); assert(S:current() == "b" and S.depth == 1)
+            S:push("a"); S:clear("home"); run(1); assert(S.depth == 1 and S:current() == "home")
+            local N = ox.stackview{ initial = "home", transition = "none" }
+            N:push("a"); assert(not N.busy); draw(N); assert(#drawn == 1 and drawn[1].n == "a")
+
+            -- swipe view
+            local st, changes = {}, {}
+            local sp = {}
+            for i = 1, 3 do sp[i] = function(ui, x) drawn[#drawn + 1] = { n = i, x = x } end end
+            local function sw() drawn, areas = {}, {}; return ox.swipeview(ui, 0, 0, 200, 118, st, sp, { on_change = function(i) changes[#changes + 1] = i end }) end
+            sw(); assert(#drawn == 1 and drawn[1].n == 1 and st.index == 1)
+            local A = areas[1].t
+            -- a short slow drag snaps back
+            A.drag(150); run(0.5); A.drag(120); run(0.5); A.release(); run(1); sw()
+            assert(st.index == 1 and #changes == 0)
+            -- past the threshold: next page; while dragging both pages are visible
+            A.drag(150); run(0.5); A.drag(60); sw(); assert(#drawn == 2, "two pages while dragging")
+            A = areas[1].t; run(0.5); A.release(); assert(st.index == 2 and changes[1] == 2)
+            run(1); sw(); assert(#drawn == 1 and drawn[1].n == 2 and drawn[1].x == 0)
+            -- a quick flick changes page even when short
+            A = areas[1].t; A.drag(100); run(0.01); A.drag(80); run(0.01); A.release(); assert(st.index == 3)
+            -- rubber band at the end, keys, dots
+            run(1); sw(); A = areas[1].t; A.drag(150); run(0.5); A.drag(0); sw()
+            assert(drawn[1].x > -200 * 0.5, "resists past the last page"); A = areas[1].t; run(0.5); A.release(); assert(st.index == 3)
+            ox.swipeview_key(st, "Left", 3); assert(st.index == 2)
+            run(1); sw(); areas[#areas].t.click(); assert(st.index == 3, "the last dot")
+            -- wheel: notched horizontal changes page
+            run(1); sw(); areas[1].t.scroll(0, -1, true, 0, 0, { shift = true }); assert(st.index == 2)
+            ox.swipeview(ui, 0, 0, 0, 0, {}, {}, {})
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

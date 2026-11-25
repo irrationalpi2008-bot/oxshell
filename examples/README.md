@@ -1,0 +1,26 @@
+# Examples
+
+Run any of them with `oxshell -p examples/<name>`. To try one without
+touching your running desktop, use the nested sandbox:
+
+```bash
+contrib/nested.sh start                     # nested niri window
+contrib/nested.sh run -p examples/widgets   # prints the PID
+contrib/nested.sh pointer click 120 100     # virtual pointer, nested only
+contrib/nested.sh shot /tmp/shot.png
+contrib/nested.sh stop
+```
+
+| example | shows |
+|---|---|
+| [`hello`](hello) | the smallest useful bar |
+| [`minimal`](minimal) | compact generic shell: workspaces (niri, Hyprland or ext-workspace), title, battery, tray, clock, launcher, notifications |
+| [`termshell`](termshell) | complete port of a real Quickshell shell (bar, backdrop, 7 menus, OSD, notifications, tray, MPRIS, lock) |
+| [`tutorial`](tutorial) | the four steps of [docs/tutorial.md](../docs/tutorial.md) |
+| [`widgets`](widgets) | every widget: buttons, sliders, toggles, progress, text field (clipboard, IME), scroll box; a `reactive` panel |
+| [`windows`](windows) | `ox.popup` menus (including a submenu) and an `ox.window` settings window |
+| [`taskbar`](taskbar) | window list over wlr-foreign-toplevel, idle inhibit toggle, idle indicator |
+| [`render`](render) | gradients, shadows, rounded images, markup, mixed-style spans |
+| [`lockscreen`](lockscreen) | lock screen over a blurred screenshot of each output |
+| [`greeter`](greeter) | a greetd greeter (config for greetd + niri in its header) |
+| [`polkit`](polkit) | polkit authentication agent dialog (`OXSHELL_POLKIT_DRYRUN=1` to try it without registering) |

@@ -35,10 +35,11 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Processes: `cwd` and `env` options for `ox.run` / `ox.spawn` / `ox.exec` (QML `Process.workingDirectory/environment`)
 - [x] `ox.watch` on inotify instead of 1 s stat polling (QML `FileView.watchChanges`)
 - [x] `ox.fetch(url, opts, fn)`: HTTP via curl without blocking (QML `XMLHttpRequest`)
-- [ ] Touch input: map wl_touch to click / drag handlers
+- [x] Touch input: first finger → click / drag (compiles; UNTESTED — no virtual touch device in nested niri)
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)
 - Push the repo / publish anything
 - polkit agent on the real system bus (`oxshell -p examples/polkit`, then `pkexec true`)
+- Touch screen check (tap = click, drag = drag handlers)
 - Multi-monitor check (nested niri has one output); backlight `set`; `connect_wifi` on a real network

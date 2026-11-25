@@ -204,6 +204,9 @@ pub struct App {
     pub images: Rc<RefCell<Images>>,
     pointer: Option<wl_pointer::WlPointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    touch: Option<smithay_client_toolkit::reexports::client::protocol::wl_touch::WlTouch>,
+    /// the touch point acting as the pointer: (id, surface, last position)
+    touch_primary: Option<(i32, wl_surface::WlSurface, (f32, f32))>,
     kb_focus: Option<wl_surface::WlSurface>,
     mods: Modifiers,
     scroll_acc: f64,
@@ -285,6 +288,8 @@ impl App {
             images: Rc::new(RefCell::new(Images::new())),
             pointer: None,
             keyboard: None,
+            touch: None,
+            touch_primary: None,
             kb_focus: None,
             mods: Modifiers::default(),
             scroll_acc: 0.0,
@@ -1802,6 +1807,9 @@ impl SeatHandler for App {
                 )
                 .ok();
         }
+        if cap == Capability::Touch && self.touch.is_none() {
+            self.touch = self.seat_state.get_touch(qh, &seat).ok();
+        }
         if cap == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
         }
@@ -1811,6 +1819,12 @@ impl SeatHandler for App {
             if let Some(k) = self.keyboard.take() {
                 k.release();
             }
+        }
+        if cap == Capability::Touch {
+            if let Some(t) = self.touch.take() {
+                t.release();
+            }
+            self.touch_primary = None;
         }
         if cap == Capability::Pointer {
             // the cursor-shape device belongs to the old pointer
@@ -2021,6 +2035,101 @@ impl PointerHandler for App {
                         self.fire(i, "wheel", v);
                     }
                 }
+            }
+        }
+    }
+}
+
+// Touch: the first finger acts like a left-button pointer (tap = click,
+// moving = drag); other fingers are ignored.
+impl smithay_client_toolkit::seat::touch::TouchHandler for App {
+    fn down(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &smithay_client_toolkit::reexports::client::protocol::wl_touch::WlTouch,
+        serial: u32,
+        _: u32,
+        surface: wl_surface::WlSurface,
+        id: i32,
+        position: (f64, f64),
+    ) {
+        if self.touch_primary.is_some() {
+            return;
+        }
+        let Some(i) = self.panel_of(&surface) else { return };
+        let pos = (position.0 as f32, position.1 as f32);
+        self.touch_primary = Some((id, surface.clone(), pos));
+        self.last_serial = Some(serial);
+        self.last_input = Some(surface.clone());
+        self.last_click = Some((0x110, Instant::now(), pos, 1));
+        self.panels[i].mouse = Some(pos);
+        self.panels[i].down = true;
+        self.panels[i].dirty = true;
+        let t = self.panels[i]
+            .areas
+            .iter()
+            .rev()
+            .filter(|a| a.contains(pos.0, pos.1))
+            .filter_map(|a| self.lua.registry_value::<Table>(&a.handlers).ok())
+            .find(|t| t.contains_key("drag").unwrap_or(false));
+        if let Some(t) = t {
+            if let Ok(f) = t.get::<Function>("drag") {
+                self.call(&f, (pos.0, pos.1));
+            }
+            self.grab = Some((surface.clone(), t));
+        }
+        let v = Value::String(self.lua.create_string("left").unwrap());
+        if !self.fire(i, "click", v) {
+            let v = Value::String(self.lua.create_string("left").unwrap());
+            self.fire(i, "background", v);
+        }
+    }
+
+    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &smithay_client_toolkit::reexports::client::protocol::wl_touch::WlTouch, _: u32, _: u32, id: i32) {
+        let Some((tid, surface, pos)) = self.touch_primary.clone() else { return };
+        if tid != id {
+            return;
+        }
+        self.touch_primary = None;
+        self.end_grab(Some(pos));
+        if let Some(i) = self.panel_of(&surface) {
+            self.panels[i].down = false;
+            self.panels[i].mouse = None; // no hover after the finger lifts
+            self.panels[i].dirty = true;
+        }
+    }
+
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &smithay_client_toolkit::reexports::client::protocol::wl_touch::WlTouch, _: u32, id: i32, position: (f64, f64)) {
+        let Some((tid, surface, _)) = self.touch_primary.clone() else { return };
+        if tid != id {
+            return;
+        }
+        let pos = (position.0 as f32, position.1 as f32);
+        self.touch_primary = Some((tid, surface.clone(), pos));
+        if let Some(i) = self.panel_of(&surface) {
+            self.panels[i].mouse = Some(pos);
+            self.panels[i].dirty = true;
+        }
+        let drag = match &self.grab {
+            Some((s, t)) if *s == surface => t.get::<Option<Function>>("drag").ok().flatten(),
+            _ => None,
+        };
+        if let Some(f) = drag {
+            self.call(&f, (pos.0, pos.1));
+        }
+    }
+
+    fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &smithay_client_toolkit::reexports::client::protocol::wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
+    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &smithay_client_toolkit::reexports::client::protocol::wl_touch::WlTouch, _: i32, _: f64) {}
+
+    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &smithay_client_toolkit::reexports::client::protocol::wl_touch::WlTouch) {
+        if let Some((_, surface, _)) = self.touch_primary.take() {
+            self.end_grab(None);
+            if let Some(i) = self.panel_of(&surface) {
+                self.panels[i].down = false;
+                self.panels[i].mouse = None;
+                self.panels[i].dirty = true;
             }
         }
     }

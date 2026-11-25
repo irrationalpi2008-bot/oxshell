@@ -135,7 +135,8 @@ Areas added later win (per handler name: an area without `wheel` doesn't block
 the wheel for areas below it). Parts of an area outside the current `ui:clip`
 take no input.
 
-Area handlers (x, y are panel-local logical coordinates):
+Area handlers (x, y are panel-local logical coordinates; on touch screens
+the first finger acts as the left button: tap = `click`, moving = `drag`):
 
 | handler | fires |
 |---|---|

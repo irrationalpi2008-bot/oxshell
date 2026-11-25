@@ -640,3 +640,10 @@ HTTP through curl in the background: method, headers, body (over stdin),
 timeout, JSON decoding; network errors vs HTTP status kept apart. Tested
 against a local python http.server: GET with header + JSON, 404, POST body
 with a newline, connection refused → error.
+
+## Touch input (untested)
+
+wl_touch: the first finger acts as the left button (tap → click with
+serial/grab like a press, moving → drag, lift → release; other fingers are
+ignored; cancel ends the grab). Compiles and pointer input still works, but
+there is no virtual touch device in the nested compositor to test it with.

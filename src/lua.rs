@@ -124,6 +124,8 @@ pub struct Host {
     pub watch_toplevels: bool,
     /// ox.idle handler tables by id
     pub idle_handlers: HashMap<u64, RegistryKey>,
+    /// greetd connection (kept open: it holds the login session state)
+    pub greetd: crate::greetd::Conn,
 }
 
 impl Host {
@@ -152,6 +154,7 @@ impl Host {
             toplevels: serde_json::Value::Array(vec![]),
             watch_toplevels: false,
             idle_handlers: HashMap::new(),
+            greetd: Default::default(),
         }
     }
     fn id(&mut self) -> u64 {
@@ -555,6 +558,7 @@ const LIBS: &[(&str, &str)] = &[
     ("ox.bluetooth", include_str!("lib/bluetooth.lua")),
     ("ox.network", include_str!("lib/network.lua")),
     ("ox.audio", include_str!("lib/audio.lua")),
+    ("ox.greeter", include_str!("lib/greeter.lua")),
 ];
 
 pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
@@ -783,6 +787,23 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 let args = match r {
                     Ok(s) => serde_json::json!([s, null]),
                     Err(e) => serde_json::json!([null, e.to_string()]),
+                };
+                let _ = tx.send(Msg::Callback(id, args));
+            });
+            Ok(id)
+        })?,
+    )?;
+    // ox.greetd(request_table, fn(reply, err)): one greetd IPC request (see ox.greeter)
+    ox.set(
+        "greetd",
+        lua.create_function(|lua, (req, f): (Value, Option<Function>)| {
+            let req: serde_json::Value = lua.from_value(req)?;
+            let id = register_callback(lua, f, false)?;
+            let (tx, conn) = { let h = host(lua); (h.tx.clone(), h.greetd.clone()) };
+            thread(move || {
+                let args = match crate::greetd::request(&conn, &req) {
+                    Ok(v) => serde_json::json!([v, null]),
+                    Err(e) => serde_json::json!([null, e]),
                 };
                 let _ = tx.send(Msg::Callback(id, args));
             });

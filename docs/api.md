@@ -344,6 +344,21 @@ Uses `ext-session-lock-v1`; one surface per output (including hotplugged
 ones). PAM service: `/etc/pam.d/oxshell` if present, else `swaylock`, else
 `login`. Hot reload and quit are refused while locked, and `ox.unlock()` before the compositor confirms the lock is applied as soon as it does — oxshell never exits with the session locked on its own.
 
+## greetd greeter
+
+```lua
+ox.greetd(request, function(reply, err) end)  -- raw greetd IPC ($GREETD_SOCK), connection kept open
+local G = require("ox.greeter")               -- login flow on top of it:
+G.cmd, G.env = { "niri-session" }, { "XDG_SESSION_TYPE=wayland" }  -- start automatically when authenticated
+G.login(user)  G.answer(text)  G.start(cmd, env)  G.cancel()
+-- G.state: idle | prompt | busy | authenticated | starting | started | error
+-- G.prompt, G.secret, G.messages {kind, text}, G.error      events: ox.on("greeter", fn(G))
+```
+
+Requests are greetd's JSON (`{type = "create_session", username = ...}` etc.).
+`examples/greeter` is a complete greeter; its header shows the greetd and
+niri configuration to run it.
+
 ## Built-in modules
 
 ```lua

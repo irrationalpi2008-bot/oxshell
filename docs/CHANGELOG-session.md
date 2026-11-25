@@ -279,3 +279,16 @@ long-running `pactl subscribe`; device/server events re-read everything
 250 ms) — playback produces ~1 stream event/s. Parser unit test from real
 `pactl -f json` output; read-only live check against the real PipeWire
 (PULSE_SERVER pointed at it, no set calls).
+
+## greetd greeter
+
+- `ox.greetd(req, fn(reply, err))`: greetd IPC (u32 length + JSON) on a
+  worker thread over one persistent connection (`src/greetd.rs`, unit test
+  with a fake server thread).
+- `require("ox.greeter")`: login state machine (prompts, info/error messages
+  auto-acknowledged, auto start_session with G.cmd/G.env, cancel on error).
+- examples/greeter: full-screen greeter (user + password fields, PAM
+  messages, clock). Tested nested against a fake greetd (python, in the
+  sandbox): password typed before the prompt, wrong password → error and
+  cleared field, retry → success → `start_session` with the configured
+  command/env → greeter exits. No PAM involved.

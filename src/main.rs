@@ -1,6 +1,7 @@
 mod app;
 mod extras;
 mod frame;
+mod greetd;
 mod image;
 mod ipc;
 mod lua;

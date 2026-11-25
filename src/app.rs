@@ -41,6 +41,17 @@ use smithay_client_toolkit::reexports::protocols::wp::{
     fractional_scale::v1::client::{wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, wp_fractional_scale_v1},
     viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
 };
+use smithay_client_toolkit::reexports::protocols::ext::idle_notify::v1::client::{
+    ext_idle_notification_v1::ExtIdleNotificationV1, ext_idle_notifier_v1::ExtIdleNotifierV1,
+};
+use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::{
+    wp_cursor_shape_device_v1::{Shape as CursorShape, WpCursorShapeDeviceV1},
+    wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
+};
+use smithay_client_toolkit::reexports::protocols::wp::idle_inhibit::zv1::client::{
+    zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
+};
+use smithay_client_toolkit::reexports::protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -104,6 +115,7 @@ struct Panel {
     bufs: Vec<PanelBuf>,
     /// when both buffers were first found held by the compositor
     busy_since: Option<Instant>,
+    inhibitor: Option<ZwpIdleInhibitorV1>,
 }
 
 struct PanelBuf {
@@ -114,6 +126,9 @@ struct PanelBuf {
 
 impl Drop for Panel {
     fn drop(&mut self) {
+        if let Some(i) = self.inhibitor.take() {
+            i.destroy();
+        }
         if let Some((f, vp)) = self.frac.take() {
             vp.destroy();
             f.destroy();
@@ -156,6 +171,8 @@ impl Dispatch2<wp_fractional_scale_v1::WpFractionalScaleV1, App> for FracData {
     }
 }
 
+type ExtIdleNotification = ExtIdleNotificationV1;
+
 pub struct App {
     pub lua: Lua,
     registry_state: RegistryState,
@@ -196,6 +213,14 @@ pub struct App {
     last_serial: Option<u32>,
     /// surface that received the latest pointer button press
     last_input: Option<wl_surface::WlSurface>,
+    pub toplevels: crate::extras::Toplevels,
+    idle_mgr: Option<ExtIdleNotifierV1>,
+    idles: HashMap<u64, ExtIdleNotification>,
+    inhibit_mgr: Option<ZwpIdleInhibitManagerV1>,
+    cursor_mgr: Option<WpCursorShapeManagerV1>,
+    cursor_dev: Option<WpCursorShapeDeviceV1>,
+    /// shape last set and the pointer-enter serial it needs
+    cursor: (Option<CursorShape>, u32),
     /// OXSHELL_STATS counters: surface commits, damaged bytes, draw() calls
     pub stats: Stats,
 }
@@ -251,6 +276,16 @@ impl App {
             seat: None,
             last_serial: None,
             last_input: None,
+            toplevels: crate::extras::Toplevels {
+                mgr: globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(qh, 1..=3, crate::extras::TopMgr).ok(),
+                list: vec![],
+            },
+            idle_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
+            idles: HashMap::new(),
+            inhibit_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
+            cursor_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
+            cursor_dev: None,
+            cursor: (None, 0),
             stats: Stats::default(),
         })
     }
@@ -359,6 +394,7 @@ impl App {
             prev_geom: (0, 0, 0.0),
             bufs: vec![],
             busy_since: None,
+            inhibitor: None,
         }
     }
 
@@ -621,6 +657,23 @@ impl App {
                     Cmd::Unlock => self.do_unlock(),
                     Cmd::Quit => self.quit(),
                     Cmd::Reload => self.reload = true,
+                    Cmd::WatchToplevels => self.toplevels_changed(),
+                    Cmd::ToplevelAction(id, a) => self.toplevel_action(id, &a),
+                    Cmd::Idle(id, ms) => {
+                        if let (Some(m), Some(seat)) = (self.idle_mgr.as_ref(), self.seat.as_ref()) {
+                            let n = m.get_idle_notification(ms, seat, &self.qh, crate::extras::IdleData(id));
+                            if let Some(old) = self.idles.insert(id, n) {
+                                old.destroy();
+                            }
+                        } else {
+                            eprintln!("oxshell: ox.idle: compositor has no ext-idle-notify (or no seat yet)");
+                        }
+                    }
+                    Cmd::IdleCancel(id) => {
+                        if let Some(n) = self.idles.remove(&id) {
+                            n.destroy();
+                        }
+                    }
                 }
             }
         }
@@ -657,6 +710,19 @@ impl App {
                 let o = p.spec.opts.borrow();
                 if !o.lazy && !o.reactive {
                     p.dirty = true;
+                }
+            }
+        }
+        // idle inhibitors follow panel:inhibit_idle()
+        for p in &mut self.panels {
+            let want = p.spec.inhibit.get() && p.configured;
+            if want && p.inhibitor.is_none() {
+                if let Some(m) = self.inhibit_mgr.as_ref() {
+                    p.inhibitor = Some(m.create_inhibitor(p.layer.wl(), &self.qh, NoEvents));
+                }
+            } else if !want {
+                if let Some(i) = p.inhibitor.take() {
+                    i.destroy();
                 }
             }
         }
@@ -1060,6 +1126,104 @@ impl LayerShellHandler for App {
 }
 
 impl App {
+    /// Report the toplevel list to Lua (if it asked) after a `done` / close.
+    pub fn toplevels_changed(&mut self) {
+        let list: Vec<serde_json::Value> = self
+            .toplevels
+            .list
+            .iter()
+            .filter(|t| t.ready)
+            .map(|t| {
+                serde_json::json!({
+                    "id": t.id, "title": t.title, "app_id": t.app_id,
+                    "activated": t.activated, "maximized": t.maximized,
+                    "minimized": t.minimized, "fullscreen": t.fullscreen,
+                    "outputs": t.outputs.iter().map(|o| self.output_name(o)).collect::<Vec<_>>(),
+                    "parent": t.parent,
+                })
+            })
+            .collect();
+        let watching = match self.lua.app_data_mut::<Host>() {
+            Some(mut h) => {
+                h.toplevels = serde_json::Value::Array(list.clone());
+                h.watch_toplevels
+            }
+            None => false,
+        };
+        if watching {
+            self.emit("toplevels", serde_json::Value::Array(list));
+        }
+    }
+
+    fn toplevel_action(&mut self, id: u64, action: &str) {
+        let seat = self.seat.clone();
+        let Some(t) = self.toplevels.get(id) else { return };
+        let Some(h) = t.handle.as_ref() else { return };
+        match action {
+            "activate" | "focus" => {
+                if let Some(seat) = seat.as_ref() {
+                    h.activate(seat);
+                }
+            }
+            "close" => h.close(),
+            "minimize" => h.set_minimized(),
+            "unminimize" => h.unset_minimized(),
+            "maximize" => h.set_maximized(),
+            "unmaximize" => h.unset_maximized(),
+            "fullscreen" => h.set_fullscreen(None),
+            "unfullscreen" => h.unset_fullscreen(),
+            other => eprintln!("oxshell: ox.toplevel: unknown action '{other}'"),
+        }
+    }
+
+    pub fn idle_event(&mut self, id: u64, which: &str) {
+        let f: Option<Function> = self.lua.app_data_ref::<Host>().and_then(|h| {
+            let t: Table = self.lua.registry_value(h.idle_handlers.get(&id)?).ok()?;
+            t.get::<Option<Function>>(which).ok().flatten()
+        });
+        if let Some(f) = f {
+            self.call(&f, ());
+        }
+    }
+
+    /// Pointer cursor: "pointer" (hand) over areas with click/drag handlers or
+    /// the area's own `cursor = "text" | "pointer" | "default" | ...`.
+    fn update_cursor(&mut self, i: usize) {
+        let Some(mgr) = self.cursor_mgr.as_ref() else { return };
+        let Some(ptr) = self.pointer.as_ref() else { return };
+        let dev = self.cursor_dev.get_or_insert_with(|| mgr.get_pointer(ptr, &self.qh, NoEvents)).clone();
+        let shape = match self.panels[i].mouse {
+            None => CursorShape::Default,
+            Some((mx, my)) => {
+                let t = self.panels[i]
+                    .areas
+                    .iter()
+                    .rev()
+                    .filter(|a| a.contains(mx, my))
+                    .filter_map(|a| self.lua.registry_value::<Table>(&a.handlers).ok())
+                    .find(|t| ["click", "drag", "cursor"].iter().any(|k| t.contains_key(*k).unwrap_or(false)));
+                match t {
+                    None => CursorShape::Default,
+                    Some(t) => match t.get::<Option<String>>("cursor").ok().flatten().as_deref() {
+                        Some("text") => CursorShape::Text,
+                        Some("default") => CursorShape::Default,
+                        Some("grab") => CursorShape::Grab,
+                        Some("move") => CursorShape::Move,
+                        Some("crosshair") => CursorShape::Crosshair,
+                        Some("not-allowed") => CursorShape::NotAllowed,
+                        Some("ew-resize") => CursorShape::EwResize,
+                        Some("ns-resize") => CursorShape::NsResize,
+                        _ => CursorShape::Pointer,
+                    },
+                }
+            }
+        };
+        if self.cursor.0 != Some(shape) {
+            dev.set_shape(self.cursor.1, shape);
+            self.cursor.0 = Some(shape);
+        }
+    }
+
     fn closed_by_compositor(&mut self, s: &wl_surface::WlSurface) {
         let Some(i) = self.panel_of(s) else { return };
         let spec = self.panels[i].spec.clone();
@@ -1278,8 +1442,12 @@ impl PointerHandler for App {
             let pos = (ev.position.0 as f32, ev.position.1 as f32);
             match ev.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                    if let PointerEventKind::Enter { serial } = ev.kind {
+                        self.cursor = (None, serial);
+                    }
                     self.panels[i].mouse = Some(pos);
                     self.panels[i].dirty = true;
+                    self.update_cursor(i);
                     let drag = match &self.grab {
                         Some((s, t)) if *s == ev.surface => t.get::<Option<Function>>("drag").ok().flatten(),
                         _ => None,

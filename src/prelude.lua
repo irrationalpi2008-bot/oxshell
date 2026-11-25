@@ -621,6 +621,7 @@ function ox.textfield(ui, x, y, w, h, st, o)
   if focused then ui:rect(tx + cx, ty, 1, lh, o.accent or ox.theme.accent) end
   ui:pop_clip()
   ui:area(x, y, w, h, {
+    cursor = "text",
     click = function() if o.on_click then o.on_click() end end,
     drag = function(mx) st._px = mx; if not st._dragging then st._dragging = true; st._press = true end end,
     release = function() st._dragging = nil; st._anchor = nil end,

@@ -126,6 +126,11 @@ Area handlers (x, y are panel-local logical coordinates):
 | `release(x, y)` | end of a drag (x, y nil if the pointer left the surface) |
 | `background(button, x, y)` | clicks that hit no `click` handler |
 
+Areas with `click` or `drag` show a hand cursor; set `cursor = "text" |
+"pointer" | "default" | "grab" | "move" | "crosshair" | "not-allowed" |
+"ew-resize" | "ns-resize"` in the handler table to choose
+(wp-cursor-shape-v1; compositors without it keep their default cursor).
+
 ## Layout helpers (prelude)
 
 ```lua
@@ -243,6 +248,25 @@ ox.popup_margin{ x, w, screen_w, bar_h, bottom, gap } -> { anchor, margin }
 since start (commits, bytes repainted and sent as damage, `draw()` calls;
 updated on each commit) and current RSS. `OXSHELL_STATS=1` prints the same
 counters to stderr every 10 s.
+
+## Windows of other apps, idle
+
+```lua
+ox.toplevels() -> { {id, title, app_id, activated, maximized, minimized, fullscreen,
+                     outputs = {names}, parent}... }
+ox.on("toplevels", function(list) end)     -- after any change (first ox.toplevels() call enables it)
+ox.toplevel(id, "activate" | "close" | "minimize" | "unminimize" | "maximize" | "unmaximize"
+                | "fullscreen" | "unfullscreen")
+
+local id = ox.idle(ms, { idle = function() end, resume = function() end })  -- user idle for ms
+ox.idle_cancel(id)
+panel:inhibit_idle(true | false)           -- no idling while this panel is visible
+```
+
+Toplevels use wlr-foreign-toplevel-management (niri, Hyprland, sway, labwc…),
+so a taskbar works the same on every such compositor. `ox.idle` uses
+ext-idle-notify-v1 and respects inhibitors (video players, `inhibit_idle`).
+`examples/taskbar` is a window list bar.
 
 ## Events
 

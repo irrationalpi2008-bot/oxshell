@@ -252,3 +252,20 @@ keys, not an oxshell issue as far as I can tell.
 - Found while testing: in a nested niri, wtype key releases sometimes arrive
   late (alacritty repeats the same way), so contrib/nested.sh now sets
   `repeat-delay 3000`.
+
+## Toplevels, idle, cursors
+
+- `ox.toplevels()` / `ox.on("toplevels")` / `ox.toplevel(id, action)` over
+  wlr-foreign-toplevel-management (title, app_id, states, outputs, parent;
+  activate/close/minimize/maximize/fullscreen). Data is kept from startup; Lua
+  events start with the first `ox.toplevels()` call.
+- `ox.idle(ms, {idle, resume})` / `ox.idle_cancel` (ext-idle-notify-v1) and
+  `panel:inhibit_idle(bool)` (idle-inhibit-unstable-v1).
+- Cursor shapes (wp-cursor-shape-v1): hand over click/drag areas, `cursor =`
+  per area, text cursor in `ox.textfield`. Before this oxshell never set a
+  cursor (whatever the last surface left was shown).
+- examples/taskbar: window buttons (click focus / minimize, middle-click
+  close, wheel), caffeine toggle, idle indicator.
+- Tested nested: list + events with two alacritty windows, activate and close
+  through buttons, idle fires after 1.5 s and resumes on pointer motion, no
+  idle while an inhibiting panel is shown, hand/arrow cursors (grim -c).

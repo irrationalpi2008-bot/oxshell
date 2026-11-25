@@ -1,4 +1,5 @@
 mod app;
+mod extras;
 mod frame;
 mod image;
 mod ipc;

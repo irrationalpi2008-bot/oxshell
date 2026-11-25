@@ -25,6 +25,10 @@ pub enum Cmd {
     Unlock,
     Quit,
     Reload,
+    WatchToplevels,
+    ToplevelAction(u64, String),
+    Idle(u64, u32),
+    IdleCancel(u64),
 }
 
 pub enum Msg {
@@ -89,6 +93,8 @@ pub struct Spec {
     pub visible: Cell<bool>,
     /// windows/popups: called when the compositor closes / dismisses them
     pub on_close: RefCell<Option<RegistryKey>>,
+    /// keep the screen awake while this panel is visible (idle inhibitor)
+    pub inhibit: Cell<bool>,
 }
 
 struct Proc {
@@ -113,6 +119,11 @@ pub struct Host {
     sockets: HashMap<u64, std::os::unix::net::UnixStream>,
     /// mirror of App's render counters, for ox.stats()
     pub stats: crate::app::Stats,
+    /// latest foreign-toplevel list (JSON array), and whether Lua asked for it
+    pub toplevels: serde_json::Value,
+    pub watch_toplevels: bool,
+    /// ox.idle handler tables by id
+    pub idle_handlers: HashMap<u64, RegistryKey>,
 }
 
 impl Host {
@@ -138,6 +149,9 @@ impl Host {
             callbacks: HashMap::new(),
             sockets: HashMap::new(),
             stats: Default::default(),
+            toplevels: serde_json::Value::Array(vec![]),
+            watch_toplevels: false,
+            idle_handlers: HashMap::new(),
         }
     }
     fn id(&mut self) -> u64 {
@@ -496,6 +510,11 @@ impl UserData for PanelRef {
             host(lua).cmds.push(Cmd::Redraw(this.0.id));
             Ok(())
         });
+        // keep the screen from idling (blanking / locking) while shown
+        m.add_method("inhibit_idle", |_, this, on: Option<bool>| {
+            this.0.inhibit.set(on.unwrap_or(true));
+            Ok(())
+        });
     }
 }
 
@@ -557,6 +576,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 opts: RefCell::new(opts),
                 visible: Cell::new(visible),
                 on_close: RefCell::new(None),
+                inhibit: Cell::new(false),
             });
             host(lua).cmds.push(Cmd::Panel(spec.clone()));
             Ok(PanelRef(spec))
@@ -612,11 +632,58 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             opts: RefCell::new(opts),
             visible: Cell::new(visible),
             on_close: RefCell::new(on_close),
+            inhibit: Cell::new(false),
         });
         host(lua).cmds.push(Cmd::Panel(spec.clone()));
         Ok(PanelRef(spec))
     }
     ox.set("window", lua.create_function(|lua, t: Table| make(lua, t, Kind::Window))?)?;
+    // ox.toplevels() -> {{id, title, app_id, activated, maximized, minimized, fullscreen,
+    //                     outputs, parent}...}; also enables ox.on("toplevels", fn(list))
+    ox.set(
+        "toplevels",
+        lua.create_function(|lua, ()| {
+            let v = {
+                let mut h = host(lua);
+                if !h.watch_toplevels {
+                    h.watch_toplevels = true;
+                    h.cmds.push(Cmd::WatchToplevels);
+                }
+                h.toplevels.clone()
+            };
+            lua.to_value(&v)
+        })?,
+    )?;
+    // ox.toplevel(id, "activate" | "close" | "minimize" | "unminimize" | "maximize"
+    //                 | "unmaximize" | "fullscreen" | "unfullscreen")
+    ox.set(
+        "toplevel",
+        lua.create_function(|lua, (id, action): (u64, String)| {
+            host(lua).cmds.push(Cmd::ToplevelAction(id, action));
+            Ok(())
+        })?,
+    )?;
+    // ox.idle(ms, {idle = fn(), resume = fn()}) -> id   (ext-idle-notify; respects inhibitors)
+    ox.set(
+        "idle",
+        lua.create_function(|lua, (ms, t): (u32, Table)| {
+            let key = lua.create_registry_value(t)?;
+            let mut h = host(lua);
+            let id = h.id();
+            h.idle_handlers.insert(id, key);
+            h.cmds.push(Cmd::Idle(id, ms));
+            Ok(id)
+        })?,
+    )?;
+    ox.set(
+        "idle_cancel",
+        lua.create_function(|lua, id: u64| {
+            let mut h = host(lua);
+            h.idle_handlers.remove(&id);
+            h.cmds.push(Cmd::IdleCancel(id));
+            Ok(())
+        })?,
+    )?;
     ox.set("popup", lua.create_function(|lua, t: Table| make(lua, t, Kind::Popup))?)?;
     ox.set("timer", lua.create_function(|lua, (ms, f): (u64, Function)| timer(lua, ms, f, false, false))?)?;
     ox.set(
@@ -905,6 +972,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 opts: RefCell::new(opts),
                 visible: Cell::new(true),
                 on_close: RefCell::new(None),
+                inhibit: Cell::new(false),
             });
             host(lua).cmds.push(Cmd::Lock(spec));
             Ok(())

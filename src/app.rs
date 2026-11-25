@@ -1244,6 +1244,17 @@ impl App {
                     self.call(&f, a);
                 }
             }
+            Msg::Dropped(cb, data, mime, x, y) => {
+                if let Some((f, _)) = lua::callback_msg(&self.lua, cb, &serde_json::Value::Null) {
+                    let args = match data {
+                        Ok(b) => self.lua.create_string(&b).map(|s| (Value::String(s), mime, x, y)),
+                        Err(e) => self.lua.create_string(&e).map(|s| (Value::Nil, String::from_utf8_lossy(s.as_bytes().as_ref()).into_owned(), x, y)),
+                    };
+                    if let Ok(a) = args {
+                        self.call(&f, a);
+                    }
+                }
+            }
             Msg::DndFinish(id) => {
                 if let Some(o) = self.dnd.finishing.remove(&id) {
                     o.finish();
@@ -1703,36 +1714,32 @@ impl App {
 
     pub fn dnd_drop(&mut self) {
         let Some(mut c) = self.dnd.cur.take() else { return };
-        let i = self.panel_of(&c.surface);
-        let (Some(i), Some(mime), Some(offer)) = (i, c.accepted.clone(), c.offer.take()) else {
-            if let Some(o) = c.offer.take() {
-                o.destroy();
-            }
-            return;
+        let Some(offer) = c.offer.take() else { return };
+        let id = crate::dnd::oid(&offer);
+        let discard = |app: &mut App, offer: WlDataOffer| {
+            app.dnd.offers.remove(&id);
+            offer.destroy();
         };
+        let (Some(i), Some(mime)) = (self.panel_of(&c.surface), c.accepted.clone()) else { return discard(self, offer) };
         self.panels[i].dirty = true;
-        let Some((f, _)) = self.dnd_area(i, c.x as f32, c.y as f32) else { offer.destroy(); return };
-        let Ok(cb) = lua::register_callback(&self.lua, Some(f), false) else { offer.destroy(); return };
-        let Some(tx) = self.lua.app_data_ref::<Host>().map(|h| h.tx.clone()) else { return };
+        let Some((f, _)) = self.dnd_area(i, c.x as f32, c.y as f32) else { return discard(self, offer) };
+        let Some(tx) = self.lua.app_data_ref::<Host>().map(|h| h.tx.clone()) else { return discard(self, offer) };
+        let Ok(cb) = lua::register_callback(&self.lua, Some(f), false) else { return discard(self, offer) };
         let mut fds = [0i32; 2];
         // SAFETY: plain pipe creation; both ends are owned right below
         if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-            offer.destroy();
-            return;
+            lua::forget_callback(&self.lua, cb);
+            return discard(self, offer);
         }
         use std::os::fd::{AsFd, FromRawFd, OwnedFd};
         let (r, w) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
         offer.receive(mime.clone(), w.as_fd());
         drop(w);
-        let id = crate::dnd::oid(&offer);
         self.dnd.finishing.insert(id, offer);
         let (x, y) = (c.x, c.y);
         let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
-            let args = match crate::clipboard::read_all(r) {
-                Ok(b) => serde_json::json!([String::from_utf8_lossy(&b), mime, x, y]),
-                Err(e) => serde_json::json!([null, e, x, y]),
-            };
-            let _ = tx.send(Msg::Callback(cb, args));
+            // raw bytes: images and other binary types arrive intact
+            let _ = tx.send(Msg::Dropped(cb, crate::clipboard::read_all(r), mime, x, y));
             let _ = tx.send(Msg::DndFinish(id));
         });
     }
@@ -1751,6 +1758,11 @@ impl App {
         if data.is_empty() {
             return fail(self, "nothing to drag");
         }
+        // one drag per press: a `drag` handler may call ox.drag on several motion events before the
+        // command queue runs; only the first starts a drag (the pointer grab ends with it)
+        if self.grab.is_none() {
+            return fail(self, "a drag is already running for this press");
+        }
         if let Some(old) = self.dnd.src.take() {
             old.src.destroy();
         }
@@ -1761,8 +1773,8 @@ impl App {
         use smithay_client_toolkit::reexports::client::protocol::wl_data_device_manager::DndAction;
         src.set_actions(DndAction::Copy | DndAction::Move);
         dev.start_drag(Some(&src), &surf, None, serial);
-        // the compositor owns the pointer now: our own drag handlers end here
-        self.grab = None;
+        // the compositor owns the pointer now: our own drag handlers end here (release runs)
+        self.end_grab(None);
         self.dnd.src = Some(crate::dnd::Source { src, data: std::sync::Arc::new(data.into_iter().collect()), cb, action: "none" });
     }
 

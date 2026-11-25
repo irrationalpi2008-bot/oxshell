@@ -34,6 +34,7 @@ local function expire(n)
   if timers[n.id] then ox.cancel(timers[n.id]) end
   timers[n.id] = nil
   if n.urgency == 2 or n.resident then return end   -- critical / resident stay until dismissed
+  if n.timeout == 0 then return end                  -- the spec's "never expire"
   local ms = (n.timeout and n.timeout > 0) and n.timeout or o.timeout
   timers[n.id] = ox.timer(ms, function()
     timers[n.id] = nil
@@ -61,6 +62,7 @@ function N._on_notification(n)
     while #N.popups > o.popups do
       local old = table.remove(N.popups)
       if timers[old.id] then ox.cancel(timers[old.id]); timers[old.id] = nil end
+      if old.transient then ox.services.notification_closed(old.id, 1) end   -- not in the history either
     end
     expire(n)
   end
@@ -83,6 +85,9 @@ function N.dismiss(id)
 end
 function N.invoke(id, key)
   ox.services.notification_action(id, key or "default")
+  -- resident notifications stay after an action (spec); everything else is done
+  for _, it in ipairs(N.history) do if it.id == id and it.resident then unpop(id); changed(); return end end
+  for _, it in ipairs(N.popups) do if it.id == id and it.resident then unpop(id); changed(); return end end
   N.dismiss(id)
 end
 function N.clear()
@@ -96,7 +101,14 @@ function N.set_dnd(v)
   N.dnd = v
   if v then
     -- going quiet hides what is showing (critical ones too when "all")
-    remove_from(N.popups, function(p) return v == "all" or p.urgency ~= 2 end)
+    remove_from(N.popups, function(p)
+      local drop = v == "all" or p.urgency ~= 2
+      if drop then
+        if timers[p.id] then ox.cancel(timers[p.id]); timers[p.id] = nil end
+        if p.transient then ox.services.notification_closed(p.id, 1) end
+      end
+      return drop
+    end)
   end
   changed()
 end

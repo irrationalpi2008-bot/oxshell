@@ -55,6 +55,8 @@ pub enum Msg {
     Callback(u64, serde_json::Value),
     /// a dropped offer's data has been read: finish and destroy it
     DndFinish(u64),
+    /// drop data for a registered Lua callback: (callback, bytes or error, mime, x, y)
+    Dropped(u64, Result<Vec<u8>, String>, String, f64, f64),
 }
 
 #[derive(Clone, Debug)]
@@ -5352,6 +5354,21 @@ Sub
             N.invoke(31, "open"); assert(invoked[1] == "31:open" and closed[#closed] == "31:2")
             handlers["notification-close"]({ id = 30 }); for _, it in ipairs(N.history) do assert(it.id ~= 30) end
             N.clear(); assert(#N.history == 0 and #N.popups == 0 and next(reps) == nil)
+            -- review fixes: timeout 0 never expires; evicted / silenced transient popups are closed;
+            -- resident notifications stay after an action
+            N.set_dnd(false); closed = {}
+            note({ id = 40, app = "a", summary = "sticky", timeout = 0 }); run(); assert(N.popups[1].id == 40, "timeout 0 stays")
+            note({ id = 41, app = "a", summary = "t1", transient = true })
+            note({ id = 42, app = "a", summary = "x" })   -- popups = 2: evicts the oldest (40), then 41 next
+            note({ id = 43, app = "a", summary = "y" })
+            local c41 = false; for _, c in ipairs(closed) do if c == "41:1" then c41 = true end end
+            assert(c41, "an evicted transient popup is closed: " .. table.concat(closed, ","))
+            note({ id = 44, app = "a", summary = "t2", transient = true })
+            N.set_dnd(true); local c44 = false; for _, c in ipairs(closed) do if c == "44:1" then c44 = true end end
+            assert(c44 and next(reps) == nil, "silencing closes transient popups and stops their timers")
+            N.set_dnd(false)
+            note({ id = 45, app = "a", summary = "res", resident = true })
+            N.invoke(45, "default"); assert(N.history[1].id == 45, "resident stays after an action")
             "##,
         )
         .exec()

@@ -152,8 +152,14 @@ fn main() {
             for i in 1..=steps {
                 let t = i as f64 / steps as f64;
                 mv(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
-                flush(&mut q);
+                // no roundtrip per step (a compositor-owned drag-and-drop grab answers slowly): send and
+                // pace like a real pointer
+                let _ = q.flush();
+                std::thread::sleep(std::time::Duration::from_millis(12));
             }
+            // let the target's drag-and-drop accept reach the compositor before letting go
+            flush(&mut q);
+            std::thread::sleep(std::time::Duration::from_millis(250));
             btn(0x110, false);
             flush(&mut q);
         }

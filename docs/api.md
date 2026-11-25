@@ -341,7 +341,8 @@ so buttons on a page stay clickable.
 **Drag and drop (Wayland).** Any area can be a drop target (QML `DropArea`): `ui:area(x, y, w, h, { drop =
 fn(data, mime, x, y), drop_mimes = {"text/uri-list", …} })` — the first offered type in `drop_mimes` (default
 `text/uri-list` and plain text) is accepted while the pointer is over that area, and `drop` gets the data
-(`ox.uri_list_paths(data)` turns a file manager's `text/uri-list` into paths). `ui:drag() -> x, y, accepted, mimes`
+(`ox.uri_list_paths(data)` turns a file manager's `text/uri-list` into paths; data arrives as raw bytes, so
+`image/png` drops work too). Only the first `ox.drag` per press starts a drag. `ui:drag() -> x, y, accepted, mimes`
 is non-nil while something is dragged over the panel, for highlighting drop zones. To drag *out* of the shell
 (QML `Drag`), call `ox.drag(data | { [mime] = data, … }, fn(ok, action))` from an area's `drag` handler: the
 compositor takes over the pointer, other apps (or another oxshell panel) receive the data, and the callback

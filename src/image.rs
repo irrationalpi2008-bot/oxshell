@@ -27,13 +27,15 @@ pub struct Images {
     icon_paths: HashMap<String, Option<PathBuf>>,
     cover: Option<((String, u32, u32), Rc<Pixmap>)>,
     sizes: HashMap<String, Option<(u32, u32)>>,
-    /// decoded animations by (path, px), most recently used first (a few, byte-capped)
+    /// decoded animations by (path, px), most recently used first (byte-capped)
     anims: Vec<AnimEntry>,
+    /// sources known not to be animations (stills, unreadable): never decoded twice
+    not_anim: std::collections::HashSet<(String, u32)>,
     pub theme: String,
 }
 
-/// ((path, px), decoded animation or None for "not animated")
-type AnimEntry = ((String, u32), Option<Rc<Anim>>);
+/// ((path, px), decoded animation, last-use tick)
+type AnimEntry = ((String, u32), Rc<Anim>, u64);
 
 /// Frames of an animated image (GIF, animated WebP, APNG) and their delays in ms.
 pub struct Anim {
@@ -80,6 +82,7 @@ impl Images {
             cover: None,
             sizes: HashMap::new(),
             anims: vec![],
+            not_anim: Default::default(),
             theme: gtk_theme(),
         }
     }
@@ -246,31 +249,45 @@ impl Images {
     }
 
     /// The frames of an animated image file, scaled to fit `px` (None when it isn't animated or can't be
-    /// read). At most 4 animations / 48 MB stay decoded.
+    /// read). Up to 16 animations / 128 MB stay decoded; one drawn this frame or the last is never
+    /// evicted (no re-decoding every frame when many play at once).
     pub fn animation(&mut self, src: &str, px: u32) -> Option<Rc<Anim>> {
         let px = px.clamp(1, 1024);
         let key = (src.to_string(), px);
+        self.tick += 1;
+        let tick = self.tick;
         if let Some(i) = self.anims.iter().position(|e| e.0 == key) {
-            let e = self.anims.remove(i);
+            let mut e = self.anims.remove(i);
+            e.2 = tick;
             let r = e.1.clone();
             self.anims.insert(0, e);
-            return r;
+            return Some(r);
+        }
+        if self.not_anim.contains(&key) {
+            return None;
         }
         let path = crate::lua::expand(src.strip_prefix("file://").unwrap_or(src));
-        let a = load_anim(&path, px).map(Rc::new);
-        self.anims.insert(0, (key, a.clone()));
+        let Some(a) = load_anim(&path, px).map(Rc::new) else {
+            if self.not_anim.len() > 256 {
+                self.not_anim.clear();
+            }
+            self.not_anim.insert(key);
+            return None;
+        };
+        self.anims.insert(0, (key, a.clone(), tick));
         let mut bytes = 0usize;
+        let prev = self.prev_frame_start;
         let keep = self
             .anims
             .iter()
             .position(|e| {
-                bytes += e.1.as_ref().map_or(0, |a| a.frames.iter().map(|f| f.0.data().len()).sum());
-                bytes > 48 << 20
+                bytes += e.1.frames.iter().map(|f| f.0.data().len()).sum::<usize>();
+                (bytes > 128 << 20) && e.2 <= prev
             })
             .unwrap_or(self.anims.len())
-            .clamp(1, 4);
+            .clamp(1, 16);
         self.anims.truncate(keep);
-        a
+        Some(a)
     }
 
     /// Natural size in pixels of a raw image, file or icon, without decoding the whole picture (headers only).

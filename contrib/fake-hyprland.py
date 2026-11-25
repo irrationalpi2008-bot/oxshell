@@ -27,6 +27,8 @@ def req_server():
         log.write(cmd + "\n")
         if cmd == "j/workspaces": out = json.dumps(ws())
         elif cmd == "j/monitors": out = json.dumps([{"name": "winit", "focused": True, "activeWorkspace": {"id": st["active"], "name": str(st["active"])}}])
+        elif cmd == "j/devices": out = json.dumps({"keyboards": [{"name": "power-button", "main": False, "active_keymap": "English (US)"},
+                                                                 {"name": "at-translated-set-2-keyboard", "main": True, "active_keymap": "Czech"}]})
         elif cmd == "j/activewindow": out = json.dumps({"address": "0x1", "class": st["cls"], "title": st["title"]})
         elif cmd.startswith("dispatch workspace "):
             st["active"] = int(cmd.split()[-1]); out = "ok"

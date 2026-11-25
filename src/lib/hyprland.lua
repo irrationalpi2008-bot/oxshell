@@ -36,6 +36,15 @@ local function query()
     table.sort(ws, function(a, b) return a.id < b.id end)
     H.workspaces = ws
   end)
+  if H.layout == "" then
+    -- the current layout before any activelayout event: the main keyboard's active keymap
+    H.request("j/devices", function(d)
+      if type(d) ~= "table" or type(d.keyboards) ~= "table" then return end
+      for _, k in ipairs(d.keyboards) do
+        if k.main or #d.keyboards == 1 then H.layout, H.layout_keyboard = k.active_keymap or H.layout, k.name end
+      end
+    end)
+  end
   H.request("j/monitors", function(m)
     if type(m) ~= "table" then return end
     H.monitors = m
@@ -64,7 +73,7 @@ local function listen()
           if H.active then H.active.class, H.active.title = class, title end
         elseif ev == "activelayout" then
           -- "keyboard name,layout name": H.layout is the layout of the last keyboard that switched
-          local kb, name = data:match("^(.-),(.*)$")
+          local kb, name = data:match("^(.*),(.-)$")   -- layout names have no commas, keyboard names might
           H.layout, H.layout_keyboard = name or data, kb
         end
         ox.emit("hyprland", ev, data)

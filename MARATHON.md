@@ -180,7 +180,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Image effects on `ui:image`: tint (symbolic icons / ColorOverlay), grayscale, brightness (MultiEffect)
 - [x] `ox.spring` (SpringAnimation) and `ox.ease.bezier(x1, y1, x2, y2)` (custom easing curves)
 - [x] Rounded clipping: `ui:push_clip(x, y, w, h, radius)` (Quickshell ClippingRectangle)
-- [ ] Docs: porting table / README / SUMMARY for rounds 3–4 (gallery example done)
+- [x] Docs: porting table / README / SUMMARY for rounds 3–4, gallery example
 
 ## Next session — start here
 The backlog is empty except the deferred item above. Everything below needs a real machine or the owner:

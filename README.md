@@ -142,8 +142,12 @@ error in a small panel (also shown when the config fails at startup).
 | fractional scaling                | `wp_fractional_scale_v1` + `wp_viewporter`            |
 
 Drawing covers rects, rounded rects, circles, linear gradients, drop
-shadows, compositor-side background blur (`blur = true`), images (icons, PNG/JPEG/WebP/SVG, cover/contain, rounded corners),
-text with bold/italic, mixed-style spans and Pango-style markup.
+shadows, compositor-side background blur (`blur = true`), SVG-style vector
+paths and arcs (`ui:path`, `ui:arc`), affine transforms (`ui:push_transform`:
+rotate / scale / translate), rectangular and rounded clipping, images (icons,
+PNG/JPEG/WebP/SVG, cover/contain, rounded corners, tint / grayscale /
+brightness), text with bold/italic, alignment, line height and letter
+spacing, word-wrapped rich text, Markdown and Pango-style markup.
 
 Plus, beyond Quickshell's core:
 - flex, grid and flow layout (`ox.row` / `ox.col` / `ox.grid` / `ox.flow`) and
@@ -154,6 +158,14 @@ Plus, beyond Quickshell's core:
 - text fields and a wrapping multi-line text area with selection, clipboard and
   input-method support (`ox.textfield` / `ox.textarea` / `ox.textedit` /
   `ox.textedit_ime`)
+- views and dialogs: `ox.table`, `ox.gridview`, `ox.tree`, `ox.flick` (2D
+  scrolling with kinetic drag), `ox.stackview` / `ox.swipeview`,
+  `ox.colorpicker`, `ox.filepicker` + xdg-desktop-portal file dialogs
+  (`ox.portal.open_file` / `save_file`), `ox.chart` / `ox.sparkline`,
+  `ox.richtext` / `ox.markdown`
+- `require("ox.sysinfo")` (CPU, memory, network, disks, temperatures with
+  history), `ox.palette` (dominant colours of an image), `ox.notify` /
+  `ox.sound`, `ox.serve` (socket server), `ox.spring` / bezier easing
 - compositor IPC modules for niri, Hyprland and sway / i3
 - panel `opacity` (fades), compositor `blur`, drag handlers with pointer
   grabs, click counts, horizontal wheel, `key_up`, touch (first finger)
@@ -173,8 +185,8 @@ Coming from Quickshell: [docs/porting.md](docs/porting.md) maps QML
 concepts to oxshell. Full API: [docs/api.md](docs/api.md); editor completion via
 lua-language-server annotations in [`types/ox.lua`](types/ox.lua). Tutorial: [docs/tutorial.md](docs/tutorial.md)
 (bar → workspaces → volume slider → launcher, runnable steps in
-[`examples/tutorial`](examples/tutorial)). Widget gallery:
-`oxshell -p examples/widgets`.
+[`examples/tutorial`](examples/tutorial)). Widget galleries:
+`oxshell -p examples/widgets` and `oxshell -p examples/gallery`.
 
 ## Example: termshell
 

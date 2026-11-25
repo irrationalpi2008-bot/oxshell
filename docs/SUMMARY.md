@@ -4,6 +4,17 @@ See the "Controls round 2 and 3" section below for the second half of the day. 1
 test notes is [CHANGELOG-session.md](CHANGELOG-session.md); the working
 backlog is [../MARATHON.md](../MARATHON.md).
 
+## Evening: Qt / Quickshell parity rounds 3 and 4
+
+About 30 more commits, nothing pushed. Everything was unit-tested and checked in the nested sandbox; two independent review passes (8 + round-4 findings) were fixed.
+
+- **Drawing:** `ui:path` (SVG path data) and `ui:arc`; affine transforms (`ui:push_transform`); rounded clipping (`ui:push_clip(…, radius)`); shapes now respect clips; image `tint` / `grayscale` / `brightness`; text `align` / `line_height` / `letter_spacing`.
+- **Views:** `ox.chart` + `ox.sparkline`, `ox.richtext` + `ox.markdown`, `ox.gridview`, `ox.tree`, `ox.flick` (2D, kinetic), `ox.stackview`, `ox.swipeview`, `ox.colorpicker`, `ox.filepicker`.
+- **Services:** `require("ox.sysinfo")`, `require("ox.power_profiles")`, `ox.notify` (send, with actions), `ox.sound`, `ox.portal.open_file` / `save_file`, `ox.serve` (socket server), `ox.palette` (ColorQuantizer).
+- **Animation:** `ox.spring`, `ox.ease.bezier`.
+- **Try it:** `contrib/nested.sh run -p examples/gallery` (five tabs).
+- **Still missing:** drag-and-drop onto panels, toplevel thumbnails, perspective transforms, native PipeWire. The "Needs human" list in MARATHON.md is unchanged.
+
 ## Try it (without touching your desktop)
 
 ```bash

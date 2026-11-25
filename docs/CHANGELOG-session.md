@@ -619,3 +619,9 @@ kept the default. README gained a troubleshooting section.
 
 Per-output name, description, make/model, logical position/size, mode
 (pixels, refresh), scale, physical size, transform. Checked nested.
+
+## Process cwd / env
+
+`ox.exec(argv, opts)`, `ox.run(argv, fn, opts)`, `ox.spawn(argv, {..., cwd,
+env, clear_env})`; env values `false` remove a variable. `expand("~")` now
+means HOME (only `~/…` worked). Tested nested for all three.

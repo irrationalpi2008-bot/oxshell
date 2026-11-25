@@ -258,8 +258,9 @@ local id = ox.every(ms, fn, now?)      -- repeating (now = fire immediately too)
 ox.cancel(id)
 ox.debounce(ms, fn) -> wrapped fn
 
-ox.exec(argv)                          -- detached; argv = "shell string" or {"prog", "arg"...}
-ox.run(argv, function(stdout, code) end)          -- collect output
+ox.exec(argv, opts?)                   -- detached; argv = "shell string" or {"prog", "arg"...}
+ox.run(argv, function(stdout, code) end, opts?)   -- collect output
+-- opts (exec / run / spawn): { cwd = "~/dir", env = { NAME = "v", DROP_ME = false }, clear_env = false }
 local id = ox.spawn(argv, { line = fn(l), exit = fn(code), stdin = false })  -- stream lines
 ox.send(id, data) -> ok, n             -- with stdin = true: one non-blocking write; when ok is false,
                                        -- only the first n bytes went out: resend data:sub(n + 1) later

@@ -236,6 +236,34 @@ fn host(lua: &Lua) -> mlua::AppDataRefMut<'_, Host> {
 
 /// Turn a Lua argv (string -> `sh -c`, or table of strings) into a Command.
 /// Arguments are passed as raw bytes (argv need not be UTF-8).
+/// `{cwd = path, env = {NAME = value | false}, clear_env = bool}` for a child.
+fn apply_opts(c: &mut Command, o: Option<&Table>) -> mlua::Result<()> {
+    let Some(o) = o else { return Ok(()) };
+    if let Some(d) = o.get::<Option<String>>("cwd")? {
+        c.current_dir(expand(&d));
+    }
+    if o.get::<Option<bool>>("clear_env")?.unwrap_or(false) {
+        c.env_clear();
+    }
+    if let Some(env) = o.get::<Option<Table>>("env")? {
+        for kv in env.pairs::<String, Value>() {
+            let (k, v) = kv?;
+            match v {
+                Value::Boolean(false) | Value::Nil => {
+                    c.env_remove(&k);
+                }
+                Value::String(s) => {
+                    c.env(&k, s.to_string_lossy());
+                }
+                other => {
+                    c.env(&k, other.to_string()?);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn command(v: Value) -> mlua::Result<Command> {
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
@@ -300,8 +328,17 @@ enum Mode {
     Collect,
 }
 
-fn spawn(lua: &Lua, argv: Value, mode: Mode, on_line: Option<Function>, on_exit: Option<Function>, want_stdin: bool) -> mlua::Result<u64> {
+fn spawn(
+    lua: &Lua,
+    argv: Value,
+    mode: Mode,
+    on_line: Option<Function>,
+    on_exit: Option<Function>,
+    want_stdin: bool,
+    opts: Option<&Table>,
+) -> mlua::Result<u64> {
     let mut c = command(argv)?;
+    apply_opts(&mut c, opts)?;
     c.stdin(if want_stdin { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::inherit());
     unsafe {
         c.pre_exec(|| {
@@ -344,8 +381,9 @@ fn spawn(lua: &Lua, argv: Value, mode: Mode, on_line: Option<Function>, on_exit:
     Ok(id)
 }
 
-pub fn exec_detached(argv: Value) -> mlua::Result<()> {
+pub fn exec_detached(argv: Value, opts: Option<Table>) -> mlua::Result<()> {
     let mut c = command(argv)?;
+    apply_opts(&mut c, opts.as_ref())?;
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     unsafe {
         // double fork: the intermediate exits at once (we reap it), the real
@@ -881,10 +919,12 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         })?,
     )?;
 
-    ox.set("exec", lua.create_function(|_, argv: Value| exec_detached(argv))?)?;
+    ox.set("exec", lua.create_function(|_, (argv, o): (Value, Option<Table>)| exec_detached(argv, o))?)?;
     ox.set(
         "run",
-        lua.create_function(|lua, (argv, f): (Value, Option<Function>)| spawn(lua, argv, Mode::Collect, None, f, false))?,
+        lua.create_function(|lua, (argv, f, o): (Value, Option<Function>, Option<Table>)| {
+            spawn(lua, argv, Mode::Collect, None, f, false, o.as_ref())
+        })?,
     )?;
     ox.set(
         "spawn",
@@ -892,7 +932,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             let line = t.as_ref().map(|t| t.get::<Option<Function>>("line")).transpose()?.flatten();
             let exit = t.as_ref().map(|t| t.get::<Option<Function>>("exit")).transpose()?.flatten();
             let stdin = t.as_ref().map(|t| t.get::<Option<bool>>("stdin")).transpose()?.flatten().unwrap_or(false);
-            spawn(lua, argv, Mode::Lines, line, exit, stdin)
+            spawn(lua, argv, Mode::Lines, line, exit, stdin, t.as_ref())
         })?,
     )?;
     ox.set(
@@ -1258,6 +1298,9 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
 }
 
 pub fn expand(p: &str) -> PathBuf {
+    if p == "~" {
+        return PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    }
     if let Some(r) = p.strip_prefix("~/") {
         PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(r)
     } else {

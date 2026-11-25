@@ -202,11 +202,12 @@ function ox.every(ms, fn, now) end
 function ox.cancel(id) end
 ---@param ms integer @param fn function @return function
 function ox.debounce(ms, fn) end
----@param argv ox.Argv
-function ox.exec(argv) end
----@param argv ox.Argv @param cb fun(stdout: string, code: integer) @return integer id
-function ox.run(argv, cb) end
----@param argv ox.Argv @param o? {line?: fun(l: string), exit?: fun(code: integer), stdin?: boolean} @return integer id
+---@alias ox.ProcOpts {cwd?: string, env?: table<string, string|false>, clear_env?: boolean}
+---@param argv ox.Argv @param o? ox.ProcOpts
+function ox.exec(argv, o) end
+---@param argv ox.Argv @param cb fun(stdout: string, code: integer) @param o? ox.ProcOpts @return integer id
+function ox.run(argv, cb, o) end
+---@param argv ox.Argv @param o? {line?: fun(l: string), exit?: fun(code: integer), stdin?: boolean, cwd?: string, env?: table<string, string|false>, clear_env?: boolean} @return integer id
 function ox.spawn(argv, o) end
 ---@param id integer
 function ox.kill(id) end

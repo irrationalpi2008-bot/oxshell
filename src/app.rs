@@ -357,8 +357,26 @@ impl App {
 
     pub fn refresh_outputs(&mut self) {
         let names: Vec<String> = self.output_state.outputs().map(|o| self.output_name(&o)).collect();
+        let info: Vec<serde_json::Value> = self
+            .output_state
+            .outputs()
+            .filter_map(|o| self.output_state.info(&o))
+            .map(|i| {
+                let mode = i.modes.iter().find(|m| m.current).or(i.modes.first());
+                serde_json::json!({
+                    "name": i.name, "description": i.description, "make": i.make, "model": i.model,
+                    "x": i.logical_position.map(|p| p.0), "y": i.logical_position.map(|p| p.1),
+                    "width": i.logical_size.map(|s| s.0), "height": i.logical_size.map(|s| s.1),
+                    "pixel_width": mode.map(|m| m.dimensions.0), "pixel_height": mode.map(|m| m.dimensions.1),
+                    "refresh": mode.map(|m| m.refresh_rate as f64 / 1000.0),
+                    "scale": i.scale_factor, "physical_mm": [i.physical_size.0, i.physical_size.1],
+                    "transform": format!("{:?}", i.transform).to_lowercase(),
+                })
+            })
+            .collect();
         if let Some(mut h) = self.lua.app_data_mut::<Host>() {
             h.outputs = names;
+            h.outputs_info = serde_json::Value::Array(info);
         }
     }
 

@@ -614,3 +614,8 @@ no new get_popup.
 Generational vs incremental Lua GC on termshell (60 s stress + 30 s idle):
 Lua heap ~0.7 MB either way, RSS 25.5 vs 25.6 MB, idle CPU 6 vs 7 ticks —
 kept the default. README gained a troubleshooting section.
+
+## ox.outputs_info
+
+Per-output name, description, make/model, logical position/size, mode
+(pixels, refresh), scale, physical size, transform. Checked nested.

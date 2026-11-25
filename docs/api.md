@@ -287,6 +287,8 @@ ox.font(family?, size?)          -- defaults for text opts
 ox.icon(name) -> path|nil        -- icon theme lookup
 ox.argb(key, w, h, bytes)        -- register raw ARGB32 pixels as an image
 ox.outputs() -> {names}  ox.config_dir  ox.pid
+ox.outputs_info() -> {{name, description, make, model, x, y, width, height,   -- logical px
+                       pixel_width, pixel_height, refresh, scale, physical_mm, transform}...}
 ox.quit()  ox.reload()
 ox.split(s, sep)  ox.trim(s)  ox.lines(s)  ox.pad(v, n)  ox.gauge(pct, cells)
 ox.lerp(a, b, t)  ox.mix(c1, c2, t)

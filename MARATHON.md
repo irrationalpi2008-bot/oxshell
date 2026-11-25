@@ -31,6 +31,11 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Fuzz test: add wrapped text and nested push/pop clips
 - [x] Lua GC generational vs incremental — no difference worth a change (Lua heap ~0.7 MB after a 60 s stress either way; RSS 25.5 vs 25.6 MB, idle CPU 6 vs 7 ticks/30 s)
 - [x] README: troubleshooting section (nothing shows, fonts, scale, IPC, logs)
+- [x] `ox.outputs_info()`: name, description, make/model, size, scale, position (QML `Screen` properties)
+- [ ] Processes: `cwd` and `env` options for `ox.run` / `ox.spawn` / `ox.exec` (QML `Process.workingDirectory/environment`)
+- [ ] `ox.watch` on inotify instead of 1 s stat polling (QML `FileView.watchChanges`)
+- [ ] `ox.fetch(url, opts, fn)`: HTTP via curl without blocking (QML `XMLHttpRequest`)
+- [ ] Touch input: map wl_touch to click / drag handlers
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

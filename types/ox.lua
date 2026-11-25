@@ -258,6 +258,8 @@ function ox.icon(name) end
 function ox.argb(key, w, h, bytes) end
 ---@return string[]
 function ox.outputs() end
+---@return {name: string, description: string, make: string, model: string, x: integer, y: integer, width: integer, height: integer, pixel_width: integer, pixel_height: integer, refresh: number, scale: integer, physical_mm: integer[], transform: string}[]
+function ox.outputs_info() end
 ---@type string
 ox.config_dir = nil
 ---@type integer

@@ -130,6 +130,7 @@ pub struct Host {
     pub ipc: HashMap<String, RegistryKey>,
     next_id: u64,
     pub outputs: Vec<String>,
+    pub outputs_info: serde_json::Value,
     pub cfg_dir: PathBuf,
     pub text: Rc<RefCell<crate::text::Text>>,
     pub images: Rc<RefCell<crate::image::Images>>,
@@ -171,6 +172,7 @@ impl Host {
             callbacks: HashMap::new(),
             sockets: HashMap::new(),
             stats: Default::default(),
+            outputs_info: serde_json::Value::Array(vec![]),
             toplevels: serde_json::Value::Array(vec![]),
             watch_toplevels: false,
             workspaces: serde_json::Value::Array(vec![]),
@@ -1109,6 +1111,15 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         })?,
     )?;
     ox.set("outputs", lua.create_function(|lua, ()| Ok(host(lua).outputs.clone()))?)?;
+    // ox.outputs_info() -> {{name, description, make, model, x, y, width, height (logical),
+    //   pixel_width, pixel_height, refresh, scale, physical_mm, transform}...}
+    ox.set(
+        "outputs_info",
+        lua.create_function(|lua, ()| {
+            let v = host(lua).outputs_info.clone();
+            lua.to_value(&v)
+        })?,
+    )?;
     // ox.stats() -> {frames, bytes_damaged, draws, rss_kb}: totals since start
     ox.set(
         "stats",

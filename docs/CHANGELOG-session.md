@@ -452,3 +452,11 @@ language server installed here to check the annotations against the examples.
   `ox.authenticate`, frees the images on unlock. Tested nested with another
   client on screen (blurred background, masked input), unlocked through
   `ox.unlock()` eval — no password submitted. RSS after unlock 14.8 MB.
+
+## Porting guide
+
+`docs/porting.md`: Quickshell/QML → oxshell concept map (≈45 rows), the same
+bar in QML and Lua, habits that translate badly. The Lua snippet was run
+nested (generic ext-workspace path). It showed that `ox.button`'s theme hover
+colour hid a custom `bg` (e.g. the active workspace) under the pointer; a
+custom `bg` now gets lightened hover/pressed variants.

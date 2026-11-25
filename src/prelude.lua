@@ -337,7 +337,14 @@ local function th(o, k) local v = o[k]; if v == nil then v = ox.theme[k] end; re
 function ox.button(ui, x, y, w, h, o)
   o = o or {}
   local hov = ui:hover(x, y, w, h)
-  local bg = (hov and ui.down and th(o, "pressed")) or (hov and th(o, "hover")) or th(o, "bg")
+  -- a custom bg without custom hover/pressed colours gets lightened variants,
+  -- so state colours (e.g. "active") stay recognisable under the pointer
+  local hover, pressed = o.hover, o.pressed
+  if o.bg and type(o.bg) == "string" and #o.bg == 7 then
+    hover = hover or ox.mix(o.bg, "#ffffff", 0.12)
+    pressed = pressed or ox.mix(o.bg, "#ffffff", 0.22)
+  end
+  local bg = (hov and ui.down and (pressed or ox.theme.pressed)) or (hov and (hover or ox.theme.hover)) or th(o, "bg")
   local r = th(o, "radius")
   if r > 0 then ui:rrect(x, y, w, h, r, bg) else ui:rect(x, y, w, h, bg) end
   local topts = { color = o.color or ox.theme.fg, size = o.size, font = o.font, bold = o.bold, maxw = w - 8 }

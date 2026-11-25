@@ -194,7 +194,8 @@ Without `w`/`h` the natural size is used. Falsy items are skipped.
 ### Widgets
 
 Colours default to `ox.theme` (`fg bg hover pressed accent track knob radius`);
-override fields globally or pass them per call.
+override fields globally or pass them per call. A button given its own `bg`
+(as `#rrggbb`) but no `hover`/`pressed` gets lightened variants of it.
 
 ```lua
 ox.button(ui, x, y, w, h, { label, icon, icon_size, bg, hover, pressed, color, radius,

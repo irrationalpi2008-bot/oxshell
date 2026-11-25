@@ -1,0 +1,143 @@
+# Porting a Quickshell config to oxshell
+
+oxshell covers what Quickshell configs use day to day, with a different
+model: **immediate mode** instead of a QML object tree. This page maps the
+concepts; [api.md](api.md) is the reference and
+[`examples/termshell`](../examples/termshell) is a complete port of a real
+Quickshell shell.
+
+## The model in one paragraph
+
+QML keeps a tree of items with bindings that re-evaluate when properties
+change. oxshell keeps *your* state in plain Lua tables, and each panel has one
+`draw(ui)` function that describes the whole panel from that state. After any
+Lua callback (timer, process output, click, key, IPC, D-Bus event) panels are
+redrawn; frames that come out identical are skipped and changed frames only
+repaint the changed pixels, so "redraw everything" is cheap. Where you want
+finer control, `reactive = true` panels redraw only when the `ox.state` keys
+they read change. There are no bindings to debug and no item lifetimes:
+if it isn't drawn this frame, it doesn't exist.
+
+## Concept map
+
+| Quickshell / QML | oxshell |
+|---|---|
+| `ShellRoot`, `shell.qml` | `shell.lua` (`require("x")` loads `x.lua` next to it) |
+| `PanelWindow { anchors.top: true … }` | `ox.panel{ anchor = "top left right", height = 30, exclusive = true }` |
+| `WlrLayershell.layer / keyboardFocus` | `layer = "overlay"`, `keyboard = "exclusive" \| "ondemand"` |
+| `Variants { model: Quickshell.screens }` | `screen = "all"` (one instance per output; `ui.output` says which) |
+| `FloatingWindow` | `ox.window{ title, app_id, width, height }` |
+| `PopupWindow` / `anchor.item` | `ox.popup{ parent = panel, rect = {...}, anchor, gravity }` |
+| `mask: Region {}` | `passthrough = true` |
+| `Rectangle { radius; color; border }` | `ui:rrect(x, y, w, h, r, color[, stroke])` |
+| `gradient: Gradient {}` | `ui:gradient(...)` or a gradient table as the colour |
+| `Text { text; font; elide }` | `ui:text(x, y, s, { size, bold, italic, maxw, wrap })` |
+| `Text.textFormat: RichText` | `ox.markup(ui, x, y, "<b>…</b>")`, `ox.spans` |
+| `Image` / `IconImage` | `ui:image(x, y, w, h, path_or_icon, { cover, radius })` |
+| `RowLayout` / `ColumnLayout` | `ox.row` / `ox.col` (`grow`, `spacing`, `padding`, `align`) |
+| `MouseArea { onClicked; onWheel; hoverEnabled }` | `ui:area(x, y, w, h, { click, wheel, drag, release })`, `ui:hover(...)` |
+| `cursorShape: Qt.PointingHandCursor` | automatic over clickable areas, or `cursor = "text"` |
+| `Flickable` / `ScrollView` | `ox.scroll(ui, x, y, w, h, content_h, state, draw)` |
+| `TextField` / `TextInput` | `ox.textfield` + `ox.textedit` (+ `ox.textedit_ime` for input methods) |
+| `Slider`, `Switch`, `Button`, `ProgressBar` | `ox.slider`, `ox.toggle`, `ox.button`, `ox.progress` |
+| `layer.effect: DropShadow` | `ox.shadow(ui, ...)` before the box |
+| `ClippingRectangle` | `ui:push_clip` / `ui:pop_clip` (rectangular), `{radius}` on images |
+| `NumberAnimation`, `Behavior on x` | `ox.animate(ms, fn(t), { ease })` updating your state |
+| property bindings | read state in `draw`; for reactive panels use `ox.state{}` |
+| `Connections { target: …; function onX() }` | `ox.on("event", fn)` |
+| `Timer`, `SystemClock` | `ox.timer`, `ox.every`, `ox.time` |
+| `Process` + `StdioCollector` / `SplitParser` | `ox.run(argv, fn(out, code))`, `ox.spawn(argv, { line, exit, stdin })` |
+| `Socket` | `ox.socket(path, { line })`, `ox.send` |
+| `FileView` + `JsonAdapter` | `ox.read/write/watch`, `ox.store(path, defaults)` + `ox.save` |
+| `IpcHandler` + `qs ipc call` | `ox.ipc(target, { fn… })` + `oxshell msg target fn args` |
+| `PersistentProperties` | `ox.store` (survives restarts and hot reloads) |
+| `Quickshell.Services.Notifications` | `ox.services.notifications()` + `ox.on("notification")` |
+| `Mpris` | `ox.services.mpris()` + `ox.on("mpris")`, `mpris_call/seek/set_position/set` |
+| `SystemTray` (+ `QsMenuOpener`) | `ox.services.tray()`, `tray_menu`, `tray_menu_click` |
+| `UPower` | `require("ox.upower")` |
+| `Pipewire` | `require("ox.audio")` (through pactl) |
+| `Bluetooth`, `Networking` | `require("ox.bluetooth")`, `require("ox.network")` (read-only) |
+| `Hyprland` / `I3` IPC | `require("ox.hyprland")`, `require("ox.niri")`, or generic `ox.workspaces()` |
+| `ToplevelManager` | `ox.toplevels()`, `ox.toplevel(id, action)` |
+| `WlSessionLock` + `PamContext` | `ox.lock{ draw, key }`, `ox.authenticate`, `ox.unlock` |
+| `Greetd` | `ox.greetd`, `require("ox.greeter")` |
+| `PolkitAgent` | `ox.services.polkit()` + `examples/polkit` |
+| `IdleMonitor` / `IdleInhibitor` | `ox.idle(ms, { idle, resume })`, `panel:inhibit_idle(true)` |
+| `ScreencopyView` (stills) | `ox.screenshot(output, { scale, blur })` → `ui:image(key)` |
+| `DesktopEntries` | `require("ox.apps").list()` / `.launch` |
+| `Quickshell.execDetached` | `ox.exec(argv)` |
+| `Qt.openUrlExternally` | `ox.exec({ "xdg-open", url })` |
+| clipboard via `wl-copy` | `ox.clipboard.get/set/watch` (wlr-data-control) |
+| hot reload | built in (any `.lua` change re-execs; never while locked) |
+
+## A bar, side by side
+
+Quickshell:
+
+```qml
+PanelWindow {
+  anchors { top: true; left: true; right: true }
+  implicitHeight: 30
+  color: "#1a1b26"
+  RowLayout {
+    anchors.fill: parent; anchors.margins: 6
+    Repeater {
+      model: Hyprland.workspaces
+      Rectangle {
+        width: 24; height: 20; radius: 4
+        color: modelData.focused ? "#7aa2f7" : "#24283b"
+        Text { anchors.centerIn: parent; text: modelData.name }
+        MouseArea { anchors.fill: parent; onClicked: modelData.activate() }
+      }
+    }
+    Item { Layout.fillWidth: true }
+    Text { text: Qt.formatTime(clock.date, "hh:mm"); color: "#c0caf5" }
+  }
+  SystemClock { id: clock; precision: SystemClock.Minutes }
+}
+```
+
+oxshell (works on any compositor with ext-workspace):
+
+```lua
+local spaces = ox.workspaces()
+ox.on("workspaces", function(l) spaces = l end)
+
+ox.panel{
+  anchor = "top left right", height = 30, exclusive = true,
+  draw = function(ui)
+    ui:rect(0, 0, ui.w, ui.h, "#1a1b26")
+    local items = {}
+    for _, ws in ipairs(spaces) do
+      items[#items + 1] = { w = 24, draw = function(ui, x, y, w, h)
+        ox.button(ui, x, y + 5, w, h - 10, { label = ws.name, radius = 4,
+          bg = ws.active and "#7aa2f7" or "#24283b",
+          on_click = function() ox.workspace(ws.id, "activate") end })
+      end }
+    end
+    items[#items + 1] = { grow = 1 }
+    items[#items + 1] = { text = ox.time("%H:%M"), color = "#c0caf5" }
+    ox.row(ui, items, { w = ui.w, h = ui.h, padding = { x = 6 }, spacing = 4 })
+  end,
+}
+ox.every(30000, function() end)  -- minute clock
+```
+
+## Habits that translate badly
+
+- **Don't keep widget objects around.** Widgets are function calls; keep
+  only data (numbers, strings, tables) between frames.
+- **Don't fight the redraw.** Computing a little in `draw` is fine; a
+  frame that doesn't change costs a Lua call and a list comparison.
+- **Slow work goes async.** `ox.sh` blocks the shell; use `ox.run` /
+  `ox.spawn` / `ox.dbus.*` with callbacks, then update state in the callback.
+- **Hover needs no state.** `ui:hover(x, y, w, h)` is true while the pointer
+  is inside; panels redraw on motion.
+- **Units are logical pixels**, as in QML; fractional scaling is handled.
+
+## What's still missing
+
+GPU-only effects (live blur of what's behind a panel, shaders, arbitrary
+transforms), live screencopy views (only stills), Bluetooth/NetworkManager
+control (state is read-only), and native PipeWire bindings (`ox.audio` uses
+`pactl`). See the README's "Not (yet) included".

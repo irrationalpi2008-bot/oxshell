@@ -819,6 +819,15 @@ local pp = require("ox.power_profiles")  -- pp.available, pp.active, pp.profiles
                                         -- pp.set(name, fn(err)), pp.cycle(), pp.hold(profile, reason, fn(cookie)),
                                         -- pp.release(cookie)   events: ox.on("power-profiles", fn(P))
                                         -- (power-profiles-daemon; OXSHELL_PP_BUS=session for a fake one)
+local H = require("ox.cliphist").start{ max = 100, file = "~/.local/state/oxshell/cliphist.json" }
+                                        -- clipboard history: H.items {{text, time, pinned}}, H.copy(i), H.remove(i),
+                                        -- H.pin(i, on), H.clear() (keeps pinned), H.search(q); password-manager
+                                        -- copies are skipped   events: ox.on("cliphist", fn(H))
+local N = require("ox.notifcenter").start{ max = 100, timeout = 5000, popups = 3 }
+                                        -- notification centre: N.history, N.popups (expire; critical stay),
+                                        -- N.dnd / N.set_dnd(true | "all"), N.unread, N.mark_read(), N.groups(),
+                                        -- N.dismiss(id), N.dismiss_popup(id), N.invoke(id, key), N.clear()
+                                        -- (stack-tag / replaces updates in place)  events: ox.on("notifcenter", fn(N))
 local S = require("ox.sysinfo").start{ interval = 2000, history = 60, disks = { "/", "~" } }
                                         -- S.cpu %, S.cores {%...}, S.mem {total, used, available, percent}, S.swap,
                                         -- S.load {1, 5, 15}, S.uptime, S.net {rx_rate, tx_rate, ifaces}, S.disks[path]

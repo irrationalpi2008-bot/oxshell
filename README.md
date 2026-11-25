@@ -133,6 +133,8 @@ error in a small panel (also shown when the config fails at startup).
 | `Bluetooth`, `Networking`         | `require("ox.bluetooth")`, `require("ox.network")` (state + actions) |
 | power menu (systemctl / loginctl) | `require("ox.session")` (logind: suspend, reboot, lock requests…) |
 | brightness (brightnessctl)        | `require("ox.backlight")` (sysfs + logind)            |
+| clipboard history (cliphist)      | `require("ox.cliphist")` (wlr-data-control, persistent, pins) |
+| notification centre (swaync / dunst history) | `require("ox.notifcenter")` (history, popups, DND, groups) |
 | system monitor (btop / `/proc` scripts) | `require("ox.sysinfo")` (CPU, memory, load, net rates, disks, temperatures + history) |
 | `SocketServer`                    | `ox.serve(path, {connect, line, close})`              |
 | `Hyprland`/`I3` IPC               | `ox.socket`, `ox.send`, `ox.request` (+ Lua module)   |

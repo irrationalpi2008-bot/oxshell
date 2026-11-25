@@ -1174,3 +1174,7 @@ Animated images: `ox.animated` (frame by elapsed time, pause / resume in place, 
 
 Main loop fix found while testing it: the 1 s fallback for a frame callback that never arrives (hidden / throttled surfaces) was only checked when something else woke the event loop, so a panel waiting on one could stay stale indefinitely (a one-shot animation timer, a single state change). A wake-up timer is now armed at the stall deadline. In the sandbox (whose nested compositor gets no host frames) animations now advance about once a second instead of freezing.
 
+
+
+`require("ox.cliphist")` (clipboard history: dedupe to the top, pins survive max / clear, search, atomic persistence, password-manager hint and non-text skipped) and `require("ox.notifcenter")` (history + popups with expiry, critical / resident stay, transient never stored and closed on expiry, replacement by id / replaces / stack tag, do-not-disturb with "all", unread, groups, dismiss / invoke / clear, sender closes). Live: three wl-copy copies recorded newest first; notify-send normal + critical → history 2, critical popup only after expiry. Found live: notify-send sends an empty stack tag, which matched every other empty tag — empty tags are now no tag. Note for testing: if notify-send runs before oxshell owns org.freedesktop.Notifications, dbus-daemon activates the system's own daemon instead. Tests: 107.
+

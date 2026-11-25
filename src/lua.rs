@@ -734,6 +734,8 @@ const LIBS: &[(&str, &str)] = &[
     ("ox.backlight", include_str!("lib/backlight.lua")),
     ("ox.sysinfo", include_str!("lib/sysinfo.lua")),
     ("ox.power_profiles", include_str!("lib/power_profiles.lua")),
+    ("ox.cliphist", include_str!("lib/cliphist.lua")),
+    ("ox.notifcenter", include_str!("lib/notifcenter.lua")),
     ("ox.session", include_str!("lib/session.lua")),
 ];
 
@@ -5267,6 +5269,89 @@ Sub
             for i = 1, 99 do local y = back(i / 100); mn = math.min(mn, y); mx = math.max(mx, y) end
             assert(mn < 0 and mx > 1, "overshooting curves allowed")
             assert(math.abs(ox.ease.in_out(0.5) - 0.5) < 1e-4)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
+    fn cliphist_and_notifcenter() {
+        let l = lua();
+        l.globals().set("CH", include_str!("lib/cliphist.lua")).unwrap();
+        l.globals().set("NC", include_str!("lib/notifcenter.lua")).unwrap();
+        l.load(
+            r##"
+            local handlers, files, sel = {}, {}, nil
+            function ox.on(n, f) handlers[n] = f end
+            local emitted = {}
+            function ox.emit(n) emitted[n] = (emitted[n] or 0) + 1 end
+            function ox.env(k) return k == "HOME" and "/h" or nil end
+            function ox.read(p) return files[p] end
+            function ox.write(p, d) files[p] = d; return true end
+            ox.json = { encode = function(t) JS = t; return "J" end, decode = function(s) return s == "J" and JS or nil end }
+            ox.clipboard = { watch = function() end, set = function(t) sel = t end,
+                             get = function(cb) cb(sel, "text/plain") end }
+            local H = load(CH, "ch")().start{ max = 3, file = "~/c.json" }
+            local function copy(t, mimes) sel = t; handlers.clipboard({ primary = false, mimes = mimes or { "text/plain;charset=utf-8" } }) end
+            copy("one"); copy("two"); copy("one")
+            assert(#H.items == 2 and H.items[1].text == "one", "deduped, newest first")
+            copy("secret", { "text/plain", "x-kde-passwordManagerHint" }); assert(#H.items == 2, "password managers ignored")
+            copy("img", { "image/png" }); assert(#H.items == 2, "text only")
+            copy("   "); assert(#H.items == 2, "blank ignored")
+            handlers.clipboard({ primary = true, mimes = { "text/plain" } }); assert(#H.items == 2, "primary off by default")
+            H.pin(2, true)   -- "two"
+            copy("a"); copy("b"); copy("c")
+            local t = {}; for _, it in ipairs(H.items) do t[#t + 1] = it.text end
+            assert(table.concat(t, ",") == "c,b,a,two", "max 3 unpinned, the pinned one kept: " .. table.concat(t, ","))
+            assert(#H.search("B") == 1 and #H.search("") == 4)
+            H.copy(3); assert(sel == "a" and H.items[1].text == "a")
+            H.clear(); assert(#H.items == 1 and H.items[1].text == "two")
+            assert(files["/h/c.json"] == "J" and emitted.cliphist > 5, "saved and announced")
+            -- reload from the file
+            local H2 = load(CH, "ch2")().start{ file = "~/c.json" }
+            assert(#H2.items == 1 and H2.items[1].pinned)
+
+            -- notification centre
+            local closed, invoked = {}, {}
+            local reps = {}
+            function ox.timer(ms, f) ox._id = ox._id + 1; reps[ox._id] = { ms = ms, f = f }; return ox._id end
+            function ox.cancel(id) reps[id] = nil end
+            local function run() local r = reps; reps = {}; for _, t in pairs(r) do t.f() end end
+            ox.services = { notifications = function() return "org.freedesktop.Notifications" end,
+                            notification_closed = function(id, r) closed[#closed + 1] = id .. ":" .. r end,
+                            notification_action = function(id, k) invoked[#invoked + 1] = id .. ":" .. k end }
+            local N = load(NC, "nc")().start{ popups = 2, max = 3 }
+            local function note(t) handlers.notification(t) end
+            note({ id = 1, app = "mail", summary = "a", urgency = 1, stack_tag = "" })
+            note({ id = 2, app = "mail", summary = "b0", urgency = 1, stack_tag = "", replaces = 0 })   -- empty tags never match
+            assert(#N.history == 2, "an empty stack tag is no tag")
+            handlers["notification-close"]({ id = 2 })
+            note({ id = 2, app = "chat", summary = "b", urgency = 1, timeout = 1000 })
+            note({ id = 3, app = "mail", summary = "c", urgency = 2 })
+            assert(#N.history == 3 and #N.popups == 2 and N.popups[1].id == 3 and N.unread == 3, "two popups at most")
+            run()   -- timers fire: normal ones expire from the popups, the critical one stays
+            assert(#N.popups == 1 and N.popups[1].id == 3 and #N.history == 3, "history keeps them")
+            -- replacement in place by id and by stack tag
+            note({ id = 2, app = "chat", summary = "b2" }); assert(#N.history == 3 and N.history[1].summary == "b2")
+            note({ id = 10, app = "vol", summary = "50%", stack_tag = "volume" })
+            note({ id = 11, app = "vol", summary = "60%", stack_tag = "volume" })
+            local vols = 0; for _, it in ipairs(N.history) do if it.app == "vol" then vols = vols + 1 end end
+            assert(vols == 1 and #N.history == 3, "OSD stack replaced, history capped at 3")
+            -- transient: popup only, closed when it expires
+            reps = {}
+            note({ id = 20, app = "x", summary = "t", transient = true }); assert(N.history[1].id ~= 20)
+            run(); assert(closed[#closed] == "20:1")
+            -- do not disturb
+            N.set_dnd(true); note({ id = 30, app = "x", summary = "quiet" }); assert(N.popups[1] == nil or N.popups[1].id ~= 30)
+            note({ id = 31, app = "x", summary = "urgent", urgency = 2 }); assert(N.popups[1].id == 31, "critical still pops up")
+            N.set_dnd("all"); assert(#N.popups == 0)
+            -- groups, read state, dismiss / invoke / close by sender / clear
+            assert(N.groups()[1].app == "x")
+            N.mark_read(); assert(N.unread == 0)
+            N.invoke(31, "open"); assert(invoked[1] == "31:open" and closed[#closed] == "31:2")
+            handlers["notification-close"]({ id = 30 }); for _, it in ipairs(N.history) do assert(it.id ~= 30) end
+            N.clear(); assert(#N.history == 0 and #N.popups == 0 and next(reps) == nil)
             "##,
         )
         .exec()

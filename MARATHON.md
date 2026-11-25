@@ -159,8 +159,8 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ui:path{...}` vector paths (move/line/quad/cubic/arc/close, fill + stroke, caps, joins, dashes) and `ui:arc` (QML Shape / Canvas)
 - [x] `ox.chart` line / area / bar charts + `ox.sparkline` (QtCharts-lite, for system monitors)
 - [x] `require("ox.sysinfo")`: CPU (total + per core), memory, swap, load, uptime, network rates, disk usage, temperatures
-- [ ] `ox.notify(summary, body, opts)`: send desktop notifications over D-Bus (notify-send) with actions
-- [ ] `ox.sound(name | path)`: freedesktop sound theme lookup + playback (QtMultimedia SoundEffect)
+- [x] `ox.notify(summary, body, opts)`: send desktop notifications over D-Bus (notify-send) with actions
+- [x] `ox.sound(name | path)`: freedesktop sound theme lookup + playback (QtMultimedia SoundEffect)
 - [ ] `ox.markdown` / `ox.parse_markdown`: headings, emphasis, code, lists, links (Text.MarkdownText)
 - [ ] `ox.gridview` virtualised grid + keyboard (QML GridView: app grids, wallpaper pickers)
 - [ ] `ox.tree` + `ox.tree_key` (QML TreeView): expand / collapse, keyboard

@@ -313,6 +313,10 @@ the pure 6×7 day matrix behind it.
 `ox.splitter(ui, x, y, w, h, st, { vertical, min = 40, handle = 6 })` (QML `SplitView`) draws a draggable divider
 (`st.pos` = size of the first pane) and returns the two pane rects.
 
+**Sounds.** `ox.sound("message-new-instant" | path, { volume = 0..1, theme })` plays an event sound
+from the freedesktop sound theme (names fall back by dropping the last dash part) or a file, through
+`pw-play` / `paplay` / `aplay` (QtMultimedia `SoundEffect`); `ox.sound_file(name)` only looks it up.
+
 **Charts.** `ox.chart(ui, x, y, w, h, data, o)` draws line, area and bar series (QtCharts-lite): `data` is a list
 of numbers or of series `{ values, label, color, kind = "line" | "area" | "bar" }`. Options: `min` / `max` (auto with
 "nice" ticks otherwise), `labels` (x axis, thinned to fit), `format = fn(v)`, `stacked` bars, `title`, `legend`,
@@ -599,6 +603,10 @@ ox.on("notification", function(n) end)     -- n = {id, replaces, app, icon, summ
 -- n.image: an image-path, or "notif:<id>" for raw image-data (avatars; ≤128 px,
 -- freed by notification_closed) — draw with ui:image; n.value: progress hint 0..100
 -- n.body may contain markup: draw it with ox.markup
+-- sending (notify-send): works with any notification daemon, including this one
+ox.notify(summary, body, { urgency = "critical", icon, timeout = ms, actions = {{"open", "Open"}},
+          on_action = fn(key), on_close = fn(reason), replaces = id, category, image, sound }, fn(id, err))
+ox.notify_close(id)
 ox.services.notification_closed(id, reason)   -- 1 expired, 2 dismissed, 3 closed
 ox.services.notification_action(id, key)
 
@@ -646,7 +654,8 @@ ox.dbus.unwatch(w)                                -- stop it (callbacks stop at 
 ```
 
 Signatures support basic types, `v` (inferred), arrays, `a{..}` dicts and
-structs. Results: variants unwrapped, dicts → tables, structs → lists.
+structs. `ox.dbus.typed("y", 2)` forces a variant's type where inference would guess
+wrong (inside `v` / `a{sv}`). Results: variants unwrapped, dicts → tables, structs → lists.
 
 ## Lock screen
 

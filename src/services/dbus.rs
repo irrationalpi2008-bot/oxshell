@@ -121,6 +121,11 @@ fn infer(j: &J) -> Value<'static> {
                 b.build().map(Value::Structure).unwrap_or(Value::Bool(false))
             }
         }
+        // ox.dbus.typed(sig, value): {__dbus = "y", value = 2} picks the variant's type
+        J::Object(o) if o.len() == 2 && o.get("__dbus").is_some_and(|s| s.is_string()) && o.contains_key("value") => {
+            let sig = o["__dbus"].as_str().unwrap_or("s");
+            to_value(sig, &o["value"]).unwrap_or(Value::Bool(false))
+        }
         J::Object(_) => to_value("a{sv}", j).unwrap_or(Value::Bool(false)),
         J::Null => Value::from(""),
     }
@@ -374,6 +379,18 @@ pub fn install(lua: &Lua, ox: &Table, tx: Sender<Msg>) -> mlua::Result<()> {
         })?,
     )?;
 
+    // ox.dbus.typed("y", 2): a value whose D-Bus type is given, for `v` / `a{sv}` slots where inference
+    // would pick the wrong one (notification urgency is a byte)
+    d.set(
+        "typed",
+        lua.create_function(|lua, (sig, v): (String, mlua::Value)| {
+            let t = lua.create_table()?;
+            t.set("__dbus", sig)?;
+            t.set("value", v)?;
+            Ok(t)
+        })?,
+    )?;
+
     ox.set("dbus", d)?;
     Ok(())
 }
@@ -407,5 +424,19 @@ mod tests {
         let v = to_value("(su)", &json!(["k", 7])).unwrap();
         assert_eq!(to_json(&v), json!(["k", 7]));
         assert!(to_value("u", &json!("nope")).is_err());
+    }
+
+    #[test]
+    fn typed_variants() {
+        // notification hints: urgency must be a byte, not the inferred i32
+        let v = to_value("a{sv}", &json!({"urgency": {"__dbus": "y", "value": 2}, "x": 5})).unwrap();
+        let Value::Dict(d) = v else { panic!("dict") };
+        let u: Value = d.get::<&str, Value>(&"urgency").unwrap().unwrap();
+        assert!(matches!(u, Value::U8(2)) || matches!(u, Value::Value(ref b) if matches!(**b, Value::U8(2))), "{u:?}");
+        let x: Value = d.get::<&str, Value>(&"x").unwrap().unwrap();
+        assert!(matches!(x, Value::I32(5)) || matches!(x, Value::Value(ref b) if matches!(**b, Value::I32(5))), "{x:?}");
+        // an object that merely has a __dbus key among others stays a dict
+        let o = infer(&json!({"__dbus": "y", "value": 1, "extra": 0}));
+        assert!(matches!(o, Value::Dict(_)));
     }
 }

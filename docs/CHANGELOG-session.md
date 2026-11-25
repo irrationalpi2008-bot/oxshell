@@ -1111,3 +1111,5 @@ Shapes honour the clip. Before, `rrect` / `circle` / `polyline` / gradients igno
 
 `require("ox.sysinfo")`: CPU total + per core, memory, swap, load, uptime, network rates (counter resets never go negative), disk usage through the new `ox.statvfs`, hwmon temperatures with a CPU-package pick (k10temp Tctl / coretemp Package before acpitz), bounded history for charts. Pure parsers unit-tested against fake /proc and /sys; checked live as a small dashboard with real data. Tests: 85.
 
+`ox.notify` / `ox.notify_close` (Notify with actions, urgency as a real byte through the new `ox.dbus.typed(sig, v)`, one shared signal watch for ActionInvoked / NotificationClosed) and `ox.sound` / `ox.sound_file` (freedesktop sound theme with name fallback, pw-play / paplay / aplay). Checked live: an oxshell notification server and `ox.notify` in the same sandbox — received with urgency 2 and the action, `on_action("open")` and `on_close(2)` fired. Tests: 87.
+

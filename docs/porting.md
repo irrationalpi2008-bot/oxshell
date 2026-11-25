@@ -88,6 +88,8 @@ if it isn't drawn this frame, it doesn't exist.
 | `XMLHttpRequest` / `fetch` | `ox.fetch(url, opts, fn(res, err))` (curl underneath) |
 | `Screen` properties | `ox.outputs_info()` |
 | `Process.workingDirectory`, `environment` | `cwd`, `env` options of `ox.run` / `ox.spawn` / `ox.exec` |
+| `notify-send` / sending notifications | `ox.notify(summary, body, { urgency, actions, on_action })` |
+| QtMultimedia `SoundEffect` | `ox.sound("message-new-instant")` (sound theme or file) |
 | `Qt.openUrlExternally` | `ox.exec({ "xdg-open", url })` |
 | clipboard via `wl-copy` | `ox.clipboard.get/set/watch` (wlr-data-control) |
 | hot reload | built in (any `.lua` change re-execs; never while locked) |

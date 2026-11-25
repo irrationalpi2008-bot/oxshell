@@ -1935,6 +1935,130 @@ function ox.imageview_key(st, name, mods)
   return true
 end
 
+-- ── desktop notifications (sending) ─────────────────────────────────────────
+-- ox.notify(summary, body, {app = "oxshell", icon, urgency = "low" | "normal" | "critical", timeout = ms (-1 = server
+--           default, 0 = never), replaces = id, actions = {{"id", "Label"}, ...}, on_action = fn(id), on_close = fn(reason),
+--           category, transient, resident, image = path, sound, hints = {extra a{sv}}}, fn(id, err)?)
+-- Sends org.freedesktop.Notifications.Notify (like notify-send). on_action / on_close are delivered through one
+-- shared signal watch; reasons: 1 expired, 2 dismissed, 3 closed by call, 4 undefined.
+-- ox.notify_close(id) closes it.
+local note_cbs, note_watch = {}, nil
+local NOTE = { bus = "session", dest = "org.freedesktop.Notifications", path = "/org/freedesktop/Notifications",
+               iface = "org.freedesktop.Notifications" }
+local function note_signals()
+  if note_watch then return end
+  note_watch = ox.dbus.watch({ bus = "session",
+    rule = "type='signal',interface='org.freedesktop.Notifications',path='/org/freedesktop/Notifications'" }, function(m)
+    local a = m.args or {}
+    local cb = note_cbs[a[1]]
+    if not cb then return end
+    if m.member == "ActionInvoked" and cb.on_action then cb.on_action(a[2])
+    elseif m.member == "NotificationClosed" then
+      note_cbs[a[1]] = nil
+      if cb.on_close then cb.on_close(a[2]) end
+    end
+  end)
+end
+ox._note_cbs = note_cbs
+function ox.notify(summary, body, o, cb)
+  if type(o) == "function" then o, cb = nil, o end
+  o = o or {}
+  local actions = {}
+  for _, a in ipairs(o.actions or {}) do
+    actions[#actions + 1] = tostring(a[1] or a.id); actions[#actions + 1] = tostring(a[2] or a.label or a[1] or a.id)
+  end
+  local hints = {}
+  for k, v in pairs(o.hints or {}) do hints[k] = v end
+  local U = { low = 0, normal = 1, critical = 2 }
+  if o.urgency then hints.urgency = ox.dbus.typed("y", U[o.urgency] or tonumber(o.urgency) or 1) end
+  if o.category then hints.category = tostring(o.category) end
+  if o.transient ~= nil then hints.transient = o.transient and true or false end
+  if o.resident ~= nil then hints.resident = o.resident and true or false end
+  if o.image then hints["image-path"] = tostring(o.image) end
+  if o.sound then hints["sound-name"] = tostring(o.sound) end
+  if o.on_action or o.on_close then note_signals() end
+  local call = { bus = NOTE.bus, dest = NOTE.dest, path = NOTE.path, iface = NOTE.iface, method = "Notify",
+    sig = "susssasa{sv}i",
+    args = { o.app or "oxshell", math.max(0, math.floor(o.replaces or 0)), o.icon or "", tostring(summary or ""),
+             tostring(body or ""), actions, hints, math.floor(o.timeout or -1) } }
+  ox.dbus.call(call, function(res, err)
+    local id = type(res) == "table" and res[1] or nil
+    if id and (o.on_action or o.on_close) then note_cbs[id] = { on_action = o.on_action, on_close = o.on_close } end
+    if cb then cb(id, err) end
+  end)
+end
+function ox.notify_close(id)
+  ox.dbus.call({ bus = NOTE.bus, dest = NOTE.dest, path = NOTE.path, iface = NOTE.iface, method = "CloseNotification",
+                 sig = "u", args = { id } }, function() end)
+end
+
+-- ── sounds ──────────────────────────────────────────────────────────────────
+-- ox.sound(name_or_path, {theme = "freedesktop", volume = 0..1, player}) -> found
+-- Plays a file, or an event sound from the freedesktop sound theme ("message-new-instant", "bell",
+-- "complete", "dialog-warning", "audio-volume-change", ...) through pw-play / paplay / aplay
+-- (QtMultimedia SoundEffect). Returns false when neither the sound nor a player is found.
+-- ox.sound_file(name, theme) -> path | nil looks a sound up without playing it.
+local sound_cache, player_cache = {}, nil
+local function which(cmd)
+  for dir in (ox.env("PATH") or "/usr/bin:/bin"):gmatch("[^:]+") do
+    if ox.exists(dir .. "/" .. cmd) then return dir .. "/" .. cmd end
+  end
+end
+function ox.sound_file(name, theme)
+  name = tostring(name or "")
+  if name:find("/") then
+    local p = name:gsub("^~", ox.env("HOME") or "~")
+    return ox.exists(p) and p or nil
+  end
+  theme = theme or "freedesktop"
+  local key = theme .. "\0" .. name
+  if sound_cache[key] ~= nil then return sound_cache[key] or nil end
+  local dirs = { (ox.env("XDG_DATA_HOME") or ((ox.env("HOME") or "") .. "/.local/share")) .. "/sounds" }
+  for d in (ox.env("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"):gmatch("[^:]+") do dirs[#dirs + 1] = d .. "/sounds" end
+  local themes = { theme }
+  if theme ~= "freedesktop" then themes[2] = "freedesktop" end
+  -- names fall back by dropping the last dash part: "message-new-instant" -> "message-new" -> "message"
+  local names = { name }
+  local n = name
+  while n:find("%-[^%-]*$") do n = n:gsub("%-[^%-]*$", ""); names[#names + 1] = n end
+  for _, nm in ipairs(names) do
+    for _, th in ipairs(themes) do
+      for _, d in ipairs(dirs) do
+        for _, sub in ipairs({ "stereo", "mono", "" }) do
+          for _, ext in ipairs({ ".oga", ".ogg", ".wav" }) do
+            local p = d .. "/" .. th .. "/" .. (sub ~= "" and sub .. "/" or "") .. nm .. ext
+            if ox.exists(p) then sound_cache[key] = p; return p end
+          end
+        end
+      end
+    end
+  end
+  sound_cache[key] = false
+  return nil
+end
+function ox.sound(name, o)
+  o = o or {}
+  local f = ox.sound_file(name, o.theme)
+  if not f then return false end
+  local vol = o.volume and math.max(0, math.min(1.5, o.volume))
+  local player = o.player
+  if not player then
+    if player_cache == nil then
+      player_cache = (which("pw-play") and "pw-play") or (which("paplay") and "paplay") or (which("aplay") and "aplay") or false
+    end
+    player = player_cache
+  end
+  if not player then return false end
+  if player == "aplay" and not f:match("%.wav$") then return false end   -- aplay can't decode Ogg
+  local argv = { player }
+  if vol and player == "pw-play" then argv[#argv + 1] = "--volume=" .. string.format("%.2f", vol)
+  elseif vol and player == "paplay" then argv[#argv + 1] = "--volume=" .. math.floor(vol * 65536) end
+  if player == "aplay" then argv[#argv + 1] = "-q" end
+  argv[#argv + 1] = f
+  ox.exec(argv)
+  return true
+end
+
 -- ── charts ──────────────────────────────────────────────────────────────────
 -- ox.alpha("#rrggbb", 0.25) -> "#rrggbb40"
 function ox.alpha(c, a)

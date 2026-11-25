@@ -459,6 +459,23 @@ function ox.splitter(ui, x, y, w, h, st, o) end
 function ox.chart(ui, x, y, w, h, data, o) end
 ---@param values (number|nil)[] @param o? {color?: ox.Color, width?: number, fill?: boolean|ox.Paint, min?: number, max?: number, dot?: boolean}
 function ox.sparkline(ui, x, y, w, h, values, o) end
+---@class ox.NotifyOpts
+---@field app? string @field icon? string @field image? string @field sound? string
+---@field urgency? "low"|"normal"|"critical"
+---@field timeout? integer   ms; -1 server default, 0 never
+---@field replaces? integer
+---@field actions? {[1]: string, [2]: string}[]   {{"id", "Label"}, ...}
+---@field on_action? fun(key: string)
+---@field on_close? fun(reason: integer)   1 expired, 2 dismissed, 3 closed by call
+---@field category? string @field transient? boolean @field resident? boolean
+---@field hints? table<string, any>
+---@param o? ox.NotifyOpts|fun(id: integer|nil, err: string|nil) @param cb? fun(id: integer|nil, err: string|nil)
+function ox.notify(summary, body, o, cb) end
+function ox.notify_close(id) end
+---@param o? {volume?: number, theme?: string, player?: string} @return boolean played
+function ox.sound(name_or_path, o) end
+---@return string|nil path
+function ox.sound_file(name, theme) end
 ---@return {total: number, free: number, avail: number}|nil
 function ox.statvfs(path) end
 ---@return number[] ticks, number lo, number hi

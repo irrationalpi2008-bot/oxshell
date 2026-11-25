@@ -4401,6 +4401,52 @@ mod tests {
     }
 
     #[test]
+    fn notify_and_sound() {
+        let l = lua();
+        l.load(
+            r##"
+            local calls, watches, execs = {}, {}, {}
+            ox.dbus = {}
+            function ox.dbus.typed(sig, v) return { __dbus = sig, value = v } end
+            function ox.dbus.call(c, cb) calls[#calls + 1] = c; cb({ 42 }) end
+            function ox.dbus.watch(spec, fn) watches[#watches + 1] = fn; return #watches end
+            local got_id
+            ox.notify("Hi", "there", { urgency = "critical", timeout = 5000, actions = { { "open", "Open" }, { "later", "Later" } },
+                on_action = function(a) got_id = "act:" .. a end, on_close = function(r) got_id = "closed:" .. r end,
+                icon = "dialog-information", category = "im.received" }, function(id) assert(id == 42) end)
+            local c = calls[1]
+            assert(c.method == "Notify" and c.sig == "susssasa{sv}i" and c.args[1] == "oxshell" and c.args[4] == "Hi" and c.args[5] == "there")
+            assert(#c.args[6] == 4 and c.args[6][1] == "open" and c.args[6][4] == "Later", "flat action list")
+            assert(c.args[7].urgency.__dbus == "y" and c.args[7].urgency.value == 2 and c.args[7].category == "im.received")
+            assert(c.args[8] == 5000 and c.args[3] == "dialog-information")
+            assert(#watches == 1, "one shared signal watch")
+            watches[1]({ member = "ActionInvoked", args = { 99, "open" } }); assert(got_id == nil, "other ids ignored")
+            watches[1]({ member = "ActionInvoked", args = { 42, "open" } }); assert(got_id == "act:open")
+            watches[1]({ member = "NotificationClosed", args = { 42, 2 } }); assert(got_id == "closed:2")
+            assert(ox._note_cbs[42] == nil, "forgotten after close")
+            -- plain call: defaults, no watch, callback as 3rd argument
+            ox.notify("a", nil, function(id) assert(id == 42) end)
+            assert(calls[2].args[8] == -1 and calls[2].args[5] == "" and next(calls[2].args[7]) == nil and #watches == 1)
+            ox.notify_close(42); assert(calls[3].method == "CloseNotification" and calls[3].args[1] == 42)
+
+            -- sounds: theme lookup with name fallback, then players
+            local files = { ["/usr/share/sounds/freedesktop/stereo/message.oga"] = true, ["/usr/bin/paplay"] = true,
+                            ["/home/u/beep.wav"] = true }
+            function ox.exists(p) return files[p] == true end
+            function ox.env(k) return ({ HOME = "/home/u", PATH = "/usr/bin", XDG_DATA_DIRS = "/usr/share" })[k] end
+            function ox.exec(argv) execs[#execs + 1] = argv end
+            assert(ox.sound_file("message-new-instant") == "/usr/share/sounds/freedesktop/stereo/message.oga", "falls back to 'message'")
+            assert(ox.sound_file("nope") == nil and ox.sound_file("~/beep.wav") == "/home/u/beep.wav")
+            assert(ox.sound("message-new-instant", { volume = 0.5 }) == true)
+            assert(execs[1][1] == "paplay" and execs[1][2] == "--volume=32768" and execs[1][3]:match("message%.oga$"))
+            assert(ox.sound("nope") == false and #execs == 1)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

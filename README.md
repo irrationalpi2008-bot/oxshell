@@ -22,7 +22,7 @@ damage tracking          20.7 MB  13.4 MB  3.0 MB      0.38%   ~1.2/s        ~8 
 (the last row also runs the audio + network event watchers; no periodic
 process spawns any more)
 
-other examples (nested, after startup): hello 14.6 MB, widgets 15.3 MB,
+other examples (nested, after startup): hello 14.6 MB, widgets 16.5 MB (now with every control), settings 19 MB,
 taskbar 14.1 MB, greeter 17.8 MB, lockscreen 14.8 MB after an unlock
 ```
 

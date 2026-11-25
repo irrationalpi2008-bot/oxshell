@@ -1024,3 +1024,5 @@ Text shaping check (nested niri, no code change): colour emoji (Noto Color Emoji
 `ox.table{resizable = true}`: drag the gap right of a header to resize that column (widths in `st.colw`, min `min_col_w`); the settings Data tab uses it. Tutorial launcher now uses `ox.list`; docs/widgets.md is the one-page widget reference. Tests: 56.
 
 `animate = true` on `ox.toggle` (knob slides, colour fades) and `ox.tabbar` (underline glides) through `ox.smooth`, opt-in; examples/settings uses both. Tests: 57.
+
+Large-text check: a textarea with 20 000 characters (500 lines) typed into in the nested niri: 1.3 ms per keystroke frame (the per-line wrap cache), first layout 10–19 ms; Lua heap 0.5 → 1.0 MB after ten edits (undo snapshots, capped at 100).

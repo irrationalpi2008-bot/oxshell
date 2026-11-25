@@ -1545,9 +1545,46 @@ function ox.calendar(ui, x, y, w, h, st, o)
   end
   if o.focus then
     local id = o.id or "calendar"
-    o.focus:item(id, nil, function(dir) shift(dir) end)
+    o.focus:item(id)   -- keys: forward to ox.calendar_key when F:is(id)
     o.focus:ring(ui, id, x, y, w, h, ox.theme.radius)
   end
+end
+
+-- ox.calendar_key(st, name, {on_select = fn(y, m, d)}) -> handled
+-- Keyboard for a focused ox.calendar: Left / Right = previous / next day, Up / Down =
+-- a week, Page_Up / Page_Down (Prior / Next) = a month, Home = today, Return = select
+-- the highlighted day (the selection starts at today). The shown month follows.
+function ox.calendar_key(st, name, o)
+  o = o or {}
+  local now = os.date("*t")
+  local cur = st.sel or { y = now.year, m = now.month, d = now.day }
+  local function day_shift(n)
+    local t = os.time({ year = cur.y, month = cur.m, day = cur.d + n, hour = 12 })
+    local d = os.date("*t", t)
+    return { y = d.year, m = d.month, d = d.day }
+  end
+  local to
+  if name == "Left" then to = day_shift(-1)
+  elseif name == "Right" then to = day_shift(1)
+  elseif name == "Up" then to = day_shift(-7)
+  elseif name == "Down" then to = day_shift(7)
+  elseif name == "Prior" or name == "Page_Up" or name == "Next" or name == "Page_Down" then
+    local m = cur.m + ((name == "Prior" or name == "Page_Up") and -1 or 1)
+    local y = cur.y + math.floor((m - 1) / 12)
+    m = (m - 1) % 12 + 1
+    local dim_ = os.date("*t", os.time({ year = y, month = m + 1, day = 0, hour = 12 })).day   -- days in that month
+    to = { y = y, m = m, d = math.min(cur.d, dim_) }
+  elseif name == "Home" then to = { y = now.year, m = now.month, d = now.day }
+  elseif name == "Return" or name == "KP_Enter" then
+    if not st.sel then st.sel = cur end
+    if o.on_select then o.on_select(cur.y, cur.m, cur.d) end
+    return true
+  else
+    return false
+  end
+  st.sel, st.year, st.month = to, to.y, to.m
+  if o.on_select and o.select_on_move then o.on_select(to.y, to.m, to.d) end
+  return true
 end
 
 -- ── text area ───────────────────────────────────────────────────────────────

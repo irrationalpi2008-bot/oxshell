@@ -75,7 +75,8 @@ win = ox.window{
     if F:key(name, mods) then return end
     local opts = { on_change = function() win:redraw() end }
     if F:is("user") then ox.textedit(S.user, name, text, mods, opts)
-    elseif F:is("bio") then opts.multiline = true; ox.textedit(S.bio, name, text, mods, opts) end
+    elseif F:is("bio") then opts.multiline = true; ox.textedit(S.bio, name, text, mods, opts)
+    elseif F:is("cal") then ox.calendar_key(S.cal, name, {}) end
   end,
   close = function() ox.quit() end,
   draw = function(ui)

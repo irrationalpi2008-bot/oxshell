@@ -999,3 +999,5 @@ examples/minimal: clicking the clock opens an `ox.calendar` popup (checked live)
 Tutorial step 6 (a form in a window: focus, dropdown, checkbox, radio, text area, disabled Save, dialog, shortcuts). A disabled `ox.button` with its own `bg` now dims the background too.
 
 Text shaping check (nested niri, no code change): colour emoji (Noto Color Emoji, skin-tone sequences), bidi (Arabic / Hebrew reorder correctly), Devanagari conjuncts (हिन्दी), CJK and ligatures (fi ffi) all render correctly through cosmic-text.
+
+`ox.calendar_key`: keyboard for a focused calendar (day / week / month moves with clamping, Home = today, Return selects). Tests: 54 (calendar test extended).

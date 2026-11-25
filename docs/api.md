@@ -292,7 +292,7 @@ last; forward keys with `ox.dialog_key(d, name, mods)`: Return = primary
 button, Escape = cancel, Tab/Left/Right move) are built the same way.
 `ox.calendar(ui, x, y, w, h, st, { week_start = 1, on_select = fn(y, m, d) })` is a month
 grid for clock popups (`st = { year, month, sel }`, header arrows change the month,
-today outlined, focusable: Left/Right change the month); `ox.calendar_weeks(y, m)` is
+today outlined; with `focus` you forward keys: `ox.calendar_key(st, name, { on_select })` from the key handler: arrows move by day / week, Page_Up / Page_Down by month, Home = today, Return selects); `ox.calendar_weeks(y, m)` is
 the pure 6×7 day matrix behind it.
 
 `ox.shortcuts{ ["ctrl+q"] = fn, F5 = fn }` returns a key handler for a panel's `key`

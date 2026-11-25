@@ -401,6 +401,8 @@ function ox.dialog_key(d, name, mods) end
 ---@param st {year?: integer, month?: integer, sel?: {y: integer, m: integer, d: integer}}
 ---@param o? {week_start?: integer, on_select?: fun(y: integer, m: integer, d: integer), focus?: ox.Focus, id?: string, color?: ox.Color, accent?: ox.Color, size?: number, today?: table}
 function ox.calendar(ui, x, y, w, h, st, o) end
+---@return boolean handled
+function ox.calendar_key(st, name, o) end
 ---@return {y: integer, m: integer, d: integer, inmonth: boolean}[][]
 function ox.calendar_weeks(year, month, week_start) end
 ---@param st {lo?: number, hi?: number}

@@ -903,3 +903,7 @@ outputs, focused window, binding mode, `command()`, `focus_workspace()`,
 reads the binary frames (unit-tested `i3_frames`). Checked against
 `contrib/fake-sway.py` in the nested sandbox (workspace switch round trip,
 title event); not against a real sway. Tests: 40.
+
+`ox.grid` (QML GridLayout: equal or fixed-width columns, rows as tall as
+their tallest cell) and `ox.flow` (QML Flow: wrap when the next item would
+overflow). Both reuse the row/col item format; unit-tested. Tests: 41.

@@ -2310,6 +2310,46 @@ mod tests {
     }
 
     #[test]
+    fn grid_and_flow() {
+        let l = lua();
+        l.load(
+            r##"
+            local ui = {}
+            function ui:measure(s) return #s * 10, 14 end
+            local got = {}
+            local function cell(name, h) return { h = h, draw = function(_, x, y, w, hh) got[name] = { x, y, w, hh } end } end
+            -- 2 columns, 100 wide + spacing 10: each column 45
+            local w, h = ox.grid(ui, { cell("a", 20), cell("b", 30), cell("c", 10), cell("d") },
+              { x = 5, y = 7, w = 100, cols = 2, spacing = 10 })
+            assert(got.a[1] == 5 and got.a[3] == 45 and got.b[1] == 60 and got.b[3] == 45, "equal columns")
+            assert(got.a[2] == 7 and got.a[4] == 30, "row 1 is as tall as its tallest item")
+            assert(got.c[2] == 7 + 30 + 10 and got.c[4] == 10, "row 2 below with spacing")
+            assert(h == 30 + 10 + 10, "total height " .. h)
+            -- fixed first column, text items measured
+            got = {}
+            ox.grid(ui, { { text = "ab", draw = function(_, x, y, w, hh) got.t = { x, y, w, hh } end }, cell("z") },
+              { w = 100, cols = 2, col_w = { 30 }, spacing = 0 })
+            assert(got.t[3] == 30 and got.t[4] == 14 and got.z[1] == 30 and got.z[3] == 70, "col_w")
+            assert(select(2, ox.grid(ui, {}, { w = 10 })) == 0, "empty grid")
+            -- flow wraps when the next item would overflow
+            got = {}
+            local items = {}
+            for i = 1, 5 do items[i] = cell("f" .. i, 10); items[i].w = 40 end
+            local fw, fh = ox.flow(ui, items, { w = 100, spacing = 5 })
+            assert(got.f1[1] == 0 and got.f2[1] == 45 and got.f3[2] == 15 and got.f3[1] == 0, "wrapped after two")
+            assert(got.f5[1] == 0 and got.f5[2] == 30, "third row")
+            assert(fh == 40, "flow height " .. fh)
+            -- an item wider than the box still gets its own line
+            got = {}
+            ox.flow(ui, { { w = 200, h = 5, draw = function(_, x, y) got.big = { x, y } end }, cell("n", 5) }, { w = 100 })
+            assert(got.big[1] == 0 and got.n[2] == 5 + 4)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

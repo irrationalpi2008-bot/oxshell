@@ -218,6 +218,8 @@ it before the box it belongs to. See `examples/render`.
 ox.row(ui, items, { x, y, w, h, spacing = 0, padding = 0 | {x=, y=}, align = "start", cross = "stretch" }) -> w, h
 ox.col(ui, items, opts) -> w, h            -- same, vertical
 ox.layout(sizes, grows, avail, { spacing, padding, align, n }) -> pos[], size[], total   -- pure math
+ox.grid(ui, items, { x, y, w, cols = 2, col_w = {px, ...}, row_h, spacing, hspacing, vspacing, padding }) -> w, h
+ox.flow(ui, items, { x, y, w, spacing = 4, row_spacing }) -> w, h      -- wraps like QML Flow
 ```
 
 Items: `{ w =, h =, grow = weight, cross =, draw = function(ui, x, y, w, h) end }` or

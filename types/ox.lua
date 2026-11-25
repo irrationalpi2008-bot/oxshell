@@ -360,6 +360,12 @@ function ox.layout(sizes, grows, avail, o) end
 function ox.hbox(ui, items, o) end
 ---@return number
 function ox.hbox_width(ui, items, o) end
+---@param o? {x?: number, y?: number, w?: number, cols?: integer, col_w?: number[], row_h?: number, spacing?: number, hspacing?: number, vspacing?: number, padding?: number}
+---@return number w, number h
+function ox.grid(ui, items, o) end
+---@param o? {x?: number, y?: number, w?: number, spacing?: number, row_spacing?: number}
+---@return number w, number h
+function ox.flow(ui, items, o) end
 ---@return number
 function ox.textc(ui, x, y, h, s, o) end
 ox.theme = { fg = "", bg = "", hover = "", pressed = "", accent = "", track = "", knob = "", radius = 4 }

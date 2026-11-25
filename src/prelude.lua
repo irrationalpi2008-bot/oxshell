@@ -365,6 +365,81 @@ end
 function ox.row(ui, items, o) return flex(ui, items, o, false) end
 function ox.col(ui, items, o) return flex(ui, items, o, true) end
 
+-- ox.grid(ui, items, {x, y, w, cols = 2, col_w = {px | nil, ...}, row_h, spacing = 0,
+--         hspacing, vspacing, padding}) -> w, h   (QML GridLayout)
+-- items fill row by row, like ox.row items ({h, text, draw, cross}); a column
+-- is `col_w[i]` px wide or shares the remaining width equally. A row is as
+-- tall as its tallest item (or `row_h`).
+function ox.grid(ui, items, o)
+  o = o or {}
+  local list = {}
+  for _, it in ipairs(items) do list[#list + 1] = it or {} end   -- holes keep their cell
+  local cols = o.cols or 2
+  local hs, vs = o.hspacing or o.spacing or 0, o.vspacing or o.spacing or 0
+  local pad = o.padding or 0
+  local widths = {}
+  for c = 1, cols do widths[c] = o.col_w and o.col_w[c] end
+  local x0, y0 = (o.x or 0) + pad, (o.y or 0) + pad
+  local total_w = (o.w or 0) - 2 * pad
+  local fixed, free = 0, 0
+  for c = 1, cols do if widths[c] then fixed = fixed + widths[c] else free = free + 1 end end
+  local share = free > 0 and math.max(0, math.floor((total_w - fixed - hs * (cols - 1)) / free)) or 0
+  for c = 1, cols do widths[c] = widths[c] or share end
+  local y = y0
+  for r = 1, math.ceil(#list / cols) do
+    local rh = o.row_h or 0
+    if not o.row_h then
+      for c = 1, cols do
+        local it = list[(r - 1) * cols + c]
+        if it then
+          local h = it.h
+          if not h and it.text then h = select(2, ui:measure(it.text, it)) end
+          rh = math.max(rh, h or 0)
+        end
+      end
+    end
+    local x = x0
+    for c = 1, cols do
+      local it = list[(r - 1) * cols + c]
+      if it then
+        if it.draw then it.draw(ui, x, y, widths[c], rh)
+        elseif it.text then ox.textc(ui, x, y, rh, it.text, it) end
+      end
+      x = x + widths[c] + hs
+    end
+    y = y + rh + vs
+  end
+  local rows = math.ceil(#list / cols)
+  return (o.w or (x0 - pad + fixed + share * free + hs * (cols - 1))), (rows > 0 and (y - vs - y0) or 0) + 2 * pad
+end
+
+-- ox.flow(ui, items, {x, y, w, spacing = 4, row_spacing}) -> w, h   (QML Flow)
+-- Items have a width (`w`, or measured from `text`) and height; they run left
+-- to right and wrap to a new line when the next one would overflow `w`.
+function ox.flow(ui, items, o)
+  o = o or {}
+  local sp = o.spacing or 4
+  local rsp = o.row_spacing or sp
+  local x0, y0, maxw = o.x or 0, o.y or 0, o.w or math.huge
+  local x, y, rh = 0, 0, 0
+  for _, it in ipairs(items) do
+    if it then
+      local w, h = it.w, it.h
+      if it.text and (not w or not h) then
+        local tw, th = ui:measure(it.text, it)
+        w, h = w or tw, h or th
+      end
+      w, h = w or 0, h or 0
+      if x > 0 and x + w > maxw then x, y, rh = 0, y + rh + rsp, 0 end
+      if it.draw then it.draw(ui, x0 + x, y0 + y, w, h)
+      elseif it.text then ox.textc(ui, x0 + x, y0 + y, h, it.text, it) end
+      x = x + w + sp
+      rh = math.max(rh, h)
+    end
+  end
+  return math.min(maxw, o.w or x), y + rh
+end
+
 -- ── widgets ─────────────────────────────────────────────────────────────────
 -- Default colours; override fields (ox.theme.accent = "#...") or pass per call.
 ox.theme = {

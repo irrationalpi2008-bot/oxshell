@@ -111,6 +111,9 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.toggle` knob slide and `ox.tabbar` underline glide through `ox.smooth` (opt-in `animate = true`)
 - [x] docs/widgets.md: one-page widget reference with state shapes
 
+- [x] Robustness test: every widget at 36 width×height combinations (0, negative, 1, 3, 17, 1e6) and with empty data — no errors, no hangs
+- [x] regress.sh: settings window golden
+
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.
 2. Use `ox.list` / `ox.table` in the termshell launcher and the tutorial launcher (replaces hand-rolled scrolling).

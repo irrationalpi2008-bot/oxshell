@@ -3157,6 +3157,75 @@ mod tests {
     }
 
     #[test]
+    fn widgets_survive_degenerate_sizes() {
+        let l = lua();
+        l.load(
+            r##"
+            function ox.popup() return { set = function() end, show = function() end, hide = function() end, visible = false } end
+            local ui = { w = 100, h = 100, scale = 1, down = false }
+            function ui:measure(s, o) return #(s or "") * 7, 14 end
+            function ui:text() return 0 end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:circle() end
+            function ui:polyline() end
+            function ui:gradient() end
+            function ui:image() return false end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:pointer() return nil, nil end
+            function ui:area() end
+            function ui:ime_cursor() end
+            local panel = {}
+            local sizes = { 0, -5, 1, 3, 17, 1e6 }
+            local count = 0
+            local function try(name, fn)
+                for _, w in ipairs(sizes) do for _, h in ipairs(sizes) do
+                    local ok, err = pcall(fn, w, h)
+                    if not ok then error(name .. " failed at " .. w .. "x" .. h .. ": " .. tostring(err), 0) end
+                    count = count + 1
+                end end
+            end
+            try("button", function(w, h) ox.button(ui, 0, 0, w, h, { label = "x", icon = "foo" }) end)
+            try("toggle", function(w, h) ox.toggle(ui, 0, 0, w, h, true, { on_change = function() end }) end)
+            try("checkbox", function(w, h) ox.checkbox(ui, 0, 0, w, h, true, { label = "c", on_change = function() end }) end)
+            try("radio", function(w, h) ox.radio(ui, 0, 0, w, h, false, { label = "r", on_select = function() end }) end)
+            try("slider", function(w, h) ox.slider(ui, 0, 0, w, h, 0.5, { on_change = function() end }) end)
+            try("vslider", function(w, h) ox.slider(ui, 0, 0, w, h, 0.5, { vertical = true, on_change = function() end }) end)
+            try("rangeslider", function(w, h) ox.rangeslider(ui, 0, 0, w, h, { lo = 0.2, hi = 0.8 }, { on_change = function() end }) end)
+            try("spinbox", function(w, h) ox.spinbox(ui, 0, 0, w, h, 5, { on_change = function() end }) end)
+            try("progress", function(w, h) ox.progress(ui, 0, 0, w, h, 0.5); ox.progress(ui, 0, 0, w, h, nil) end)
+            try("spinner", function(w, h) ox.spinner(ui, 0, 0, w) end)
+            try("tabbar", function(w, h) ox.tabbar(ui, 0, 0, w, h, { "a", "b" }, 1, {}) end)
+            try("dropdown", function(w, h) ox.dropdown(ui, 0, 0, w, h, { value = "a" }, { parent = panel, items = { "a", "b" } }) end)
+            try("textfield", function(w, h) ox.textfield(ui, 0, 0, w, h, { text = "hello wörld", cursor = 3, sel = 1 }, {}) end)
+            try("secret", function(w, h) ox.textfield(ui, 0, 0, w, h, { text = "pw", cursor = 1 }, { secret = true }) end)
+            try("textarea", function(w, h) ox.textarea(ui, 0, 0, w, h, { text = "a b c\nlong long long words here", cursor = 5, sel = 2 }, {}) end)
+            try("scroll", function(w, h) ox.scroll(ui, 0, 0, w, h, 500, {}, function() end) end)
+            try("list", function(w, h) ox.list(ui, 0, 0, w, h, { "a", "b", "c" }, {}, {}) end)
+            try("table", function(w, h) ox.table(ui, 0, 0, w, h, { { a = 1 } }, {}, { columns = { { title = "a", key = "a", grow = 1 }, { title = "b", w = 30 } } }) end)
+            try("calendar", function(w, h) ox.calendar(ui, 0, 0, w, h, { year = 2026, month = 2 }, {}) end)
+            try("dialog", function(w, h) ui.w, ui.h = w, h; ox.dialog(ui, { title = "t", text = "x\ny", buttons = { { label = "ok", primary = true } } }); ui.w, ui.h = 100, 100 end)
+            try("grid", function(w, h) ox.grid(ui, { { text = "a" }, { text = "b" }, { text = "c" } }, { w = w, cols = 2 }) end)
+            try("flow", function(w, h) ox.flow(ui, { { text = "a" }, { text = "bb" } }, { w = w }) end)
+            try("row", function(w, h) ox.row(ui, { { w = 10, text = "a" }, { grow = 1, text = "b" } }, { w = w, h = h, spacing = 4, padding = 2 }) end)
+            try("col", function(w, h) ox.col(ui, { { h = 10, text = "a" }, { grow = 1, text = "b" } }, { w = w, h = h, spacing = 4, padding = 2 }) end)
+            -- degenerate states: empty / nil data
+            ox.textarea(ui, 0, 0, 100, 50, { text = "" }, { placeholder = "p" })
+            ox.textarea(ui, 0, 0, 100, 50, { text = "\n\n\n" }, {})
+            ox.list(ui, 0, 0, 100, 50, {}, {}, {})
+            ox.table(ui, 0, 0, 100, 50, {}, {}, { columns = {} })
+            ox.dropdown(ui, 0, 0, 100, 20, {}, { parent = panel, items = {} })
+            ox.tabbar(ui, 0, 0, 100, 20, {}, nil, {})
+            assert(count > 800, count)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

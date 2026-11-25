@@ -759,3 +759,8 @@ Everything re-verified: 29 tests, regress.sh unchanged, termshell clean.
 `ox.write` (and so `ox.save`) writes a temp file next to the target,
 fsyncs and renames it over: a crash or a reader never sees half a file;
 symlinks are followed, permissions kept. Unit test.
+
+## msg shell stats
+
+`oxshell -c NAME msg shell stats` → JSON with frames, bytes_damaged, draws,
+rss_kb, panels, lua_kb. Checked on examples/hello.

@@ -1202,6 +1202,19 @@ impl App {
                     }
                 }
                 "ping" => "pong".into(),
+                "stats" => {
+                    let rss = std::fs::read_to_string("/proc/self/statm")
+                        .ok()
+                        .and_then(|m| m.split_whitespace().nth(1).and_then(|v| v.parse::<u64>().ok()))
+                        .map(|p| p * unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as u64 / 1024);
+                    let s = self.stats;
+                    serde_json::json!({
+                        "frames": s.frames, "bytes_damaged": s.bytes_damaged, "draws": s.draws,
+                        "rss_kb": rss, "panels": self.panels.len(),
+                        "lua_kb": self.lua.used_memory() / 1024,
+                    })
+                    .to_string()
+                }
                 "eval" => {
                     let code = args[2..].join(" ");
                     self.dirty_all = true;
@@ -1210,7 +1223,7 @@ impl App {
                         Err(e) => format!("error: {e}"),
                     }
                 }
-                _ => "error: shell: reload | quit | ping | eval <lua>".into(),
+                _ => "error: shell: reload | quit | ping | stats | eval <lua>".into(),
             };
         }
         let tbl: Option<Table> = self

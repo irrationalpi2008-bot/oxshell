@@ -440,7 +440,7 @@ ox.ipc("panel", { toggle = function(name) ... return "reply" end })
 
 ```bash
 oxshell -c NAME msg panel toggle launcher   # args arrive as strings; return value is printed
-oxshell -c NAME msg shell ping | reload | quit | eval <lua>
+oxshell -c NAME msg shell ping | reload | quit | stats | eval <lua>   # stats: JSON counters + RSS
 ```
 
 Socket: `$XDG_RUNTIME_DIR/oxshell/NAME.sock` (one JSON array per connection).

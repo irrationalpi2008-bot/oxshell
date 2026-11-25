@@ -30,7 +30,7 @@ usage:
   oxshell [-c NAME | -p PATH] [run]            start a shell (default config: ~/.config/oxshell/default)
   oxshell [-c NAME | -p PATH] msg TARGET FN [ARGS...]
                                                call an ipc function (`ox.ipc` in Lua)
-  oxshell [-c NAME | -p PATH] msg shell reload|quit|ping|eval <lua>
+  oxshell [-c NAME | -p PATH] msg shell reload|quit|ping|stats|eval <lua>
   oxshell [-c NAME | -p PATH] check            syntax-check every .lua file of the config
   oxshell list                                 running instances (one per config name)
 

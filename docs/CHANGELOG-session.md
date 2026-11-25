@@ -633,3 +633,10 @@ rename-replacements, deletes, re-creates), debounced 50 ms; /proc and /sys
 (no inotify events) keep polling. `ox.cancel(id)` stops it. Tested: v2 /
 mv-replace v3 / rm / v4 each reported ~50 ms after the change; after cancel
 no more callbacks and the thread is gone.
+
+## ox.fetch
+
+HTTP through curl in the background: method, headers, body (over stdin),
+timeout, JSON decoding; network errors vs HTTP status kept apart. Tested
+against a local python http.server: GET with header + JSON, 404, POST body
+with a newline, connection refused → error.

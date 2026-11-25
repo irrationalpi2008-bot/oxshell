@@ -213,6 +213,8 @@ function ox.spawn(argv, o) end
 function ox.kill(id) end
 ---@param argv ox.Argv @return string stdout   BLOCKING
 function ox.sh(argv) end
+---@param url string @param o? {method?: string, headers?: table<string, string>, body?: string, timeout?: number, json?: boolean} @param cb fun(res: {status: integer, body: string, json: any}|nil, err: string|nil)
+function ox.fetch(url, o, cb) end
 ---@param path string @param o? {line?: fun(l: string), exit?: fun()} @return integer id
 function ox.socket(path, o) end
 ---@param id integer @param data string @return boolean ok, integer written

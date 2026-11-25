@@ -67,6 +67,9 @@ if it isn't drawn this frame, it doesn't exist.
 | `ScreencopyView` | `ox.screenshot(output, { scale, blur })` → `ui:image(key)`; live: `ox.mirror(output, { fps })` |
 | `DesktopEntries` | `require("ox.apps").list()` / `.launch` |
 | `Quickshell.execDetached` | `ox.exec(argv)` |
+| `XMLHttpRequest` / `fetch` | `ox.fetch(url, opts, fn(res, err))` (curl underneath) |
+| `Screen` properties | `ox.outputs_info()` |
+| `Process.workingDirectory`, `environment` | `cwd`, `env` options of `ox.run` / `ox.spawn` / `ox.exec` |
 | `Qt.openUrlExternally` | `ox.exec({ "xdg-open", url })` |
 | clipboard via `wl-copy` | `ox.clipboard.get/set/watch` (wlr-data-control) |
 | hot reload | built in (any `.lua` change re-execs; never while locked) |

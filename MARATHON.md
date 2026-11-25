@@ -34,7 +34,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.outputs_info()`: name, description, make/model, size, scale, position (QML `Screen` properties)
 - [x] Processes: `cwd` and `env` options for `ox.run` / `ox.spawn` / `ox.exec` (QML `Process.workingDirectory/environment`)
 - [x] `ox.watch` on inotify instead of 1 s stat polling (QML `FileView.watchChanges`)
-- [ ] `ox.fetch(url, opts, fn)`: HTTP via curl without blocking (QML `XMLHttpRequest`)
+- [x] `ox.fetch(url, opts, fn)`: HTTP via curl without blocking (QML `XMLHttpRequest`)
 - [ ] Touch input: map wl_touch to click / drag handlers
 
 ## Needs human

@@ -904,3 +904,34 @@ function ox.mirror(output, o)
   end
   return m
 end
+
+-- ── HTTP ────────────────────────────────────────────────────────────────────
+-- ox.fetch(url, {method = "GET", headers = {["X-A"] = "b"}, body = "...", timeout = 15,
+--                json = false}, function(res, err) end)
+-- res = {status, body, json (when opts.json or the body parses as JSON)}.
+-- Runs curl in the background (the body goes over stdin, never on the
+-- command line); err is set for network errors, not for HTTP 4xx/5xx.
+function ox.fetch(url, o, cb)
+  if type(o) == "function" then cb, o = o, {} end
+  o = o or {}
+  local argv = { "curl", "-sS", "-L", "--max-time", tostring(o.timeout or 15),
+                 "-X", o.method or (o.body and "POST" or "GET"), "-w", "\n%{http_code}" }
+  for k, v in pairs(o.headers or {}) do argv[#argv + 1] = "-H"; argv[#argv + 1] = k .. ": " .. v end
+  if o.body then argv[#argv + 1] = "--data-binary"; argv[#argv + 1] = "@-" end
+  argv[#argv + 1] = "--"
+  argv[#argv + 1] = url
+  local lines = {}
+  local id = ox.spawn(argv, { stdin = o.body ~= nil,
+    line = function(l) lines[#lines + 1] = l end,
+    exit = function(code)
+      local status = tonumber(table.remove(lines) or "")
+      if code ~= 0 or not status or status == 0 then
+        return cb(nil, "curl failed (exit " .. tostring(code) .. ")")
+      end
+      local res = { status = status, body = table.concat(lines, "\n") }
+      if o.json ~= false then res.json = ox.json.decode(res.body) end
+      cb(res)
+    end })
+  if o.body then ox.send(id, o.body); ox.close_stdin(id) end
+  return id
+end

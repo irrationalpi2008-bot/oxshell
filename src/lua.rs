@@ -3972,6 +3972,38 @@ mod tests {
     }
 
     #[test]
+    fn tab_reorder() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas = {}
+            local ui = { measure = function(_, s) return #(s or "") * 10, 14 end, text = function() end, rect = function() end, rrect = function() end,
+                         hover = function() return false end }
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = t end
+            local tabs = { "aa", "bb", "cc" }
+            local calls = {}
+            local function draw()
+                areas = {}
+                return ox.tabbar(ui, 0, 0, 400, 24, tabs, 1, { id = "tb", pad = 5, on_reorder = function(f, t)
+                    calls[#calls + 1] = f .. ">" .. t; local v = table.remove(tabs, f); table.insert(tabs, t, v) end })
+            end
+            local r = draw()                                   -- each tab: 20 + 10 = 30 px wide
+            areas[1].drag(10)                                  -- press on tab 1
+            assert(#calls == 0)
+            areas[1].drag(r[3][1] + 5)                         -- jump over tabs 2 and 3 in one event
+            assert(table.concat(calls, ",") == "1>2,2>3", table.concat(calls, ","))
+            assert(table.concat(tabs) == "bbccaa")
+            areas[1].release()
+            -- without an id (or on_reorder) there is no drag handler
+            areas = {}; ox.tabbar(ui, 0, 0, 400, 24, tabs, 1, { on_reorder = function() end })
+            assert(not areas[1].drag)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

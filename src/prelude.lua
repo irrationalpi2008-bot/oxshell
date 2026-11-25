@@ -1523,9 +1523,11 @@ function ox.spinbox(ui, x, y, w, h, value, o)
 end
 
 -- ox.tabbar(ui, x, y, w, h, tabs, active, {on_select = fn(i, tab), pad = 14, accent, color,
+--           on_reorder = fn(from, to) (drag tabs; needs `id`),
 --           closable = false | true (or {label, closable = true} per tab), on_close = fn(i, tab) (× button, middle click),
 --           focus, id})   tabs: strings or {label}; the active one is underlined
 -- returns the x ranges {{x0, x1}, ...} so a caller can place content under them
+local tab_drag = {}   -- drag state of tab bars with on_reorder, by id
 function ox.tabbar(ui, x, y, w, h, tabs, active, o)
   o = o or {}
   if active and active > #tabs then active = #tabs end   -- e.g. the last tab was just closed
@@ -1548,9 +1550,25 @@ function ox.tabbar(ui, x, y, w, h, tabs, active, o)
       { color = i == active and (o.color or ox.theme.fg) or "#808080", bold = i == active })
     if i == active and not o.animate then ui:rect(cx, y + h - 2, bw, 2, th(o, "accent")) end
     if i == active then active_range = { cx, bw } end
-    ui:area(cx, y, bw, h, { click = function(button)
+    local handlers = { click = function(button)
       if button == "middle" and closable and o.on_close then o.on_close(i, t) else pick(i) end   -- middle click closes
-    end })
+    end }
+    if o.on_reorder and o.id then
+      -- drag a tab over its neighbours: on_reorder(from, to) once per tab crossed (the caller moves it in `tabs`)
+      handlers.drag = function(mx)
+        local g = tab_drag[o.id]
+        if not g then g = { at = i }; tab_drag[o.id] = g end
+        local target = g.at
+        for k, r in pairs(ranges) do if mx >= r[1] and mx < r[2] then target = k end end
+        while g.at ~= target do
+          local nx = g.at + (target > g.at and 1 or -1)
+          o.on_reorder(g.at, nx)
+          g.at = nx
+        end
+      end
+      handlers.release = function() tab_drag[o.id] = nil end
+    end
+    ui:area(cx, y, bw, h, handlers)
     if closable then
       -- the little × at the right edge of the tab (registered after the tab area, so it wins)
       local bx, by2, bs = cx + bw - pad + 2 - close_w + 4, y + math.floor((h - 14) / 2), 14

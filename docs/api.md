@@ -297,7 +297,7 @@ closed, Left/Right (or Up/Down) and the wheel step through the items.
 `ox.spinbox(ui, x, y, w, h, value, { min, max, step, format, on_change })`
 (QML `SpinBox`: − value +, wheel steps), `ox.tabbar(ui, x, y, w, h, tabs,
 active, { on_select = fn(i, tab) })` (QML `TabBar`; returns the x range of
-each tab; `closable = true` adds × buttons and middle-click closing via `on_close(i, tab)`, a tab `{label, closable = false}` opts out; remove the tab in `on_close` and keep `active` in range — the bar clamps it for drawing) and `ox.dialog(ui, { title, text, buttons = {{label, on_click,
+each tab; `closable = true` adds × buttons and middle-click closing via `on_close(i, tab)`, a tab `{label, closable = false}` opts out; `on_reorder = fn(from, to)` (with an `id`) lets tabs be dragged over each other — move the entry in `tabs` in the callback; remove the tab in `on_close` and keep `active` in range — the bar clamps it for drawing) and `ox.dialog(ui, { title, text, buttons = {{label, on_click,
 primary}}, on_cancel, field = {text, cursor} })` (QML `Dialog`; with `field` it is a prompt — a text field under the message, read `d.field.text` in the button callbacks and forward key text as `ox.dialog_key(d, name, mods, text)`, `d.on_change = fn` redraws lazy / reactive panels after async pastes: modal box on a dimmed backdrop, draw it
 last; forward keys with `ox.dialog_key(d, name, mods)`: Return = primary
 button, Escape = cancel, Tab/Left/Right move) are built the same way.

@@ -290,8 +290,12 @@ function ox.animate(ms, fn, o) end
 ox.ease = { linear = function(t) end, out_cubic = function(t) end, in_out_cubic = function(t) end, out_back = function(t) end }
 
 -- ── screenshots / clipboard / windows / idle ────────────────────────────────
----@param output string|nil @param o? {scale?: number, blur?: integer, key?: string} @param cb fun(key: string|nil, err: string|nil)
+---@param output string|nil @param o? {scale?: number, blur?: integer, key?: string, region?: {x: integer, y: integer, w: integer, h: integer}} @param cb fun(key: string|nil, err: string|nil)
 function ox.screenshot(output, o, cb) end
+---@return string|nil hex, integer|nil alpha
+function ox.image_pixel(key, x, y) end
+---@param cb fun(hex: string|nil, err: string|nil)
+function ox.pick_color(output, x, y, cb) end
 ---@param key string
 function ox.forget_image(key) end
 ---@param output string|nil @param o? {fps?: number, scale?: number, blur?: integer, key?: string}

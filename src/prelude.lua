@@ -946,3 +946,18 @@ if ox.quit then
     ox.quit()
   end
 end
+
+-- ox.pick_color(output|nil, x, y, function(hex|nil, err)): colour of one
+-- on-screen pixel (logical output coordinates) — e.g. for a colour picker.
+local picks = 0
+function ox.pick_color(output, x, y, cb)
+  picks = picks + 1
+  local key = "pick:" .. picks
+  ox.screenshot(output, { region = { x = math.floor(x), y = math.floor(y), w = 1, h = 1 }, scale = 1, key = key },
+    function(k, err)
+      if not k then return cb(nil, err) end
+      local hex = ox.image_pixel(k, 0, 0)
+      ox.forget_image(k)
+      cb(hex)
+    end)
+end

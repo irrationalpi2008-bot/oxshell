@@ -31,7 +31,7 @@ pub enum Cmd {
     IdleCancel(u64),
     WatchWorkspaces,
     WorkspaceAction(u64, String),
-    Screenshot { cb: u64, output: Option<String>, key: String, scale: f32, blur: u32 },
+    Screenshot { cb: u64, output: Option<String>, key: String, scale: f32, blur: u32, region: Option<[i32; 4]> },
     /// window/popup options changed: apply in place (title, positioner…)
     Update(u64),
     WindowState(u64, String),
@@ -788,9 +788,29 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 .as_ref()
                 .and_then(|o| o.get::<Option<String>>("key").ok().flatten())
                 .unwrap_or_else(|| format!("screen:{}", output.clone().unwrap_or_default()));
+            let region = match o.as_ref().and_then(|o| o.get::<Option<Table>>("region").ok().flatten()) {
+                Some(r) => {
+                    let gi = |k: &str, i: i64| -> mlua::Result<i32> {
+                        Ok(r.get::<Option<f64>>(k)?.or(r.get::<Option<f64>>(i)?).unwrap_or(0.0).round() as i32)
+                    };
+                    Some([gi("x", 1)?, gi("y", 2)?, gi("w", 3)?.max(1), gi("h", 4)?.max(1)])
+                }
+                None => None,
+            };
             let cb = register_callback(lua, Some(f), false)?;
-            host(lua).cmds.push(Cmd::Screenshot { cb, output, key, scale, blur });
+            host(lua).cmds.push(Cmd::Screenshot { cb, output, key, scale, blur, region });
             Ok(())
+        })?,
+    )?;
+    // ox.image_pixel(key, x, y) -> "#rrggbb", alpha (0..255) | nil — of an in-memory image
+    ox.set(
+        "image_pixel",
+        lua.create_function(|lua, (key, x, y): (String, u32, u32)| {
+            let px = host(lua).images.borrow().raw_pixel(&key, x, y);
+            Ok(match px {
+                Some([r, g, b, a]) => (Some(format!("#{r:02x}{g:02x}{b:02x}")), Some(a)),
+                None => (None, None),
+            })
         })?,
     )?;
     // ox.forget_image(key): drop a screenshot / raw image from memory

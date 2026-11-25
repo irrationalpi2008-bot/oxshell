@@ -819,7 +819,7 @@ impl App {
                             }
                         }
                     }
-                    Cmd::Screenshot { cb, output, key, scale, blur } => self.screenshot(cb, output, key, scale, blur),
+                    Cmd::Screenshot { cb, output, key, scale, blur, region } => self.screenshot(cb, output, key, scale, blur, region),
                     Cmd::ClipWatch => {
                         self.clip.watching = true;
                         self.ensure_clip();
@@ -1449,7 +1449,7 @@ impl App {
         }
     }
 
-    fn screenshot(&mut self, cb: u64, output: Option<String>, key: String, scale: f32, blur: u32) {
+    fn screenshot(&mut self, cb: u64, output: Option<String>, key: String, scale: f32, blur: u32, region: Option<[i32; 4]>) {
         let fail = |app: &App, e: &str| {
             if let Some(tx) = app.lua.app_data_ref::<Host>().map(|h| h.tx.clone()) {
                 let _ = tx.send(Msg::Callback(cb, serde_json::json!([null, e])));
@@ -1461,7 +1461,11 @@ impl App {
         let id = self.next_capture;
         self.next_capture += 1;
         let transform = self.output_state.info(&out).map(|i| i.transform).unwrap_or(wl_output::Transform::Normal);
-        let frame = mgr.capture_output(0, &out, &self.qh, crate::screencopy::FrameData(id));
+        let frame = match region {
+            // logical coordinates within the output
+            Some([x, y, w, h]) => mgr.capture_output_region(0, &out, x, y, w, h, &self.qh, crate::screencopy::FrameData(id)),
+            None => mgr.capture_output(0, &out, &self.qh, crate::screencopy::FrameData(id)),
+        };
         self.captures.push(crate::screencopy::Capture {
             id, cb, key, scale, blur, frame, fmt: None, y_invert: false, transform, pool: None, buffer: None,
         });

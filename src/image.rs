@@ -155,6 +155,17 @@ impl Images {
         self.drop_cover_of(key);
     }
 
+    /// Un-premultiplied RGBA of one pixel of an in-memory image.
+    pub fn raw_pixel(&self, key: &str, x: u32, y: u32) -> Option<[u8; 4]> {
+        let pm = self.raw.get(key)?;
+        // Pixmap::pixel only checks the linear index (x = width wraps to the next row)
+        if x >= pm.width() || y >= pm.height() {
+            return None;
+        }
+        let p = pm.pixel(x, y)?.demultiply();
+        Some([p.red(), p.green(), p.blue(), p.alpha()])
+    }
+
     pub fn remove_raw(&mut self, key: &str) {
         self.raw.remove(key);
         self.cache.retain(|k, _| k.0 != key);
@@ -368,5 +379,17 @@ mod cache_tests {
         assert!(im.cache.contains_key(&(paths[6].clone(), 1024)));
         assert!(!im.cache.contains_key(&(paths[7].clone(), 1024)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn raw_pixel_bounds() {
+        let mut im = Images::new();
+        let mut pm = Pixmap::new(2, 2).unwrap();
+        pm.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 128));
+        im.insert_pixmap("k", pm);
+        assert_eq!(im.raw_pixel("k", 1, 1), Some([255, 0, 0, 128]));
+        assert_eq!(im.raw_pixel("k", 2, 0), None);
+        assert_eq!(im.raw_pixel("k", 0, 2), None);
+        assert_eq!(im.raw_pixel("nope", 0, 0), None);
     }
 }

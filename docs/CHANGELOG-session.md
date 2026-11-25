@@ -667,3 +667,12 @@ respected.
 nested, crops their panels and compares with tests/golden (pass: ≤ 0.2 % of
 pixels differ by more than 8). Rendering is deterministic (0 px differ run
 to run); a one-step accent change (#7aa2f7 → #7ab2f7) fails it (1.3 %).
+
+## Region screenshots, colour picking
+
+`ox.screenshot(..., {region = {x, y, w, h}})` (capture_output_region),
+`ox.image_pixel(key, x, y)`, `ox.pick_color(output, x, y, fn(hex))`. Four
+picks on the render gallery matched grim exactly. Found while testing: two
+picks in the same instant shared a key (now a counter), and tiny-skia's
+`Pixmap::pixel` only checks the linear index (x = width wrapped to the next
+row) — `image_pixel` bounds-checks (unit test).

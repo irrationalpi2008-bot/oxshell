@@ -338,6 +338,9 @@ counters to stderr every 10 s.
 ox.screenshot(output_name | nil, { scale = 0.25, blur = 0, key = "screen:<name>" },
               function(key, err) end)      -- then ui:image(x, y, w, h, key, {cover = true})
 ox.forget_image(key)                       -- free it again
+-- region = { x, y, w, h } (logical px within the output) captures just that part
+ox.image_pixel(key, x, y) -> "#rrggbb", alpha  -- read a pixel of an in-memory image
+ox.pick_color(output | nil, x, y, function(hex, err) end)   -- colour of one screen pixel
 ```
 
 ```lua

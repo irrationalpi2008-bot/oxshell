@@ -1069,7 +1069,7 @@ mod tests {
             let mk = |rnd: &mut dyn FnMut(u32) -> u32| -> Op {
                 let (x, y) = (rnd(380) as f32, rnd(20) as f32);
                 let c = [rnd(256) as u8, rnd(256) as u8, rnd(256) as u8, [255, 128, 40][rnd(3) as usize]];
-                match rnd(7) {
+                match rnd(8) {
                     0 => Op::Rect { x, y, w: rnd(60) as f32 + 0.5, h: rnd(20) as f32, c },
                     1 => {
                         let mut t = txt(x, y - 4.0, words[rnd(words.len() as u32) as usize], scale, c);
@@ -1097,6 +1097,17 @@ mod tests {
                         stroke: 0.0,
                         grad: None,
                     },
+                    7 => {
+                        // ui:polyline: open stroked path, often with sharp corners (miter tips)
+                        let mut pb = tiny_skia::PathBuilder::new();
+                        pb.move_to(x * scale, y * scale);
+                        pb.line_to((x + rnd(30) as f32) * scale, (y + rnd(12) as f32) * scale);
+                        pb.line_to((x + rnd(30) as f32) * scale, (y + rnd(12) as f32) * scale);
+                        match pb.finish() {
+                            Some(path) => Op::Shape { path, c, stroke: [1.0, 2.0, 4.0][rnd(3) as usize] * scale, grad: None },
+                            None => Op::Rect { x, y, w: 1.0, h: 1.0, c },
+                        }
+                    }
                     _ => {
                         let (w, h) = ((rnd(60) + 2) as f32 * scale, (rnd(20) + 2) as f32 * scale);
                         Op::Shape {

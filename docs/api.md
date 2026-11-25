@@ -15,6 +15,31 @@ the whole API (completion, signatures, type checks). Point your config's
 ["/path/to/oxshell/types"]}` (the repo's own `.luarc.json` does this for the
 examples).
 
+
+**Contents**
+
+- [Panels](#panels)
+  - [Windows and popups](#windows-and-popups)
+  - [Reactive panels and ox.state](#reactive-panels-and-oxstate)
+- [The ui object (inside draw)](#the-ui-object-inside-draw)
+- [Layout helpers (prelude)](#layout-helpers-prelude)
+  - [Rich text and shadows](#rich-text-and-shadows)
+  - [Flex layout](#flex-layout)
+  - [Widgets](#widgets)
+  - [Text input](#text-input)
+- [Timers, processes, sockets](#timers-processes-sockets)
+- [Files, JSON, time, misc](#files-json-time-misc)
+- [Screenshots](#screenshots)
+- [Clipboard](#clipboard)
+- [Windows of other apps, idle](#windows-of-other-apps-idle)
+- [Events](#events)
+- [IPC](#ipc)
+- [Services (start on demand)](#services-start-on-demand)
+- [Generic D-Bus](#generic-d-bus)
+- [Lock screen](#lock-screen)
+- [greetd greeter](#greetd-greeter)
+- [Built-in modules](#built-in-modules)
+
 ---
 
 ## Panels

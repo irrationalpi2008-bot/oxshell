@@ -39,7 +39,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Safety: `os.exit` from a config must not kill the shell while the session is locked (route through `ox.quit`)
 - [x] Icon/image cache: bound it (drop entries unused for a while) — today it only grows
 - [x] `contrib/regress.sh`: screenshot regression run of static examples against stored references
-- [ ] docs/api.md: table of contents (the page is long now)
+- [x] docs/api.md: table of contents (the page is long now)
 - [ ] Drag-and-drop: accept file/text drops on panels (`drop = fn(mime, data, x, y)`)
 
 ## Needs human

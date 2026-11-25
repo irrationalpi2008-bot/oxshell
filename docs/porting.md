@@ -198,6 +198,8 @@ ox.every(30000, function() end)  -- minute clock
 
 ## What's still missing
 
-GPU-only effects (shaders; background blur needs a
-compositor with ext-background-effect; 3D / perspective transforms — affine ones exist), per-window thumbnails, and native PipeWire bindings (`ox.audio` uses
-`pactl`). See the README's "Not (yet) included".
+GPU-only effects (shaders; background blur needs a compositor with ext-background-effect; 3D / perspective
+transforms — affine ones exist), per-window thumbnails (needs a toplevel capture protocol niri doesn't offer),
+and native PipeWire bindings (`ox.audio` uses `pactl`). QtQuick Controls are covered type by type (see the map
+above); purely decorative containers (Pane, Page, ToolBar, Frame) are plain rects / `ox.groupbox` here. See
+the README's "Not (yet) included".

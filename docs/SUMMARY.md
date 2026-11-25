@@ -4,16 +4,19 @@ See the "Controls round 2 and 3" section below for the second half of the day. 1
 test notes is [CHANGELOG-session.md](CHANGELOG-session.md); the working
 backlog is [../MARATHON.md](../MARATHON.md).
 
-## Evening: Qt / Quickshell parity rounds 3 and 4
+## Evening: Qt / Quickshell parity (rounds 3–6)
 
-About 30 more commits, nothing pushed. Everything was unit-tested and checked in the nested sandbox; two independent review passes (8 + round-4 findings) were fixed.
+42 more commits, nothing pushed. Everything is unit-tested (115 tests) and was checked in the nested sandbox; four independent review passes found ~38 bugs, all fixed (details in the changelog).
 
-- **Drawing:** `ui:path` (SVG path data) and `ui:arc`; affine transforms (`ui:push_transform`); rounded clipping (`ui:push_clip(…, radius)`); shapes now respect clips; image `tint` / `grayscale` / `brightness`; text `align` / `line_height` / `letter_spacing`.
-- **Views:** `ox.chart` + `ox.sparkline`, `ox.richtext` + `ox.markdown`, `ox.gridview`, `ox.tree`, `ox.flick` (2D, kinetic), `ox.stackview`, `ox.swipeview`, `ox.colorpicker`, `ox.filepicker`.
-- **Services:** `require("ox.sysinfo")`, `require("ox.power_profiles")`, `ox.notify` (send, with actions), `ox.sound`, `ox.portal.open_file` / `save_file`, `ox.serve` (socket server), `ox.palette` (ColorQuantizer).
+- **Drawing:** `ui:path` (SVG path data) and `ui:arc`; affine transforms (`ui:push_transform`); rounded clipping (`ui:push_clip(…, radius)`); shapes respect clips; radial / conical gradients; image `tint` / `grayscale` / `brightness`; animated GIF / WebP / APNG (`ox.animated`); text `align` / `line_height` / `letter_spacing`.
+- **Controls and views:** `ox.chart`, `ox.sparkline`, `ox.pie`, `ox.ring`, `ox.richtext` + `ox.markdown`, `ox.gridview`, `ox.tree`, `ox.flick` (2D, kinetic), `ox.stackview`, `ox.swipeview`, `ox.drawer`, `ox.colorpicker`, `ox.filepicker`, `ox.dial`, `ox.tumbler`, `ox.delaybutton`, `ox.groupbox`, `ox.menubar`, `ox.swipe_row`, `ox.autocomplete`, `ox.pressable` (press and hold), toasts, `ox.place` (anchors), `ox.fuzzy`.
+- **Platform:** Wayland drag and drop (drop targets + `ox.drag`), input masks (`input = "areas"`), file dialogs through xdg-desktop-portal, `ox.notify`, `ox.sound`, `ox.serve` (socket server), `ox.palette` + `ox.theme_from_image`.
+- **Modules:** `ox.sysinfo`, `ox.power_profiles`, `ox.cliphist`, `ox.notifcenter`, `ox.wallpaper` (transitions); keyboard layouts in `ox.niri` / `ox.hyprland`.
 - **Animation:** `ox.spring`, `ox.ease.bezier`.
-- **Try it:** `contrib/nested.sh run -p examples/gallery` (five tabs).
-- **Still missing:** drag-and-drop onto panels, toplevel thumbnails, perspective transforms, native PipeWire. The "Needs human" list in MARATHON.md is unchanged.
+- **Fixes along the way:** the frame-callback stall fallback now wakes the loop itself; `oxtest pointer drag` paces its steps (DnD tests run in under a second).
+- **Try it:** `contrib/nested.sh run -p examples/gallery` (six tabs; `GALLERY_TAB=n` opens one).
+- **Memory:** termshell port 23.9 MB RSS, unchanged by all of this; a full-screen `ox.wallpaper` instance 25.7 MB.
+- **Still missing:** toplevel thumbnails (niri has no capture protocol for them), perspective transforms, native PipeWire. The "Needs human" list in MARATHON.md is unchanged (real Hyprland / sway, polkit on the system bus, touch, multi-monitor, drops from GTK / Qt file managers).
 
 ## Try it (without touching your desktop)
 

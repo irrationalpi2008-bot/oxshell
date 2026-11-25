@@ -1928,6 +1928,108 @@ mod tests {
     }
 
     #[test]
+    fn menu_keyboard_and_submenus() {
+        let l = lua();
+        l.load(
+            r##"
+            local now = 0
+            function ox.now() return now end
+            local pops = {}
+            function ox.popup(spec)
+                local p = { spec = spec, visible = false }
+                function p:set(t) for k, v in pairs(t) do self.spec[k] = v end end
+                function p:show() self.visible = true end
+                function p:hide() self.visible = false end
+                pops[#pops + 1] = p
+                return p
+            end
+            local ptr = { x = nil, y = nil }
+            local areas = {}
+            local ui = { w = 200, h = 300 }
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            function ui:text() end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:pointer() return ptr.x, ptr.y end
+            function ui:hover(x, y, w, h) return ptr.x ~= nil and ptr.x >= x and ptr.x < x + w and ptr.y >= y and ptr.y < y + h end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { y = y, t = t } end
+            local function draw(p) areas = {}; p.spec.draw(ui) end
+
+            local hit = {}
+            local closed = 0
+            local m = ox.menu{ parent = {}, row_h = 20, on_close = function() closed = closed + 1 end, items = {
+                { label = "dis", disabled = true },            -- 1
+                "-",                                           -- 2
+                { label = "a", on_click = function() hit.a = true end },   -- 3
+                { label = "sep-next" , disabled = true },      -- 4
+                { label = "b", on_click = function() hit.b = true end },   -- 5
+                { label = "more", items = { { label = "s1", on_click = function() hit.s1 = true end },
+                                            "-", { label = "s2" } } },     -- 6
+            } }
+            local root = pops[1]
+            assert(not m.visible)
+            m:open({ x = 0, y = 0, w = 10, h = 10 })
+            assert(m.visible)
+            draw(root)
+            -- Down skips the disabled row and the separator
+            root.spec.key("Down"); assert(m.sel == 3, "first usable " .. tostring(m.sel))
+            root.spec.key("Down"); assert(m.sel == 5, "skips disabled " .. tostring(m.sel))
+            root.spec.key("Down"); assert(m.sel == 6)
+            root.spec.key("Down"); assert(m.sel == 3, "wraps past the disabled/separator rows")
+            root.spec.key("Up");   assert(m.sel == 6, "wraps backwards")
+            root.spec.key("Home"); assert(m.sel == 3)
+            root.spec.key("End");  assert(m.sel == 6)
+            -- Return on a leaf activates and closes
+            root.spec.key("Up");   assert(m.sel == 5)
+            root.spec.key("Return")
+            assert(hit.b and not m.visible and closed == 1, "closed once")
+
+            -- keyboard into the submenu
+            m:open({ x = 0, y = 0, w = 10, h = 10 }); draw(root)
+            root.spec.key("End")
+            root.spec.key("Right")
+            local sub = pops[2]
+            assert(sub and sub.visible, "Right opens the submenu")
+            assert(sub.spec.height == 2 * 4 + 20 + 9 + 20, "sub height with a separator: " .. sub.spec.height)
+            draw(sub)
+            assert(m.subs[6].sel == 1, "first sub item selected")
+            sub.spec.key("Down"); assert(m.subs[6].sel == 3, "sub skips separator")
+            sub.spec.key("Left")
+            assert(not sub.visible and m.visible, "Left closes only the submenu")
+            assert(closed == 1, "on_close fires for the root only")
+            -- Escape closes everything
+            root.spec.key("Right"); assert(sub.visible)
+            root.spec.key("Escape")
+            assert(not m.visible and not sub.visible and closed == 2)
+
+            -- hover opens a submenu; resting on another item closes it after 250 ms
+            m:open({ x = 0, y = 0, w = 10, h = 10 })
+            ptr.x, ptr.y = 20, 4 + 9 + 20 * 4 + 5      -- over "more" (4 rows of 20 + separator)
+            draw(root)
+            assert(sub.visible, "hover opens the submenu")
+            ptr.y = 4 + 9 + 20 * 2 + 5                 -- over "a"
+            draw(root)                                  -- starts the leave timer
+            assert(sub.visible, "still open right away")
+            now = 0.1; draw(root); assert(sub.visible, "still open after 100 ms")
+            now = 0.3; draw(root); assert(not sub.visible, "closed after resting 250 ms")
+            -- a click on a leaf item activates it
+            hit.a = nil
+            draw(root)
+            for _, a in ipairs(areas) do if a.y == 4 + 9 + 20 * 1 then a.t.click("left") end end
+            assert(hit.a, "click activated 'a' (y of 'a' row)")
+            assert(not m.visible)
+            -- items as a function are re-read on every open
+            local n = 0
+            local m2 = ox.menu{ parent = {}, items = function() n = n + 1; return { { label = "x" } } end }
+            m2:open(); m2:close(); m2:open()
+            assert(n == 2)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

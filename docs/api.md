@@ -17,6 +17,7 @@ redrawn at its next frame callback. Lazy panels redraw only on
 local p = ox.panel{
   draw = function(ui) ... end,        -- required
   key = function(name, text, mods) end, -- keyboard input (needs keyboard ~= "none")
+  ime = function(ev) end,             -- input-method events (see Text input)
   anchor = "top left right",          -- any of top bottom left right, or "all"; "" = centred
   width = 0, height = 30,             -- 0 along an anchored pair = stretch
   layer = "top",                      -- background | bottom | top | overlay
@@ -99,6 +100,7 @@ counts as a change.
 | `ui.w`, `ui.h`, `ui.scale`, `ui.output` | panel size, scale (may be fractional), output name |
 | `ui.mx`, `ui.my` | pointer position or nil |
 | `ui.down` | left button held (pressed on this panel) |
+| `ui:ime_cursor(x, y, w, h)` | text cursor position for the input method's candidate window |
 | `ui:rect(x, y, w, h, color)` | filled rectangle |
 | `ui:rrect(x, y, w, h, radius, color, stroke?)` | rounded rectangle (filled, or stroked with width); `color` may be a gradient |
 | `ui:gradient(x, y, w, h, gradient, radius?)` | gradient-filled (rounded) rectangle |
@@ -215,13 +217,25 @@ ox.textedit(field, name, text, mods, { on_submit = fn(text), on_cancel = fn(),
   -> "edit" | "move" | "submit" | "cancel" | nil
 ```
 
+Input methods (fcitx5, ibus — text-input-v3): give the panel an `ime`
+handler and pass its events to the field; `ox.textfield` shows the preedit
+underlined and tells the IME where the cursor is (`ui:ime_cursor`):
+
+```lua
+ox.panel{ ..., keyboard = "exclusive",
+  ime = function(ev) ox.textedit_ime(field, ev) end,   -- ev = {commit, preedit, preedit_cursor,
+                                                       --       delete_before, delete_after}
+  key = function(name, text, mods) ox.textedit(field, name, text, mods) end }
+```
+
 Keys: Left/Right (Ctrl = by word), Home/End, Shift + movement selects,
 BackSpace/Delete (Ctrl = word), Ctrl+A, Ctrl+C/X/V (`ox.clipboard`, falling
 back to `wl-copy` / `wl-paste`; paste is asynchronous and calls `on_change`), Return, Escape, printable text
 replaces the selection. Click places the cursor, drag selects. The field
 scrolls horizontally to keep the cursor visible (`field.scroll`). Helpers for
 your own editors: `ox.te.len/sub/insert/range/selected/word_left/word_right`.
-IME / text-input-v3 is not supported.
+Surrounding text isn't sent to the IME yet (some IMEs use it for
+reconversion).
 
 ## Timers, processes, sockets
 

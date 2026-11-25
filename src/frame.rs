@@ -170,6 +170,8 @@ pub struct Frame {
     pub clip: Option<[f32; 4]>,
     /// saved clips for ui:push_clip / ui:pop_clip
     pub clip_stack: Vec<Option<[f32; 4]>>,
+    /// text cursor rectangle reported by ui:ime_cursor (logical px)
+    pub ime_cursor: Option<[f32; 4]>,
     pub ops: Vec<Op>,
     pub areas: Vec<Area>,
     pub text: Rc<RefCell<Text>>,
@@ -360,6 +362,11 @@ impl UserData for Frame {
             }
             let handlers = lua.create_registry_value(t)?;
             this.areas.push(Area { x, y, w, h, handlers });
+            Ok(())
+        });
+        // ui:ime_cursor(x, y, w, h): where the text cursor is (IME candidate window placement)
+        m.add_method_mut("ime_cursor", |_, this, (x, y, w, h): (f32, f32, f32, f32)| {
+            this.ime_cursor = Some([x, y, w, h]);
             Ok(())
         });
         m.add_method("hover", |_, this, (x, y, w, h): (f32, f32, f32, f32)| {
@@ -828,6 +835,7 @@ mod tests {
             down: false,
             clip: None,
             clip_stack: vec![],
+            ime_cursor: None,
             ops,
             areas: vec![],
             text: TEXT.with(|t| t.clone()),

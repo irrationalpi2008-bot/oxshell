@@ -53,6 +53,10 @@ use smithay_client_toolkit::reexports::protocols::wp::idle_inhibit::zv1::client:
 };
 use smithay_client_toolkit::reexports::protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
 use smithay_client_toolkit::reexports::protocols_wlr::screencopy::v1::client::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
+use smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::{
+    zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+    zwp_text_input_v3::{ContentHint, ContentPurpose},
+};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -216,6 +220,8 @@ pub struct App {
     last_input: Option<wl_surface::WlSurface>,
     pub toplevels: crate::extras::Toplevels,
     pub clip: crate::clipboard::Clip,
+    ti_mgr: Option<ZwpTextInputManagerV3>,
+    pub ime: crate::extras::Ime,
     pub workspaces: crate::extras::Workspaces,
     screencopy: Option<ZwlrScreencopyManagerV1>,
     captures: Vec<crate::screencopy::Capture>,
@@ -293,6 +299,8 @@ impl App {
                 mgr: globals.bind(qh, 1..=1, crate::extras::WsMgr).ok(),
                 ..Default::default()
             },
+            ti_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
+            ime: Default::default(),
             clip: crate::clipboard::Clip::new(globals.bind(qh, 1..=2, NoEvents).ok()),
             idle_mgr: globals.bind(qh, 1..=1, NoEvents).ok(),
             idles: HashMap::new(),
@@ -825,6 +833,7 @@ impl App {
             down,
             clip: None,
             clip_stack: vec![],
+            ime_cursor: None,
             ops: vec![],
             areas: vec![],
             text: self.text.clone(),
@@ -845,6 +854,7 @@ impl App {
                 return;
             }
         };
+        self.ime_rect(i, frame.ime_cursor);
         let (pw, ph) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
         let p = &mut self.panels[i];
         if p.prev_geom == (pw, ph, scale) && frame::same_ops(&p.prev_ops, &frame.ops) {
@@ -1198,6 +1208,84 @@ impl LayerShellHandler for App {
 }
 
 impl App {
+    fn ime_panel(&self) -> Option<usize> {
+        let s = self.ime.surface.as_ref()?;
+        let i = self.panel_of(s)?;
+        self.panels[i].spec.on_ime.borrow().is_some().then_some(i)
+    }
+
+    /// Keyboard focus entered a surface: enable the IME there if its panel
+    /// has an `ime` handler.
+    pub fn ime_enter(&mut self, surface: wl_surface::WlSurface) {
+        self.ime.surface = Some(surface);
+        self.ime.rect = None;
+        if self.ime_panel().is_some() {
+            if let Some(ti) = self.ime.ti.as_ref() {
+                ti.enable();
+                ti.set_content_type(ContentHint::None, ContentPurpose::Normal);
+                ti.commit();
+                self.ime.commits += 1;
+            }
+        }
+    }
+
+    pub fn ime_leave(&mut self) {
+        if self.ime_panel().is_some() {
+            if let Some(ti) = self.ime.ti.as_ref() {
+                ti.disable();
+                ti.commit();
+                self.ime.commits += 1;
+            }
+        }
+        self.ime.surface = None;
+        self.ime.pending = Default::default();
+    }
+
+    /// Apply one `done`: hand preedit / commit / delete to the panel's `ime`.
+    pub fn ime_done(&mut self, _serial: u32) {
+        let p = std::mem::take(&mut self.ime.pending);
+        let Some(i) = self.ime_panel() else { return };
+        let f: Option<Function> = self.panels[i].spec.on_ime.borrow().as_ref().and_then(|k| self.lua.registry_value(k).ok());
+        let Some(f) = f else { return };
+        let Ok(t) = self.lua.create_table() else { return };
+        if let Some(c) = &p.commit {
+            let _ = t.set("commit", c.as_str());
+        }
+        match &p.preedit {
+            Some((text, b, e)) => {
+                let _ = t.set("preedit", text.as_str());
+                let _ = t.set("preedit_cursor", vec![*b, *e]);
+            }
+            None => {
+                let _ = t.set("preedit", "");
+            }
+        }
+        if let Some((b, a)) = p.delete {
+            let _ = t.set("delete_before", b);
+            let _ = t.set("delete_after", a);
+        }
+        self.panels[i].dirty = true;
+        self.call(&f, t);
+    }
+
+    /// After a draw: tell the IME where the text cursor is (once it changes).
+    fn ime_rect(&mut self, i: usize, r: Option<[f32; 4]>) {
+        let Some(r) = r else { return };
+        if self.ime.surface.as_ref() != Some(self.panels[i].layer.wl()) {
+            return;
+        }
+        let r = [r[0].round() as i32, r[1].round() as i32, r[2].round().max(1.0) as i32, r[3].round().max(1.0) as i32];
+        if self.ime.rect == Some(r) {
+            return;
+        }
+        self.ime.rect = Some(r);
+        if let Some(ti) = self.ime.ti.as_ref() {
+            ti.set_cursor_rectangle(r[0], r[1], r[2], r[3]);
+            ti.commit();
+            self.ime.commits += 1;
+        }
+    }
+
     fn screenshot(&mut self, cb: u64, output: Option<String>, key: String, scale: f32, blur: u32) {
         let fail = |app: &App, e: &str| {
             if let Some(tx) = app.lua.app_data_ref::<Host>().map(|h| h.tx.clone()) {
@@ -1538,6 +1626,9 @@ impl SeatHandler for App {
             // the clipboard device needs a roundtrip before it knows the
             // current selection: create it up front, not on first use
             self.ensure_clip();
+            if let Some(m) = self.ti_mgr.as_ref() {
+                self.ime.ti = Some(m.get_text_input(&seat, qh, crate::extras::TiData));
+            }
         }
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = self

@@ -4,6 +4,7 @@
 //!
 //!   oxtest move X Y | click X Y [left|right|middle] | drag X1 Y1 X2 Y2 [steps]
 //!          | wheel X Y up|down [n]
+//!          | ime PREEDIT COMMIT   (act as an input method: show PREEDIT, then commit COMMIT)
 //!
 //! Coordinates are logical pixels of the output; the output's logical size
 //! comes from OXTEST_EXTENT="WxH". Refuses to run unless
@@ -18,9 +19,31 @@ use smithay_client_toolkit::reexports::client::{
 use smithay_client_toolkit::reexports::protocols_wlr::virtual_pointer::v1::client::{
     zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1, zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
 };
+use smithay_client_toolkit::reexports::protocols_misc::zwp_input_method_v2::client::{
+    zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
+    zwp_input_method_v2::{self, ZwpInputMethodV2},
+};
 use std::time::{Duration, Instant};
 
-struct S;
+#[derive(Default)]
+struct S {
+    active: bool,
+    dones: u32,
+}
+impl Dispatch<ZwpInputMethodManagerV2, ()> for S {
+    fn event(_: &mut S, _: &ZwpInputMethodManagerV2, _: <ZwpInputMethodManagerV2 as smithay_client_toolkit::reexports::client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<S>) {}
+}
+impl Dispatch<ZwpInputMethodV2, ()> for S {
+    fn event(s: &mut S, _: &ZwpInputMethodV2, ev: zwp_input_method_v2::Event, _: &(), _: &Connection, _: &QueueHandle<S>) {
+        match ev {
+            zwp_input_method_v2::Event::Activate => s.active = true,
+            zwp_input_method_v2::Event::Deactivate => s.active = false,
+            zwp_input_method_v2::Event::Done => s.dones += 1,
+            zwp_input_method_v2::Event::Unavailable => die("another input method is running"),
+            _ => {}
+        }
+    }
+}
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for S {
     fn event(_: &mut S, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<S>) {}
 }
@@ -61,7 +84,7 @@ fn main() {
     let t0 = Instant::now();
     let now = || t0.elapsed().as_millis() as u32;
     let flush = |q: &mut smithay_client_toolkit::reexports::client::EventQueue<S>| {
-        let _ = q.roundtrip(&mut S);
+        let _ = q.roundtrip(&mut S::default());
         std::thread::sleep(Duration::from_millis(30));
     };
     let mv = |x: f64, y: f64| {
@@ -78,6 +101,33 @@ fn main() {
         Some("middle") => 0x112,
         _ => die("button: left|right|middle"),
     };
+    if args.first().map(|s| s.as_str()) == Some("ime") {
+        let mgr: ZwpInputMethodManagerV2 =
+            globals.bind(&qh, 1..=1, ()).unwrap_or_else(|_| die("compositor has no input-method-v2"));
+        let im = mgr.get_input_method(&seat, &qh, ());
+        let mut st = S::default();
+        let t0 = Instant::now();
+        while !(st.active && st.dones > 0) {
+            if t0.elapsed() > Duration::from_secs(5) {
+                die("no text input got activated (is a text field focused?)");
+            }
+            let _ = q.blocking_dispatch(&mut st);
+        }
+        let pre = args.get(1).cloned().unwrap_or_default();
+        let commit = args.get(2).cloned().unwrap_or_default();
+        im.set_preedit_string(pre.clone(), pre.len() as i32, pre.len() as i32);
+        im.commit(st.dones);
+        let _ = q.roundtrip(&mut st);
+        std::thread::sleep(Duration::from_millis(600));
+        im.set_preedit_string(String::new(), 0, 0);
+        im.commit_string(commit);
+        im.commit(st.dones);
+        let _ = q.roundtrip(&mut st);
+        std::thread::sleep(Duration::from_millis(200));
+        im.destroy();
+        let _ = q.roundtrip(&mut st);
+        return;
+    }
     match args.first().map(|s| s.as_str()) {
         Some("move") => {
             mv(num(1), num(2));
@@ -122,5 +172,5 @@ fn main() {
         _ => die("usage: oxtest move X Y | click X Y [btn] | drag X1 Y1 X2 Y2 [steps] | wheel X Y up|down [n]"),
     }
     p.destroy();
-    let _ = q.roundtrip(&mut S);
+    let _ = q.roundtrip(&mut S::default());
 }

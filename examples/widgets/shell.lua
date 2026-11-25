@@ -23,6 +23,8 @@ panel = ox.panel{
   -- no timers here: only input changes anything, so skip the redraw after
   -- every Lua callback (input still redraws the panel it hits)
   reactive = true,
+  -- input methods (fcitx5 / ibus via text-input-v3): commit / preedit text
+  ime = function(ev) if st.focus then ox.textedit_ime(st.field, ev) end end,
   key = function(name, text, mods)
     if name == "Escape" then return ox.quit() end
     -- paste arrives asynchronously, outside input handling: redraw then

@@ -101,6 +101,8 @@ pub struct Spec {
     pub on_close: RefCell<Option<RegistryKey>>,
     /// keep the screen awake while this panel is visible (idle inhibitor)
     pub inhibit: Cell<bool>,
+    /// ime = fn(ev): text-input-v3 events {commit, preedit, preedit_cursor, delete}
+    pub on_ime: RefCell<Option<RegistryKey>>,
 }
 
 struct Proc {
@@ -523,6 +525,9 @@ impl UserData for PanelRef {
             if let Some(k) = t.get::<Option<Function>>("close")? {
                 *this.0.on_close.borrow_mut() = Some(lua.create_registry_value(k)?);
             }
+            if let Some(k) = t.get::<Option<Function>>("ime")? {
+                *this.0.on_ime.borrow_mut() = Some(lua.create_registry_value(k)?);
+            }
             if !in_place {
                 host(lua).cmds.push(Cmd::Sync(this.0.id));
             } else if changed {
@@ -593,6 +598,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             let draw: Function = t.get("draw")?;
             let opts = parse_opts(&t, None)?;
             let on_key = t.get::<Option<Function>>("key")?.map(|f| lua.create_registry_value(f)).transpose()?;
+            let on_ime = t.get::<Option<Function>>("ime")?.map(|f| lua.create_registry_value(f)).transpose()?;
             let visible = t.get::<Option<bool>>("visible")?.unwrap_or(true);
             let id = host(lua).id();
             let spec = Rc::new(Spec {
@@ -603,6 +609,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 visible: Cell::new(visible),
                 on_close: RefCell::new(None),
                 inhibit: Cell::new(false),
+                on_ime: RefCell::new(on_ime),
             });
             host(lua).cmds.push(Cmd::Panel(spec.clone()));
             Ok(PanelRef(spec))
@@ -650,6 +657,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         }
         let on_key = t.get::<Option<Function>>("key")?.map(|f| lua.create_registry_value(f)).transpose()?;
         let on_close = t.get::<Option<Function>>("close")?.map(|f| lua.create_registry_value(f)).transpose()?;
+        let on_ime = t.get::<Option<Function>>("ime")?.map(|f| lua.create_registry_value(f)).transpose()?;
         let id = host(lua).id();
         let spec = Rc::new(Spec {
             id,
@@ -659,6 +667,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
             visible: Cell::new(visible),
             on_close: RefCell::new(on_close),
             inhibit: Cell::new(false),
+            on_ime: RefCell::new(on_ime),
         });
         host(lua).cmds.push(Cmd::Panel(spec.clone()));
         Ok(PanelRef(spec))
@@ -1104,6 +1113,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
         lua.create_function(|lua, t: Table| {
             let draw: Function = t.get("draw")?;
             let on_key = t.get::<Option<Function>>("key")?.map(|f| lua.create_registry_value(f)).transpose()?;
+            let on_ime = t.get::<Option<Function>>("ime")?.map(|f| lua.create_registry_value(f)).transpose()?;
             let mut opts = parse_opts(&lua.create_table()?, None)?;
             opts.namespace = "oxshell-lock".into();
             let id = host(lua).id();
@@ -1115,6 +1125,7 @@ pub fn install(lua: &Lua, host_data: Host) -> mlua::Result<()> {
                 visible: Cell::new(true),
                 on_close: RefCell::new(None),
                 inhibit: Cell::new(false),
+                on_ime: RefCell::new(on_ime),
             });
             host(lua).cmds.push(Cmd::Lock(spec));
             Ok(())

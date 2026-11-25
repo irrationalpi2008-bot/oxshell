@@ -128,7 +128,8 @@ text with bold/italic, mixed-style spans and Pango-style markup.
 
 Plus, beyond Quickshell's core: flex layout (`ox.row` / `ox.col`), widgets
 (`ox.button`, `ox.slider`, `ox.toggle`, `ox.progress`, `ox.scroll`), a text
-field with selection and clipboard (`ox.textfield` / `ox.textedit`), and
+field with selection, clipboard and input-method support (`ox.textfield` /
+`ox.textedit` / `ox.textedit_ime`), and
 drag handlers with pointer grabs.
 
 Full API: [docs/api.md](docs/api.md). Tutorial: [docs/tutorial.md](docs/tutorial.md)
@@ -157,7 +158,7 @@ examples/termshell/termshell-ox launcher       # CLI compatible with `termshell`
 Native PipeWire bindings (`ox.audio` drives `pactl`), live screencopy views, blur of live content, arbitrary transforms,
 Bluetooth/NetworkManager *control* (state is available read-only through
 `ox.bluetooth` / `ox.network`; actions via `ox.dbus` or CLIs),
-IME (text-input-v3), GPU rendering.
+GPU rendering.
 
 ## Layout
 

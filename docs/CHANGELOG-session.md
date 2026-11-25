@@ -422,3 +422,14 @@ for avatars) are decoded, box-downscaled to ≤128 px and stored as
 to `n.image` too. Also `category`, `transient`, `resident`, `value`
 (progress). Tested with a python/Gio sender on the sandbox bus (300×300
 gradient → correct colours, drawn, freed after close).
+
+## Input methods (text-input-v3)
+
+Panels with an `ime` handler enable text-input-v3 when they get keyboard
+focus; preedit / commit / delete-surrounding are batched per `done` and
+passed to Lua; `ox.textedit_ime` applies them to a field (byte lengths
+converted to codepoints) and `ox.textfield` draws the preedit underlined and
+reports the cursor rectangle via `ui:ime_cursor`. `oxtest ime PREEDIT COMMIT`
+acts as an input method (input-method-v2) in the nested compositor: the
+widgets field showed "nihon" underlined, then "日本" committed. Surrounding
+text isn't sent yet.

@@ -248,3 +248,48 @@ impl Dispatch2<ExtWorkspaceHandleV1, App> for WsData {
         }
     }
 }
+
+// ── text-input-v3 (IME) ─────────────────────────────────────────────────────
+
+use smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
+    self, ZwpTextInputV3,
+};
+
+/// State collected between `done` events.
+#[derive(Default, Clone)]
+pub struct ImePending {
+    pub preedit: Option<(String, i32, i32)>,
+    pub commit: Option<String>,
+    pub delete: Option<(u32, u32)>,
+}
+
+pub struct TiData;
+
+impl Dispatch2<ZwpTextInputV3, App> for TiData {
+    fn event(&self, app: &mut App, _: &ZwpTextInputV3, ev: zwp_text_input_v3::Event, _: &Connection, _: &QueueHandle<App>) {
+        use zwp_text_input_v3::Event as E;
+        match ev {
+            E::Enter { surface } => app.ime_enter(surface),
+            E::Leave { .. } => app.ime_leave(),
+            E::PreeditString { text, cursor_begin, cursor_end } => {
+                app.ime.pending.preedit = text.map(|t| (t, cursor_begin, cursor_end));
+            }
+            E::CommitString { text } => app.ime.pending.commit = text,
+            E::DeleteSurroundingText { before_length, after_length } => {
+                app.ime.pending.delete = Some((before_length, after_length))
+            }
+            E::Done { serial } => app.ime_done(serial),
+            _ => {}
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Ime {
+    pub ti: Option<ZwpTextInputV3>,
+    pub surface: Option<smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface>,
+    pub pending: ImePending,
+    /// commit requests sent (done serials refer to this count)
+    pub commits: u32,
+    pub rect: Option<[i32; 4]>,
+}

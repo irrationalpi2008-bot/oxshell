@@ -565,6 +565,32 @@ function ox.textedit(st, name, text, mods, o)
   return nil
 end
 
+-- ox.textedit_ime(state, ev): apply a panel `ime` event (text-input-v3) to a
+-- text field state: deletes around the cursor, commits text, keeps the
+-- preedit (shown underlined by ox.textfield). Returns true if text changed.
+function ox.textedit_ime(st, ev)
+  st.text = st.text or ""
+  local n = te.len(st.text)
+  st.cursor = math.max(0, math.min(n, st.cursor or n))
+  local changed = false
+  if (ev.delete_before or 0) > 0 or (ev.delete_after or 0) > 0 then
+    -- lengths are in bytes: walk codepoints until that many bytes are covered
+    local a, b, bytes = st.cursor, st.cursor, 0
+    while a > 0 and bytes < (ev.delete_before or 0) do
+      bytes = bytes + #te.sub(st.text, a - 1, a); a = a - 1
+    end
+    bytes = 0
+    while b < n and bytes < (ev.delete_after or 0) do
+      bytes = bytes + #te.sub(st.text, b, b + 1); b = b + 1
+    end
+    st.text = te.sub(st.text, 0, a) .. te.sub(st.text, b, n)
+    st.cursor, st.sel, changed = a, nil, true
+  end
+  if ev.commit and ev.commit ~= "" then te.insert(st, ev.commit); changed = true end
+  st.preedit = (ev.preedit ~= "" and ev.preedit) or nil
+  return changed
+end
+
 -- Index of the codepoint boundary nearest to pixel offset px in s.
 local function hit(ui, s, px, topts)
   local n = te.len(s)
@@ -624,12 +650,25 @@ function ox.textfield(ui, x, y, w, h, st, o)
     local ex = ui:measure(te.sub(st.text, 0, b), topts)
     ui:rect(tx + sx, ty, ex - sx, lh, o.sel_color or ox.theme.pressed)
   end
-  if st.text == "" and o.placeholder then
+  local pre = focused and st.preedit or nil
+  if st.text == "" and o.placeholder and not pre then
     ui:text(x + pad, ty, o.placeholder, { color = o.placeholder_color or ox.theme.track, size = o.size, font = o.font })
+  elseif pre then
+    -- IME preedit: drawn underlined at the cursor, the rest shifted after it
+    local before, after = te.sub(st.text, 0, st.cursor), te.sub(st.text, st.cursor, n)
+    local pw = ui:measure(pre, topts)
+    ui:text(tx, ty, before, topts)
+    ui:text(tx + cx, ty, pre, topts)
+    ui:rect(tx + cx, ty + lh - 1, pw, 1, topts.color)
+    ui:text(tx + cx + pw, ty, after, topts)
+    cx = cx + pw
   else
     ui:text(tx, ty, st.text, topts)
   end
-  if focused then ui:rect(tx + cx, ty, 1, lh, o.accent or ox.theme.accent) end
+  if focused then
+    ui:rect(tx + cx, ty, 1, lh, o.accent or ox.theme.accent)
+    if ui.ime_cursor then ui:ime_cursor(tx + cx, ty, 1, lh) end
+  end
   ui:pop_clip()
   ui:area(x, y, w, h, {
     cursor = "text",

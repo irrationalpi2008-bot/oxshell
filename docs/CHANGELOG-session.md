@@ -973,3 +973,5 @@ and textfield: dimmed, no input areas, skipped by ox.focus (test
 (the textarea keeps one while width / font stay equal), so editing a long text
 re-wraps only the touched line instead of the whole text (tested: second layout
 measures nothing; an edit measures < 40 substrings out of ~350). Tests: 51.
+
+`ox.shortcuts` / `ox.shortcut_label` (QML Shortcut), `ox.spinner` (BusyIndicator) and indeterminate `ox.progress(…, nil)`; examples/settings uses them (Escape, Ctrl+R). Tests: 52.

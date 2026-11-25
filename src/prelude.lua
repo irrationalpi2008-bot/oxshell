@@ -550,6 +550,54 @@ function ox.focus()
   return F
 end
 
+-- ── shortcuts ───────────────────────────────────────────────────────────────
+-- local keys = ox.shortcuts{ ["ctrl+q"] = ox.quit, ["ctrl+shift+s"] = save, F5 = reload }
+-- key = function(name, text, mods) if keys(name, text, mods) then return end ... end
+-- Modifiers: ctrl shift alt super (any order, case-insensitive); the key is the
+-- key name from the `key` handler ("a", "Left", "F5", "Escape"; letters match
+-- either case). A handler runs only when exactly those modifiers are held;
+-- returning false from it lets the key through. QML `Shortcut { sequence }`.
+local function parse_shortcut(spec)
+  local want = { ctrl = false, shift = false, alt = false, super = false }
+  local key
+  for part in spec:gmatch("[^+]+") do
+    local lp = part:lower()
+    if want[lp] ~= nil then want[lp] = true
+    elseif lp == "meta" or lp == "win" then want.super = true
+    elseif lp == "control" then want.ctrl = true
+    else key = part end
+  end
+  return want, key
+end
+function ox.shortcuts(map)
+  local list = {}
+  for spec, fn in pairs(map) do
+    local want, key = parse_shortcut(spec)
+    if key then list[#list + 1] = { want = want, key = key, lkey = key:lower(), fn = fn } end
+  end
+  return function(name, _, mods)
+    mods = mods or {}
+    for _, sc in ipairs(list) do
+      if sc.want.ctrl == (mods.ctrl or false) and sc.want.shift == (mods.shift or false)
+         and sc.want.alt == (mods.alt or false) and sc.want.super == (mods.super or false)
+         and (name == sc.key or (#name == 1 and name:lower() == sc.lkey)) then
+        if sc.fn() ~= false then return true end
+      end
+    end
+    return false
+  end
+end
+-- "ctrl+q" -> "Ctrl+Q" (for the `shortcut` field of ox.menu items)
+function ox.shortcut_label(spec)
+  local out = {}
+  for part in spec:gmatch("[^+]+") do
+    local lp = part:lower()
+    out[#out + 1] = (lp == "ctrl" or lp == "control") and "Ctrl" or lp == "shift" and "Shift" or lp == "alt" and "Alt"
+      or (lp == "super" or lp == "meta" or lp == "win") and "Super" or (#part == 1 and part:upper() or part)
+  end
+  return table.concat(out, "+")
+end
+
 -- ox.button(ui, x, y, w, h, {label, icon, icon_size, bg, hover, pressed, color,
 --           radius, size, font, bold, on_click = fn(btn), disabled, tooltip = "text",
 --           parent = panel (tooltip popup, see ox.tooltip)}) -> hovered
@@ -777,13 +825,43 @@ function ox.dropdown(ui, x, y, w, h, st, o)
   end
 end
 
--- ox.progress(ui, x, y, w, h, value 0..1, {accent, track, radius})
+-- ox.progress(ui, x, y, w, h, value 0..1 | nil, {accent, track, radius, speed})  (nil = indeterminate)
 function ox.progress(ui, x, y, w, h, value, o)
   o = o or {}
   local r = o.radius or math.min(th(o, "radius"), h / 2)
   ui:rrect(x, y, w, h, r, th(o, "track"))
+  if value == nil then
+    -- indeterminate (QML ProgressBar.indeterminate): a segment sweeps back and forth
+    local seg = math.max(2 * r, w * 0.3)
+    local t = (ox.now() * (o.speed or 0.8)) % 2
+    local f = t < 1 and t or 2 - t
+    f = f * f * (3 - 2 * f)
+    ui:push_clip(x, y, w, h)
+    ui:rrect(x + (w - seg) * f, y, seg, h, r, th(o, "accent"))
+    ui:pop_clip()
+    ox.timer(33, function() end)   -- keep frames coming while it is on screen
+    return
+  end
   local f = clamp01(value or 0)
   if f > 0 then ui:rrect(x, y, math.max(2 * r, w * f), h, r, th(o, "accent")) end
+end
+
+-- ox.spinner(ui, x, y, size, {color, width = size / 8, speed = 1})   (QML BusyIndicator)
+-- A rotating arc; redraws itself while visible (call it only while busy).
+function ox.spinner(ui, x, y, size, o)
+  o = o or {}
+  local cx, cy = x + size / 2, y + size / 2
+  local wdt = o.width or math.max(2, size / 8)
+  local r = size / 2 - wdt / 2
+  ui:circle(cx, cy, r, o.track or th(o, "track"), wdt)
+  local a0 = (ox.now() * (o.speed or 1) * 2 * math.pi) % (2 * math.pi)
+  local pts, n = {}, 14
+  for i = 0, n do
+    local a = a0 + (math.pi * 1.2) * i / n
+    pts[#pts + 1], pts[#pts + 2] = cx + r * math.cos(a), cy + r * math.sin(a)
+  end
+  ui:polyline(pts, o.color or th(o, "accent"), wdt)
+  ox.timer(33, function() end)
 end
 
 -- ox.scroll(ui, x, y, w, h, content_h, state, draw(ui, x, y_shifted), {step=40, bar=true,

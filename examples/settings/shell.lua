@@ -14,6 +14,7 @@ local S = {
   confirm = false,
 }
 local F = ox.focus()
+local keys = ox.shortcuts{ Escape = function() ox.quit() end, ["ctrl+r"] = function() S.confirm = true end }
 local win
 local dialog = { title = "Reset settings?", text = "All values return to their defaults.",
   on_cancel = function() S.confirm = false end,
@@ -59,6 +60,9 @@ local pages = {
       end }
     end
     ox.flow(ui, items, { x = x, y = y + 54, w = w, spacing = 6 })
+    ox.spinner(ui, x, y + 110, 24)
+    ox.textc(ui, x + 34, y + 110, 24, "busy indicator", { color = C.dim })
+    ox.progress(ui, x, y + 148, w, 6, nil)
   end,
 }
 
@@ -66,7 +70,7 @@ win = ox.window{
   title = "oxshell settings", app_id = "oxshell.settings", width = 460, height = 340, min_width = 360, min_height = 280,
   key = function(name, text, mods)
     if S.confirm then return ox.dialog_key(dialog, name, mods) end
-    if name == "Escape" then return ox.quit() end
+    if keys(name, text, mods) then return end
     if F:key(name, mods) then return end
     local opts = { on_change = function() win:redraw() end }
     if F:is("user") then ox.textedit(S.user, name, text, mods, opts)

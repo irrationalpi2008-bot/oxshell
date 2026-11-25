@@ -397,7 +397,14 @@ function ox.tabbar(ui, x, y, w, h, tabs, active, o) end
 function ox.dialog(ui, d) end
 ---@return boolean handled
 function ox.dialog_key(d, name, mods) end
+---@param value number|nil nil = indeterminate
 function ox.progress(ui, x, y, w, h, value, o) end
+---@param o? {color?: ox.Color, track?: ox.Color, width?: number, speed?: number}
+function ox.spinner(ui, x, y, size, o) end
+---@param map table<string, fun(): boolean|nil> @return fun(name: string, text?: string, mods?: table): boolean
+function ox.shortcuts(map) end
+---@return string
+function ox.shortcut_label(spec) end
 ---@param state {offset?: number} @param draw fun(ui: ox.UI, x: number, y: number)
 function ox.scroll(ui, x, y, w, h, content_h, state, draw, o) end
 ---@param st {sel?: integer, offset?: number}

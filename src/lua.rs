@@ -2786,6 +2786,50 @@ mod tests {
     }
 
     #[test]
+    fn shortcuts_and_busy() {
+        let l = lua();
+        l.load(
+            r##"
+            local log = {}
+            local keys = ox.shortcuts{
+                ["ctrl+q"] = function() log[#log + 1] = "quit" end,
+                ["Ctrl+Shift+S"] = function() log[#log + 1] = "saveas" end,
+                F5 = function() log[#log + 1] = "reload" end,
+                ["alt+Left"] = function() log[#log + 1] = "back"; return false end,
+            }
+            assert(keys("q", "q", { ctrl = true }) and log[1] == "quit")
+            assert(keys("Q", "Q", { ctrl = true }) and log[2] == "quit", "letters match either case")
+            assert(not keys("q", "q", {}), "no modifier, no match")
+            assert(not keys("q", "q", { ctrl = true, shift = true }), "exact modifiers")
+            assert(keys("s", "s", { ctrl = true, shift = true }) and log[3] == "saveas")
+            assert(keys("F5", nil, nil) and log[4] == "reload")
+            assert(not keys("Left", nil, { alt = true }) and log[5] == "back", "handler returning false lets the key through")
+            assert(ox.shortcut_label("ctrl+shift+s") == "Ctrl+Shift+S" and ox.shortcut_label("alt+Left") == "Alt+Left")
+
+            -- spinner / indeterminate progress draw something and keep the frame clock running
+            local ops = {}
+            local ui = {}
+            function ui:circle() ops[#ops + 1] = "circle" end
+            function ui:polyline(p) ops[#ops + 1] = "poly" .. #p end
+            function ui:rrect(x) ops[#ops + 1] = "rrect" end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            ox.spinner(ui, 0, 0, 24)
+            assert(ops[1] == "circle" and ops[2] == "poly30", table.concat(ops, ","))
+            assert(next(ox._t) ~= nil, "schedules the next frame")
+            ops = {}
+            ox.progress(ui, 0, 0, 100, 6, nil)
+            assert(#ops == 2, "track + moving segment")
+            ops = {}
+            ox.progress(ui, 0, 0, 100, 6, 0.5)
+            assert(#ops == 2)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

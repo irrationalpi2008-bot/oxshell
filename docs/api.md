@@ -249,7 +249,8 @@ ox.checkbox(ui, x, y, w, h, checked, { label, on_change = fn(new), focus, id })
 ox.radio(ui, x, y, w, h, selected, { label, on_select = fn(), focus, id })
 ox.dropdown(ui, x, y, w, h, st, { parent = panel, items = {"a", {label = "B", value = 2}},
             on_change = fn(value, i), placeholder, focus, id })   -- st = { value }
-ox.progress(ui, x, y, w, h, value01, { accent, track, radius })
+ox.progress(ui, x, y, w, h, value01 | nil, { accent, track, radius, speed })  -- nil = indeterminate
+ox.spinner(ui, x, y, size, { color, track, width, speed })              -- busy indicator (redraws itself)
 ox.scroll(ui, x, y, w, h, content_h, state, function(ui, x, y_shifted) ... end,
           { step = 40, bar = true, bar_color, smooth = false | true | ms, redraw = fn })
                                           -- state.offset persists; smooth glides between wheel notches
@@ -288,6 +289,11 @@ each tab) and `ox.dialog(ui, { title, text, buttons = {{label, on_click,
 primary}}, on_cancel })` (QML `Dialog`: modal box on a dimmed backdrop, draw it
 last; forward keys with `ox.dialog_key(d, name, mods)`: Return = primary
 button, Escape = cancel, Tab/Left/Right move) are built the same way.
+`ox.shortcuts{ ["ctrl+q"] = fn, F5 = fn }` returns a key handler for a panel's `key`
+(QML `Shortcut`): exact modifiers, letters match either case, returning `false`
+from a handler lets the key through; `ox.shortcut_label("ctrl+q")` -> "Ctrl+Q"
+for menu items.
+
 Every control accepts `disabled = true` (QML `enabled: false`): drawn dimmed,
 no input areas, skipped by `ox.focus`.
 `ox.checkbox` / `ox.radio` make the whole box (label included) clickable and

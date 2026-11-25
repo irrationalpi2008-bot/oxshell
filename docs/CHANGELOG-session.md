@@ -958,3 +958,5 @@ was noisy, ±40 ms), so it was reverted rather than kept as unproven complexity.
 `ox.list{on_reorder = fn(from, to)}`: drag rows over each other; `ox.scroll{smooth = true | ms}`
 glides between wheel notches (accumulating, touchpad input stays immediate and cancels the glide).
 Tests: 48.
+
+`ox.menu` type-ahead (letters jump to the next usable item starting with them; dropdowns inherit it). Tests: 48.

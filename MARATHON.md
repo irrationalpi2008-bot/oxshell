@@ -89,7 +89,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Reorderable list: `ox.list{reorder = true}` with a drag handle (pure Lua, no Wayland DnD)
 - [x] Smooth wheel scrolling in `ox.scroll` (animate between notches, opt-in)
 - [x] Startup: `first_frame_ms` in `msg shell stats` (≈55–70 ms hello/minimal/widgets, termshell ≈45 ms; noisy). Tried a background font preload + face warm-up thread: no measurable gain, reverted
-- [ ] `ox.dropdown`: type-to-select / Home / End when open (delegated to ox.menu)
+- [x] `ox.menu` (so `ox.dropdown`) type-ahead: a letter jumps to the next item starting with it
 
 ## Next session — start here
 1. `ox.menu`: add a unit test (keyboard move skips separators/disabled, submenu open/close timing) and nested-test keyboard nav + hover submenu ("More" in examples/windows).

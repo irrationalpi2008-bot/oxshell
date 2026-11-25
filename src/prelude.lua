@@ -1918,7 +1918,8 @@ end
 --                            shortcut = "Ctrl+Q", items = submenu (table or fn) }
 -- m:open({x, y, w, h})   -- rect in parent coordinates (e.g. the button)
 -- m:toggle(rect), m:close(), m.visible
--- Keyboard: Up/Down, Return/space, Right opens a submenu, Left/Escape closes.
+-- Keyboard: Up/Down, Return/space, Right opens a submenu, Left/Escape closes;
+-- typing a letter jumps to the next item starting with it.
 -- Submenus open on hover and close after the pointer rests on another item.
 local menu_pad, menu_sep = 4, 9
 function ox.menu(o)
@@ -1981,7 +1982,17 @@ function ox.menu(o)
       M.sel, M.open_sub_i = nil, nil
       if M.root == M and o.on_close then o.on_close() end
     end,
-    key = function(name)
+    key = function(name, text)
+      if text and text ~= "" and #text <= 4 and text:match("^%S+$") and not name:match("^[A-Z][a-z]") and name ~= "Return" and name ~= "Escape" then
+        -- type-ahead: jump to the next usable item whose label starts with the letter
+        local n, c = #M.items, text:lower()
+        for k = 1, n do
+          local i = ((M.sel or 0) + k - 1) % n + 1
+          local it = M.items[i]
+          if usable(it) and (it.label or ""):lower():sub(1, #c) == c then M.sel = i; break end
+        end
+        return
+      end
       if name == "Down" then move(1)
       elseif name == "Up" then move(-1)
       elseif name == "Home" then M.sel = nil; move(1)

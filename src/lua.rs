@@ -2067,7 +2067,16 @@ mod tests {
             assert(sub.visible, "still open right away")
             now = 0.1; draw(root); assert(sub.visible, "still open after 100 ms")
             now = 0.3; draw(root); assert(not sub.visible, "closed after resting 250 ms")
+            -- type-ahead: letters jump to the next matching usable item
+            m:open({ x = 0, y = 0, w = 10, h = 10 }); draw(root)
+            root.spec.key("m", "m"); assert(m.sel == 6, "m -> more: " .. tostring(m.sel))
+            root.spec.key("a", "a"); assert(m.sel == 3, "a -> a")
+            root.spec.key("d", "d"); assert(m.sel == 3, "disabled items are skipped")
+            root.spec.key("Down"); assert(m.sel == 5)
+            m:close()
             -- a click on a leaf item activates it
+            m:open({ x = 0, y = 0, w = 10, h = 10 })
+            ptr.x, ptr.y = 20, 4 + 9 + 20 * 2 + 5; draw(root); ptr.x, ptr.y = nil, nil
             hit.a = nil
             draw(root)
             for _, a in ipairs(areas) do if a.y == 4 + 9 + 20 * 1 then a.t.click("left") end end

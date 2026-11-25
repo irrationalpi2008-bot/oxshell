@@ -1,6 +1,6 @@
 # What changed on 2026-11-25 (short version)
 
-76 commits since `43f6ff8`, nothing pushed. The full log with numbers and
+See the "Controls round 2 and 3" section below for the second half of the day. 76 commits (first half) since `43f6ff8`, nothing pushed. The full log with numbers and
 test notes is [CHANGELOG-session.md](CHANGELOG-session.md); the working
 backlog is [../MARATHON.md](../MARATHON.md).
 
@@ -41,6 +41,27 @@ contrib/nested.sh stop
   lua-language-server types (`types/ox.lua`), porting guide from Quickshell
   (`docs/porting.md`), tutorial step 5 (popups).
 
+## Controls round 2 and 3 (afternoon)
+
+- **New widgets:** `ox.dropdown`, `ox.checkbox`, `ox.radio`, `ox.spinbox`,
+  `ox.tabbar`, `ox.dialog` (modal), `ox.textarea` (wrapping multi-line editor),
+  `ox.calendar`, `ox.rangeslider`, vertical `ox.slider`, `ox.spinner` and an
+  indeterminate `ox.progress`; layouts `ox.grid` / `ox.flow`.
+- **Behaviour:** undo / redo in every text editor, draggable scroll bar, smooth
+  wheel scrolling (opt-in), drag-to-reorder lists, menu type-ahead,
+  `disabled = true` everywhere, `tooltip =` on buttons, `ox.smooth` (QML
+  `Behavior`), `ox.shortcuts`, `ox.theme_apply` presets.
+- **Compositors:** `require("ox.sway")` (i3/sway IPC) next to niri and Hyprland.
+- **Examples:** `examples/settings` (tabs + grid + dropdown + text area +
+  calendar + dialog in a window); `examples/widgets` shows the rest;
+  examples/minimal opens a calendar from the clock.
+- **Tooling:** `msg shell stats` now has `draw_avg_us`, `draw_max_us`,
+  `first_frame_ms`; LuaLS types for every `ox.*` module; fake sway for tests.
+- **Quality:** 54 unit tests (was 30); two independent review passes (about 20
+  findings, all fixed); golden screenshots refreshed.
+- **Numbers:** widgets gallery (every control on one 460×640 panel) ≈ 16.5 MB
+  RSS, 0 idle CPU, ≈ 1.8 ms per redraw; first frame ≈ 55–70 ms after start.
+
 ## Numbers (nested niri, 945×1026)
 
 - termshell idle: 0.48 % → 0.20 % CPU, no periodic process spawns, damaged
@@ -53,5 +74,6 @@ contrib/nested.sh stop
 
 - Try termshell-ox / `cargo install` on the real session (I never touched it).
 - polkit agent for real: `oxshell -p examples/polkit`, then `pkexec true`.
-- Real Hyprland, multi-monitor, touch screen, `backlight.set`,
-  `network.connect_wifi` — only tested against fakes or not at all.
+- Real Hyprland and real sway (only fake IPC so far), multi-monitor, touch
+  screen, `backlight.set`, `network.connect_wifi` — tested against fakes or not
+  at all.

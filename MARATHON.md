@@ -98,7 +98,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Long-text perf: `ox.textarea_layout` caches the wrapping per logical line (an edit re-wraps only the touched line)
 
 - [x] `ox.calendar` / `ox.calendar_weeks` (month grid for clock popups; checked live in examples/settings)
-- [ ] Refresh docs/SUMMARY.md for the owner (controls, sway, perf numbers, what needs them)
+- [x] Refresh docs/SUMMARY.md for the owner (controls, sway, perf numbers, what needs them)
 - [x] `ox.calendar` in examples/minimal: click the clock
 - [x] `ox.rangeslider` (two handles, minimum gap) — QML RangeSlider
 

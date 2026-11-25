@@ -3365,6 +3365,51 @@ mod tests {
     }
 
     #[test]
+    fn list_headers_and_disabled() {
+        let l = lua();
+        l.load(
+            r##"
+            local areas, texts = {}, {}
+            local ui = { w = 100, h = 100 }
+            function ui:measure(s) return #s * 7, 14 end
+            function ui:text(x, y, s) texts[#texts + 1] = s end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { y = y, t = t } end
+            local items = { { header = "Fruit" }, "apple", "pear", { header = "Veg" }, "kale", { label = "off", disabled = true }, "leek" }
+            local st, act = {}, nil
+            local o = { row_h = 20, on_activate = function(it) act = type(it) == "table" and it.label or it end }
+            local function draw() areas, texts = {}, {}; ox.list(ui, 0, 0, 100, 200, items, st, o) end
+            draw()
+            assert(st.sel == 2, "initial selection skips the header: " .. st.sel)
+            assert(table.concat(texts, "|"):find("Fruit|apple", 1, true), table.concat(texts, "|"))
+            ox.list_key(st, items, "Down"); assert(st.sel == 3, "first Down " .. st.sel)
+            ox.list_key(st, items, "Down"); assert(st.sel == 5, "Down jumps over the Veg header: " .. st.sel)
+            ox.list_key(st, items, "Down"); assert(st.sel == 7, "and over the disabled row: " .. st.sel)
+            ox.list_key(st, items, "Down"); assert(st.sel == 7, "stays at the end")
+            ox.list_key(st, items, "Up"); assert(st.sel == 5, "Up skips the disabled row: " .. st.sel)
+            ox.list_key(st, items, "Up"); assert(st.sel == 3, "and the Veg header: " .. st.sel)
+            ox.list_key(st, items, "Home"); assert(st.sel == 2, "Home lands on the first selectable: " .. st.sel)
+            ox.list_key(st, items, "End"); assert(st.sel == 7, "End " .. st.sel)
+            ox.list_key(st, items, "Return", o); assert(act == "leek", "Return activated " .. tostring(act) .. " sel " .. st.sel)
+            -- clicking a header or a disabled row does nothing
+            act = nil; draw()
+            for _, a in ipairs(areas) do if a.y == 0 or a.y == 100 then a.t.click("left", 5, a.y, 1) end end   -- rows 1 and 6 (header, disabled)
+            assert(act == nil and st.sel == 7, "inert rows")
+            -- all headers: nothing selectable, nothing breaks
+            local hs = { { header = "a" }, { header = "b" } }
+            local st2 = {}
+            ox.list(ui, 0, 0, 100, 50, hs, st2, o); ox.list_key(st2, hs, "Down"); ox.list_key(st2, hs, "Return")
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

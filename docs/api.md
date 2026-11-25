@@ -267,6 +267,7 @@ drawn, `st = { sel, offset }` persists, a click selects and activates (with
 `double_click = true` only a double click activates). Call `ox.list_key`
 from the panel's `key` handler: Up/Down, Page_Up/Page_Down, Home/End move the
 selection and the next draw scrolls it into view; Return activates.
+Items `{ header = "Title" }` are section headers (dim, bold) and `{ disabled = true }` items are greyed-out: neither can be selected, clicked or activated, and keyboard moves jump over them.
 With `on_reorder = fn(from, to)` rows can be dragged over each other; move the
 item in your array in the callback (the selection follows, and the click that
 ends a drag does not activate).

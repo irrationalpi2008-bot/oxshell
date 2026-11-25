@@ -1034,3 +1034,5 @@ Property / fuzz tests (deterministic seeds): `textedit_fuzz_invariants` (4000 ra
 The damage fuzz now also draws open stroked polylines (sharp miter corners, widths 1/2/4). Mutation check: reverting the stroke padding to the old `stroke / 2 + 1` makes it fail, so the review's stale-pixel finding is now covered by a test.
 
 ox.sway reconnect checked: after the fake sway server was killed and restarted, the module re-subscribed within ~2 s and a `focus_workspace` round trip worked again.
+
+`ox.list` section headers (`{header = "Title"}`) and disabled rows (`{disabled = true}`): not selectable / clickable, keyboard moves skip them, initial selection settles on the first selectable row. Tests: 62.

@@ -456,10 +456,20 @@ function Focus:key(name, mods) end
 function Focus:ring(ui, id, x, y, w, h, r) end
 ---@return ox.Focus
 function ox.focus() end
----@param st ox.TextState @return "edit"|"move"|"submit"|"cancel"|nil
+---@class ox.TextEditOpts
+---@field clipboard? {copy: fun(s: string), paste: fun(cb: fun(s: string))}
+---@field on_submit? fun(text: string)
+---@field on_cancel? fun()
+---@field on_change? fun(text: string)
+---@field multiline? boolean
+---@field tab? boolean|string
+---@field readonly? boolean
+---@field maxlength? integer
+---@field filter? string|fun(text: string): string
+---@param st ox.TextState @param o? ox.TextEditOpts @return "edit"|"move"|"submit"|"cancel"|nil
 function ox.textedit(st, name, text, mods, o) end
----@param st ox.TextState @param ev ox.ImeEvent @return boolean changed
-function ox.textedit_ime(st, ev) end
+---@param st ox.TextState @param ev ox.ImeEvent @param o? ox.TextEditOpts @return boolean changed
+function ox.textedit_ime(st, ev, o) end
 ---@return number w, number h
 function ox.spans(ui, x, y, spans, o) end
 ---@return number w, number h

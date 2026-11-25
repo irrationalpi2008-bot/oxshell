@@ -103,6 +103,7 @@ panel = ox.panel{
   end,
 }
 ox.ipc("widgets", {
-  state = function() return { volume = st.volume, bright = st.bright, wifi = st.wifi, text = st.field.text } end,
+  state = function() return { volume = st.volume, bright = st.bright, wifi = st.wifi, text = st.field.text,
+                              offset = st.scroll.offset } end,
   scroll = function(n) st.scroll.offset = tonumber(n) or 0; panel:redraw() end,
 })

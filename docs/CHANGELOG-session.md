@@ -818,3 +818,10 @@ for the real text (cursor/selection are codepoint indices, so they map 1:1).
 The lockscreen, greeter (masked only for PAM "secret" prompts) and polkit
 examples use it instead of hand-rolled masking. Checked nested: "héllo" → 5
 bullets, cursor moves correctly.
+
+## Smooth scrolling
+
+New area handler `scroll(dx, dy, notched, x, y)`: pixel deltas from
+touchpads, notch counts from wheels. `ox.scroll` uses it (notch → `step`,
+touchpad → exact pixels). oxtest gained `pxscroll` (finger source, no
+notches). Nested: one notch → offset 40, then 23 px of touchpad → 63.

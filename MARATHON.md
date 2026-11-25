@@ -61,6 +61,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.download(url, path, fn)` for binary downloads (ox.fetch is text-only)
 - [ ] regress.sh: add the windows example's bar + an open popup
 - [x] `ox.textfield{secret = true}` (password fields; lockscreen / greeter / polkit examples use it)
+- [x] Smooth touchpad scrolling: `scroll(dx, dy, notched)` area handler; `ox.scroll` pixel-exact on touchpads
 
 ## Needs human
 - Run `contrib/install-termshell-ox.sh` / `cargo install` to try it on the real session (owner's call)

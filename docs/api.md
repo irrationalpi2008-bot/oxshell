@@ -167,6 +167,7 @@ the first finger acts as the left button: tap = `click`, moving = `drag`):
 | handler | fires |
 |---|---|
 | `click(button, x, y, count)` | on button press; `count` = 2 for a double click, 3 for triple (same button, < 400 ms, < 5 px apart) |
+| `scroll(dx, dy, notched, x, y)` | raw scroll distance: pixels from touchpads (`notched` = false), notches from wheels; `ox.scroll` uses it for smooth touchpad scrolling |
 | `wheel(dir, x, y)` | per wheel notch / 15 px of touchpad scroll; `dir` = `"up" \| "down" \| "left" \| "right"` |
 | `drag(x, y)` | left press on the area, then every motion until release, even outside the area (pointer grab) |
 | `release(x, y)` | end of a drag (x, y nil if the pointer left the surface) |

@@ -522,8 +522,9 @@ function ox.scroll(ui, x, y, w, h, content_h, state, draw, o)
   if maxo > 0 then
     -- registered before the content so wheel handlers inside it win
     local step = o.step or 40
-    ui:area(x, y, w, h, { wheel = function(d)
-      state.offset = math.max(0, math.min(maxo, state.offset + (d == "down" and step or -step)))
+    -- pixel-exact for touchpads, `step` per notch for wheels
+    ui:area(x, y, w, h, { scroll = function(_, dy, notched)
+      state.offset = math.max(0, math.min(maxo, state.offset + (notched and dy * step or dy)))
     end })
   end
   ui:push_clip(x, y, w, h)

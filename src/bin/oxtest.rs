@@ -167,6 +167,21 @@ fn main() {
             }
             flush(&mut q);
         }
+        Some("pxscroll") => {
+            // touchpad-style: finger source, pixel deltas, no notches
+            mv(num(1), num(2));
+            flush(&mut q);
+            let total = num(3);
+            for _ in 0..4 {
+                p.axis_source(wl_pointer::AxisSource::Finger);
+                p.axis(now(), wl_pointer::Axis::VerticalScroll, total / 4.0);
+                p.frame();
+            }
+            p.axis_source(wl_pointer::AxisSource::Finger);
+            p.axis_stop(now(), wl_pointer::Axis::VerticalScroll);
+            p.frame();
+            flush(&mut q);
+        }
         Some("hwheel") => {
             mv(num(1), num(2));
             flush(&mut q);

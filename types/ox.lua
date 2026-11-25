@@ -28,6 +28,7 @@
 ---@class ox.AreaHandlers
 ---@field click? fun(button: ox.Button, x: number, y: number, count: integer)   count 2 = double click
 ---@field wheel? fun(dir: "up"|"down"|"left"|"right", x: number, y: number)
+---@field scroll? fun(dx: number, dy: number, notched: boolean, x: number, y: number)   pixels (touchpad) or notches (wheel)
 ---@field drag? fun(x: number, y: number)            left press, then motion until release
 ---@field release? fun(x?: number, y?: number)
 ---@field background? fun(button: ox.Button, x: number, y: number)

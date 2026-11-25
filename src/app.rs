@@ -1139,6 +1139,20 @@ impl App {
         self.panels.iter().position(|p| p.layer.wl() == s)
     }
 
+    fn fire_scroll(&mut self, i: usize, dx: f64, dy: f64, notched: bool) {
+        let Some((mx, my)) = self.panels[i].mouse else { return };
+        let f = self.panels[i]
+            .areas
+            .iter()
+            .rev()
+            .filter(|a| a.contains(mx, my))
+            .find_map(|a| frame::handler(&self.lua, a, "scroll"));
+        if let Some(f) = f {
+            self.panels[i].dirty = true;
+            self.call(&f, (dx, dy, notched, mx, my));
+        }
+    }
+
     fn fire(&mut self, i: usize, name: &str, arg: Value) -> bool {
         let count = if name == "click" || name == "background" { self.last_click.map(|c| c.3).unwrap_or(1) } else { 1 };
         let Some((mx, my)) = self.panels[i].mouse else { return false };
@@ -2048,6 +2062,13 @@ impl PointerHandler for App {
                             a.absolute / 15.0
                         }
                     };
+                    // `scroll` handlers get the raw distance: pixels from touchpads,
+                    // or notches (notched = true) from wheels
+                    let notched = vertical.value120 != 0 || vertical.discrete != 0 || horizontal.value120 != 0 || horizontal.discrete != 0;
+                    let (dx, dy) = if notched { (steps(&horizontal), steps(&vertical)) } else { (horizontal.absolute, vertical.absolute) };
+                    if dx != 0.0 || dy != 0.0 {
+                        self.fire_scroll(i, dx, dy, notched);
+                    }
                     self.scroll_acc += steps(&vertical);
                     self.hscroll_acc += steps(&horizontal);
                     while self.scroll_acc.abs() >= 1.0 {

@@ -1638,8 +1638,9 @@ mod tests {
             local st = { offset = 999 }
             ox.scroll(ui, 0, 0, 100, 50, 120, st, function(ui, x, y) ui:rect(x, y, 10, 10) end)
             assert(st.offset == 70, "clamped " .. st.offset)
-            areas[4].t.wheel("up"); assert(st.offset == 30)
-            areas[4].t.wheel("up"); assert(st.offset == 0)
+            areas[4].t.scroll(0, -1, true); assert(st.offset == 30, "notch = step")
+            areas[4].t.scroll(0, 7.5, false); assert(st.offset == 37.5, "touchpad pixels")
+            areas[4].t.scroll(0, -100, false); assert(st.offset == 0, "clamped")
             "##,
         )
         .exec()

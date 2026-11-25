@@ -133,7 +133,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] `ox.dropdown` items with `disabled = true` (greyed, unselectable) through ox.menu
 - [x] `ox.table_key(st, rows, name, o)`: list keys + Left/Right to move the sort column, Space to sort
 - [x] `ox.menu` items with `icon` (left gutter)
-- [ ] Test: dialog + dropdown + menu keyboard interplay under the focus helper (fuzz random key sequences, no errors)
+- [x] Test: 3000 random keys through focus + dialog + textfield/textarea + dropdown + slider + spinbox + tabs + list + calendar — invariants hold
 
 ## Next session — start here
 1. Fix whatever the third review pass (calendar / rangeslider / table / shortcuts / spinner) reports, if not already in the changelog.

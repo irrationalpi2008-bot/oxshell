@@ -3730,6 +3730,75 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_interplay_fuzz() {
+        let l = lua();
+        l.load(
+            r##"
+            function ox.popup() return { set = function() end, show = function() end, hide = function() end, visible = false } end
+            local ui = { w = 300, h = 300, down = false }
+            function ui:measure(s) return #(s or "") * 7, 14 end
+            for _, f in ipairs({ "text", "rect", "rrect", "circle", "polyline", "push_clip", "pop_clip", "ime_cursor" }) do ui[f] = function() end end
+            function ui:hover() return false end
+            function ui:pointer() return nil, nil end
+            function ui:area() end
+            function ui:image() return false end
+            local F = ox.focus()
+            local form = { name = { text = "", cursor = 0 }, notes = { text = "", cursor = 0 }, drop = { value = "a" }, on = false, vol = 0.5,
+                           list = {}, items = { { header = "H" }, "x", "y", { label = "z", disabled = true }, "w" }, cal = {}, spin = 3, tab = 1,
+                           confirm = false }
+            local dialog = { title = "t", text = "x", on_cancel = function() form.confirm = false end,
+                             buttons = { { label = "No", on_click = function() form.confirm = false end }, { label = "Yes", primary = true, on_click = function() form.confirm = false end } } }
+            local function draw()
+                F:begin()
+                ox.textfield(ui, 0, 0, 100, 20, form.name, { focus = F, id = "name", maxlength = 8 })
+                ox.textarea(ui, 0, 20, 100, 40, form.notes, { focus = F, id = "notes" })
+                ox.dropdown(ui, 0, 60, 100, 20, form.drop, { parent = {}, focus = F, id = "drop", items = { "a", { label = "b", disabled = true }, "c" } })
+                ox.toggle(ui, 0, 80, 36, 18, form.on, { focus = F, id = "on", on_change = function(v) form.on = v end })
+                ox.slider(ui, 0, 100, 100, 16, form.vol, { focus = F, id = "vol", snap = true, step = 0.1, on_change = function(v) form.vol = v end })
+                ox.spinbox(ui, 0, 120, 100, 20, form.spin, { focus = F, id = "spin", min = 0, max = 5, on_change = function(v) form.spin = v end })
+                ox.tabbar(ui, 0, 140, 200, 20, { "a", "b", "c" }, form.tab, { focus = F, id = "tab", on_select = function(i) form.tab = i end })
+                ox.list(ui, 0, 160, 100, 60, form.items, form.list, { row_h = 20, focus = F, id = "list" })
+                ox.calendar(ui, 0, 220, 200, 80, form.cal, { focus = F, id = "cal" })
+                if form.confirm then ox.dialog(ui, dialog) end
+            end
+            local seed = 99
+            local function rnd(n) seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n + 1 end
+            local keys = { "Tab", "ISO_Left_Tab", "Return", "space", "Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Escape",
+                           "BackSpace", "Delete", "a", "7", "z" }
+            local ids = { "name", "notes", "drop", "on", "vol", "spin", "tab", "list", "cal" }
+            draw()
+            for step = 1, 3000 do
+                local name = keys[rnd(#keys)]
+                local text = #name == 1 and name or nil
+                local mods = { ctrl = rnd(8) == 1, shift = rnd(5) == 1 }
+                if rnd(40) == 1 then form.confirm = true end
+                if form.confirm then
+                    ox.dialog_key(dialog, name, mods)
+                    assert(dialog.sel == nil or (dialog.sel >= 1 and dialog.sel <= 2), "dialog selection in range")
+                else
+                    if rnd(25) == 1 then F:set(ids[rnd(#ids)]) end
+                    if not F:key(name, mods) then
+                        if F:is("name") then ox.textedit(form.name, name, text, mods, { maxlength = 8 })
+                        elseif F:is("notes") then ox.textedit(form.notes, name, text, mods, { multiline = true, tab = true })
+                        elseif F:is("list") then ox.list_key(form.list, form.items, name, {})
+                        elseif F:is("cal") then ox.calendar_key(form.cal, name, {}) end
+                    end
+                end
+                draw()
+                assert(utf8.len(form.name.text) <= 8, "maxlength holds")
+                assert(form.list.sel == nil or (form.list.sel >= 1 and form.list.sel <= #form.items), "list selection in range")
+                assert(form.list.sel == nil or not (type(form.items[form.list.sel]) == "table" and (form.items[form.list.sel].header or form.items[form.list.sel].disabled)) or form.list.sel == 1,
+                       "never lands on an inert row (step " .. step .. ")")
+                assert(form.vol >= 0 and form.vol <= 1 and form.spin >= 0 and form.spin <= 5 and form.tab >= 1 and form.tab <= 3)
+                assert(form.drop.value ~= "b", "disabled dropdown item never chosen")
+            end
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

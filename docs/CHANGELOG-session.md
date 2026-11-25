@@ -1058,3 +1058,5 @@ Undo / redo keys and late async pastes respect `readonly`; refused paste / IME i
 `ox.list{empty = "…"}` placeholder, dropdown items with `disabled = true` (menu greys them, wheel / arrows skip them), `ox.table_key` (list keys + Left/Right column + Space sorts). Tests: 68.
 
 `ox.menu` items take `icon = "name-or-path"` (drawn in the left gutter). Tests: 68.
+
+Test `keyboard_interplay_fuzz`: 3000 random keys (Tab, arrows, Return, text, Ctrl / Shift) through ox.focus with a dialog, text field (maxlength), text area, dropdown with a disabled item, toggle, snapping slider, spinbox, tab bar, list with header / disabled rows and a calendar — no errors; selections, ranges and maxlength stay valid. Tests: 69.

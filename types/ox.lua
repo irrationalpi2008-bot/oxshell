@@ -604,6 +604,16 @@ function ox.ago(t, now) end
 ---@return string
 function ox.tr(s, ...) end
 function ox.set_language(lang) end
+---@class ox.Drawer
+---@field is_open boolean
+---@field t number   slide progress 0..1
+---@field panel ox.Panel
+---@field open fun(self: ox.Drawer)
+---@field close fun(self: ox.Drawer)
+---@field toggle fun(self: ox.Drawer): boolean
+---@param o {edge?: "left"|"right"|"top"|"bottom", size?: number, draw?: fun(ui: ox.UI, x: number, y: number, w: number, h: number, d: ox.Drawer), modal?: boolean, dim?: number, duration?: integer, screen?: string, namespace?: string, keyboard?: string, layer?: string, bg?: ox.Color, key?: fun(name: string, text?: string, mods?: ox.Mods), on_open?: fun(), on_close?: fun()}
+---@return ox.Drawer
+function ox.drawer(o) end
 ---@class ox.NotifyOpts
 ---@field app? string @field icon? string @field image? string @field sound? string
 ---@field urgency? "low"|"normal"|"critical"

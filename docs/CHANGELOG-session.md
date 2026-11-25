@@ -1182,3 +1182,5 @@ Keyboard layouts in the compositor modules: `ox.niri` follows KeyboardLayoutsCha
 
 Small widgets: `ox.pie` (pie / donut with gaps, legend, hover pull-out + tooltip, safe on zero / negative / NaN data), `ox.ring` (gauge / progress ring, indeterminate spin), `ox.toast` + `ox.toasts` (snackbar queue, fade, action, self-expiring), `ox.ago`, `ox.tr` (qsTr-style tables per language, loaded in an empty sandbox env). Unit-tested; pie / donut / ring / toasts checked live. Tests: 108.
 
+`ox.drawer` (QML Drawer on layer-shell: slides in from any edge, modal backdrop with click / Escape to close, panel hidden after the closing slide). First version used `open` both as the state flag and the method, so the method replaced the flag — now `is_open`. Unit-tested; checked live. Tests: 109.
+

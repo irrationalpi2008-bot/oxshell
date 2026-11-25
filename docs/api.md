@@ -389,6 +389,11 @@ children are asked for once when first opened; `st.sel` is the selected node's k
 `"1/2"`), `st.open[key]` the expansion. `ox.tree_key(st, name)`: Up/Down, Right opens / enters, Left closes / goes
 to the parent, space toggles, Return activates. `ox.tree_rows(roots, st)` gives the visible rows for custom views.
 
+**Drawers.** `local d = ox.drawer{ edge = "right" | "left" | "top" | "bottom", size = 360, draw = fn(ui, x, y, w,
+h, d), modal = true, dim = 0.35, duration = 220, key, on_open, on_close }` is QML `Drawer` on layer-shell: a side
+panel that slides in from a screen edge (`d:open()`, `d:close()`, `d:toggle()`, `d.is_open`, `d.t`). Modal drawers
+dim the screen and close on a backdrop click or Escape; the panel only exists while open or animating.
+
 **Pie, ring, toasts, small helpers.** `ox.pie(ui, x, y, w, h, data, { donut = 0.6, gap, start, legend, hover,
 format, center })` draws a pie or donut (QtCharts `PieSeries`) with a legend and a hover tooltip, returning the
 hovered slice. `ox.ring(ui, cx, cy, r, value | nil, { width, color, track, start = -225, sweep = 270, label })` is a

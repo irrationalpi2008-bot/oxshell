@@ -5438,6 +5438,52 @@ Sub
     }
 
     #[test]
+    fn drawer() {
+        let l = lua();
+        l.load(
+            r##"
+            local spec, shown = nil, false
+            local P = { show = function() shown = true end, hide = function() shown = false end, redraw = function() end }
+            function ox.panel(s) spec = s; return P end
+            local now = 0
+            function ox.now() return now end
+            local reps = {}
+            function ox.every(ms, f) ox._id = ox._id + 1; reps[ox._id] = f; return ox._id end
+            function ox.cancel(id) reps[id] = nil end
+            local function run(dt) now = now + dt; for _, f in pairs(reps) do f() end end
+            local drawn, areas = nil, {}
+            local ui = { w = 1000, h = 600 }
+            for _, k in ipairs({ "rect", "push_clip", "pop_clip" }) do ui[k] = function() end end
+            function ui:area(x, y, w, h, t) areas[#areas + 1] = { x = x, w = w, t = t } end
+            local opened, closed = 0, 0
+            local d = ox.drawer{ edge = "right", size = 300, draw = function(ui, x, y, w, h) drawn = { x = x, w = w, h = h } end,
+                                 on_open = function() opened = opened + 1 end, on_close = function() closed = closed + 1 end }
+            assert(spec.anchor == "top bottom left right" and spec.visible == false, "modal: full screen, hidden")
+            d:open(); assert(shown and d.is_open and opened == 1)
+            run(0.1); areas = {}; spec.draw(ui)
+            assert(drawn.x > 700 and drawn.x < 1000 and drawn.w == 300, "sliding in: " .. drawn.x)
+            run(0.5); areas = {}; spec.draw(ui); assert(d.t == 1 and drawn.x == 700, "open at the right edge")
+            -- backdrop click closes; the drawer area itself swallows clicks
+            assert(areas[1].x == 0 and areas[2].x == 700)
+            areas[1].t.click(); assert(not d.is_open and closed == 1 and shown, "hidden only after the slide")
+            run(0.5); assert(not shown and d.t == 0)
+            -- Escape closes, toggle reopens; other keys reach the config
+            local key
+            d = ox.drawer{ edge = "left", size = 200, modal = false, key = function(n) key = n end }
+            assert(spec.anchor == "top bottom left" and spec.width == 200)
+            d:toggle(); spec.key("a"); assert(key == "a")
+            spec.key("Escape"); assert(not d.is_open)
+            d:open(); run(1); areas = {}; spec.draw(ui); assert(#areas == 1, "non-modal: no backdrop")
+            -- top / bottom
+            d = ox.drawer{ edge = "bottom", size = 150, draw = function(ui, x, y, w, h) drawn = { y = y, h = h } end }
+            d:open(); run(1); spec.draw(ui); assert(drawn.y == 450 and drawn.h == 150)
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_keyboard_reorder() {
         let l = lua();
         l.load(

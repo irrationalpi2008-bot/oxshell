@@ -3124,6 +3124,78 @@ function ox.panel(spec)
   return p
 end
 
+-- ── drawer ──────────────────────────────────────────────────────────────────
+-- local d = ox.drawer{edge = "right" | "left" | "top" | "bottom", size = 360, draw = fn(ui, x, y, w, h, d),
+--                     modal = true, dim = 0.35, duration = 220, screen, namespace, keyboard = "ondemand",
+--                     key = fn(name, text, mods), on_open, on_close}
+-- d:open()  d:close()  d:toggle()  d.is_open  d.t (0..1 slide progress)
+-- QML Drawer for layer-shell: a side panel that slides in from a screen edge. modal = true covers the
+-- screen with a dimmed backdrop (click it, or press Escape, to close); modal = false is only as large as
+-- the drawer. The panel exists only while open or animating.
+function ox.drawer(o)
+  local D = { is_open = false, t = 0 }
+  local edge = o.edge or "right"
+  local size = o.size or 360
+  local horiz = edge == "left" or edge == "right"
+  local anchor = o.modal == false and ({ left = "top bottom left", right = "top bottom right",
+    top = "top left right", bottom = "bottom left right" })[edge] or "top bottom left right"
+  local cancel
+  local p
+  local function animate(to, done)
+    if cancel then cancel() end
+    local from = D.t
+    cancel = ox.animate(o.duration or 220, function(k)
+      D.t = from + (to - from) * k
+      if p then p:redraw() end
+    end, { ease = ox.ease.out_cubic, done = function() cancel = nil; if done then done() end end })
+  end
+  p = ox.panel{
+    anchor = anchor, layer = o.layer or "overlay", screen = o.screen, namespace = o.namespace or "oxshell-drawer",
+    width = (o.modal == false and horiz) and size or nil, height = (o.modal == false and not horiz) and size or nil,
+    exclusive = false, keyboard = o.keyboard or "ondemand", visible = false,
+    key = function(name, text, mods)
+      if name == "Escape" then D:close(); return end
+      if o.key then o.key(name, text, mods) end
+    end,
+    draw = function(ui)
+      local W, H = ui.w, ui.h
+      local t = D.t
+      if o.modal ~= false then
+        ui:rect(0, 0, W, H, ox.alpha("#000000", (o.dim or 0.35) * t))
+        ui:area(0, 0, W, H, { click = function() D:close() end, wheel = function() end })
+      end
+      local dw, dh = horiz and math.min(size, W) or W, horiz and H or math.min(size, H)
+      local dx, dy = 0, 0
+      if edge == "right" then dx = W - dw elseif edge == "bottom" then dy = H - dh end
+      -- slide: offset toward the edge by (1 - t) of the drawer's size
+      local off = (1 - t) * (horiz and dw or dh)
+      if edge == "right" then dx = dx + off elseif edge == "left" then dx = dx - off
+      elseif edge == "bottom" then dy = dy + off else dy = dy - off end
+      ui:push_clip(dx, dy, dw, dh)
+      ui:rect(dx, dy, dw, dh, o.bg or ox.theme.bg)
+      ui:area(dx, dy, dw, dh, { click = function() end, wheel = function() end })   -- the drawer itself takes clicks
+      if o.draw then o.draw(ui, dx, dy, dw, dh, D) end
+      ui:pop_clip()
+    end,
+  }
+  D.panel = p
+  function D:open()
+    if self.is_open then return end
+    self.is_open = true
+    p:show()
+    if o.on_open then o.on_open() end
+    animate(1)
+  end
+  function D:close()
+    if not self.is_open then return end
+    self.is_open = false
+    if o.on_close then o.on_close() end
+    animate(0, function() if not self.is_open then p:hide() end end)
+  end
+  function D:toggle() if self.is_open then self:close() else self:open() end; return self.is_open end
+  return D
+end
+
 -- ── rich text ───────────────────────────────────────────────────────────────
 -- ox.spans(ui, x, y, spans, opts) -> width, height
 -- spans: { "plain", { "bold", bold = true }, { " red", color = "#f00", italic = true, size = 14 } }

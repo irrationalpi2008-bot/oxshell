@@ -1082,3 +1082,5 @@ clippy --fix pass (style only: collapsible ifs and similar, 8 files): 74 tests i
 `ox.splitter(ui, x, y, w, h, st{pos}, {vertical, min, handle})` (QML SplitView): draggable divider, returns the two pane rects, clamps so both panes keep their minimum (unit-tested; not tried live). Tests: 75.
 
 Splitter checked live in the nested niri: starts at the middle (pos 197 of 400), dragging the handle 100 px left gave pos 97.
+
+`ox.menu` items with `radio = true` show a dot instead of a tick when `checked` (the caller keeps one checked per group). Tests: 75.

@@ -3931,6 +3931,12 @@ mod tests {
             local m = ox.menu{ parent = {}, items = { { label = "Dark", icon = "weather-clear-night", checked = true } } }
             m:open({ x = 0, y = 0, w = 10, h = 10 }); mp.spec.draw(ui3)
             assert(table.concat(drawn, "|"):find("✓", 1, true), "check mark drawn: " .. table.concat(drawn, "|"))
+            -- radio items show a dot, only on the checked one
+            drawn = {}
+            m = ox.menu{ parent = {}, items = { { label = "A", radio = true, checked = true }, { label = "B", radio = true, checked = false } } }
+            m:open({ x = 0, y = 0, w = 10, h = 10 }); mp.spec.draw(ui3)
+            local j = table.concat(drawn, "|")
+            assert(j:find("●", 1, true) and not j:find("✓", 1, true), "radio dot: " .. j)
             "##,
         )
         .exec()

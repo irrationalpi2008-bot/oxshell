@@ -2712,7 +2712,7 @@ end
 -- local m = ox.menu{ parent = panel, items = {...} or fn() -> {...},
 --   anchor = "bottom left", gravity = "bottom right", offset = {0, 4},
 --   width = 160 (minimum; grows to fit), row_h = 26, bg, fg, dim, hover, accent, on_close }
--- items: "-" (separator) | { label, on_click = fn(), checked = bool, icon = "name-or-path", disabled = bool,
+-- items: "-" (separator) | { label, on_click = fn(), checked = bool, radio = true (dot instead of a tick), icon = "name-or-path", disabled = bool,
 --                            shortcut = "Ctrl+Q", items = submenu (table or fn) }
 -- m:open({x, y, w, h})   -- rect in parent coordinates (e.g. the button)
 -- m:toggle(rect), m:close(), m.visible
@@ -2851,7 +2851,7 @@ function ox.menu(o)
           if it.checked then
             -- the check takes the gutter unless an icon is there; then it goes to the right edge
             local cx = drew_icon and (x + w - 14 - (it.items and 18 or 0)) or (x + 6)
-            ox.textc(ui, cx, y, rh, "✓", { color = col("accent", ox.theme.accent) })
+            ox.textc(ui, cx, y, rh, it.radio and "●" or "✓", { color = col("accent", ox.theme.accent) })   -- radio items: a dot
           end
           ox.textc(ui, x + 8 + gutter, y, rh, it.label or "", { color = fg })
           if it.shortcut then

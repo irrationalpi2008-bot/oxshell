@@ -326,7 +326,7 @@ sel, offset }`. Keys go through `ox.textedit(st, name, text, mods, { multiline =
 true })`: Return inserts a newline (Ctrl+Return = submit), Up/Down/Page keys
 move by wrapped line (keeping the column), Home/End go to the line start/end.
 Click, drag and double click (word) select, the wheel scrolls and the view
-follows the cursor. IME works like in `ox.textfield`.
+follows the cursor. IME works like in `ox.textfield`. `line_numbers = true` adds a gutter with the logical line numbers (shown on the first row of wrapped lines; `gutter_color`).
 
 `ox.tooltip` shows `text` (may contain `\n`) once the pointer has rested on
 the box for `delay` ms. With `parent` set to the panel being drawn it is a

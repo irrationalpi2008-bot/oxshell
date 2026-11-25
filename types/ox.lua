@@ -444,7 +444,7 @@ function ox.menu(o) end
 ---@param st ox.TextState
 function ox.textfield(ui, x, y, w, h, st, o) end
 ---@param st ox.TextState|{offset?: number}
----@param o? {focused?: boolean, placeholder?: string, color?: ox.Color, bg?: ox.Color, border?: ox.Color, accent?: ox.Color, sel_color?: ox.Color, size?: number, font?: string, pad?: number, focus?: ox.Focus, id?: string, on_click?: fun()}
+---@param o? {line_numbers?: boolean, gutter_color?: ox.Color, focused?: boolean, placeholder?: string, color?: ox.Color, bg?: ox.Color, border?: ox.Color, accent?: ox.Color, sel_color?: ox.Color, size?: number, font?: string, pad?: number, focus?: ox.Focus, id?: string, on_click?: fun()}
 function ox.textarea(ui, x, y, w, h, st, o) end
 ---@param measure fun(s: string): number
 ---@return {a: integer, e: integer, next: integer, hard: boolean}[]

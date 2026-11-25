@@ -1774,7 +1774,7 @@ function ox.calendar_key(st, name, o)
 end
 
 -- ── text area ───────────────────────────────────────────────────────────────
--- ox.textarea(ui, x, y, w, h, state, {focused, placeholder, color, bg, border, accent,
+-- ox.textarea(ui, x, y, w, h, state, {line_numbers = false, gutter_color, focused, placeholder, color, bg, border, accent,
 --             sel_color, size, font, pad = 6, focus, id, on_click})
 -- Multi-line, word-wrapped editor. state = { text, cursor, sel } as for
 -- ox.textfield; state.offset is the vertical scroll in pixels. Feed keys with
@@ -1870,7 +1870,13 @@ function ox.textarea(ui, x, y, w, h, st, o)
   local _, lh = ui:measure("Ag", topts)
   lh = math.ceil(lh)
   local cx, cy, cw, ch = x + 1, y + 1, w - 2, h - 2
-  local inner = math.max(10, cw - 2 * pad - 6)   -- room for the scroll bar
+  -- optional line-number gutter (logical lines, shown on the first row of each)
+  local gut = 0
+  if o.line_numbers then
+    local _, nl = st.text:gsub("\n", "")
+    gut = math.ceil(ui:measure(tostring(nl + 1), topts)) + 12
+  end
+  local inner = math.max(10, cw - 2 * pad - 6 - gut)   -- room for the scroll bar and the gutter
   local function measure(str) return (ui:measure(str, topts)) end
   -- layout, cached while text / width / font stay the same
   local key = inner .. "|" .. tostring(o.size) .. "|" .. tostring(o.font)
@@ -1955,7 +1961,15 @@ function ox.textarea(ui, x, y, w, h, st, o)
   ui:rrect(x, y, w, h, ox.theme.radius, focused and (o.accent or ox.theme.accent) or (o.border or ox.theme.track), 1)
   local first_draw = true
   ox.scroll(ui, cx, cy, cw, ch, content_h, st, function(ui, _, sy)
-    local tx = x + pad
+    local tx = x + pad + gut
+    local nums
+    if gut > 0 then   -- logical line number of each row that starts a line
+      nums = {}
+      local n = 0
+      for i2, L2 in ipairs(lay) do
+        if i2 == 1 or lay[i2 - 1].hard then n = n + 1; nums[i2] = n end
+      end
+    end
     local ty0 = sy + pad
     local a, b = te.range(st)
     local pre = focused and st.preedit or nil
@@ -1966,6 +1980,10 @@ function ox.textarea(ui, x, y, w, h, st, o)
       local L = lay[i]
       local ly = ty0 + (i - 1) * lh
       local line = te.sub(st.text, L.a, L.e)
+      if nums and nums[i] then
+        local label = tostring(nums[i])
+        ui:text(x + pad + gut - 8 - ui:measure(label, topts), ly, label, { color = o.gutter_color or "#606060", size = o.size, font = o.font })
+      end
       if a and focused and b > L.a and a <= L.e + (L.hard and 0 or 1) then
         local s0, e0 = math.max(a, L.a), math.min(b, L.e)
         local sx = measure(te.sub(st.text, L.a, s0))
@@ -2003,7 +2021,7 @@ function ox.textarea(ui, x, y, w, h, st, o)
         if o.on_click then o.on_click() end
       end,
       drag = function(mx, my)
-        st._px, st._py = mx - (x + pad), my - (sy + pad)
+        st._px, st._py = mx - (x + pad + gut), my - (sy + pad)
         if not st._dragging then st._dragging = true; st._press = true end
       end,
       release = function() st._dragging = nil; st._anchor = nil end,

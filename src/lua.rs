@@ -3939,6 +3939,39 @@ mod tests {
     }
 
     #[test]
+    fn textarea_line_numbers() {
+        let l = lua();
+        l.load(
+            r##"
+            local texts = {}
+            local ui = { w = 200, h = 100 }
+            function ui:measure(s) return #(s or "") * 10, 14 end
+            function ui:text(x, y, s) texts[#texts + 1] = { s, x } end
+            function ui:rect() end
+            function ui:rrect() end
+            function ui:push_clip() end
+            function ui:pop_clip() end
+            function ui:hover() return false end
+            function ui:area() end
+            local ta = { text = "one\ntwo wraps around the box here\nthree", cursor = 0 }
+            ox.textarea(ui, 0, 0, 200, 100, ta, { line_numbers = true, pad = 2 })
+            local nums = {}
+            for _, t in ipairs(texts) do if t[1]:match("^%d+$") then nums[#nums + 1] = t[1] end end
+            assert(table.concat(nums, ",") == "1,2,3", "numbers for logical lines only: " .. table.concat(nums, ","))
+            -- text is shifted right by the gutter (2 + 10 + 12 = 24)
+            local first_text
+            for _, t in ipairs(texts) do if t[1] == "one" then first_text = t[2] end end
+            assert(first_text == 2 + 10 + 12, tostring(first_text))
+            -- without the option nothing changes
+            texts = {}; ox.textarea(ui, 0, 0, 200, 100, ta, { pad = 2 })
+            for _, t in ipairs(texts) do assert(not t[1]:match("^%d+$")) end
+            "##,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    #[test]
     fn list_widget() {
         let l = lua();
         l.load(

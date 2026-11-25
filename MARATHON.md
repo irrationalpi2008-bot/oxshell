@@ -144,7 +144,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] Sixth review pass fixed (secret textedit, prompt redraw, menu icon + check, dropdown disabled, table_key clamp, tab clamp)
 - [ ] `ox.tabbar` drag-to-reorder tabs (`on_reorder`, like ox.list)
 - [ ] `ox.table` multi-select (Ctrl/Shift click, `st.selected` set) for file-manager style lists
-- [ ] `ox.textarea` optional line-number gutter (`line_numbers = true`)
+- [x] `ox.textarea{line_numbers = true}` gutter (checked live: numbers only on the first row of wrapped lines, clicks map correctly)
 - [ ] `ox.menu` keyboard mnemonics (`&File` style underline + Alt+letter)
 - [ ] clippy cleanup pass (24 collapsible ifs, chunks_exact) — style only, keep behaviour identical, verify with the damage fuzz + regress
 

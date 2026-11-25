@@ -1216,3 +1216,5 @@ Tutorial step 7 (`examples/tutorial/7-control`, docs/tutorial.md): a control-cen
 
 `ox.selectable` / `ox.selectable_key` (read-only selectable, copyable wrapped text) via new `plain` / `readonly` options on `ox.textarea`. Tests: 117.
 
+Screenshot regression covers tonight's renderer work: new `examples/drawing` (paths, dashes, even-odd, arcs, radial / conical gradients, rotated text layers, rounded clip, donut, aligned text, Markdown + colour emoji) and `tests/golden/drawing.png`; existing goldens unchanged, the new case reproduces with 0 px difference.
+

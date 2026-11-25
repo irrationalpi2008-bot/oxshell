@@ -54,7 +54,7 @@ Details and numbers for finished items: docs/CHANGELOG-session.md.
 - [x] examples/minimal: power menu popup (lock / suspend / reboot / poweroff via ox.session, with confirm)
 - [x] README feature list: focus, opacity, blur, pick_color, fetch, session, mirror
 - [x] Hyprland module: test against a fake Hyprland (socket + socket2 in the sandbox runtime dir) and fix what breaks
-- [ ] 20-minute soak run of termshell under stress: RSS / anon trend
+- [x] 20-minute soak run of termshell under stress: anon flat at ~4.9 MB min 7–20, no leak
 - [x] Warn once when a config calls blocking `os.execute` / `io.popen` (they freeze the shell)
 - [x] docs/SUMMARY.md: short what's-new for the owner (the changelog is long)
 - [x] `contrib/check-api.sh`: runtime `ox.*` vs `types/ox.lua` (found and fixed `ox.redraw`)

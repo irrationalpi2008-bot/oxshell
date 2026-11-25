@@ -825,3 +825,25 @@ New area handler `scroll(dx, dy, notched, x, y)`: pixel deltas from
 touchpads, notch counts from wheels. `ox.scroll` uses it (notch → `step`,
 touchpad → exact pixels). oxtest gained `pxscroll` (finger source, no
 notches). Nested: one notch → offset 40, then 23 px of touchpad → 63.
+
+## 20-minute soak
+
+termshell in the nested sandbox under constant stress (OSD, notifications,
+menus opening/closing, IPC every second; ~4600 draws, 2700 frames, 3.6 GB of
+damaged pixels in total). RSS/anonymous memory sampled every minute:
+
+| min | 0 | 1 | 5 | 7 | 10 | 15 | 20 |
+|---|---|---|---|---|---|---|---|
+| RSS MB | 24.1 | 26.4 | 26.4 | 30.6 | 30.6 | 30.5 | 30.6 |
+| anon MB | 3.4 | 4.5 | 4.6 | 4.9 | 4.9 | 4.9 | 5.0 |
+
+Anonymous memory is flat (±0.08 MB) from minute 7 to 20; the one RSS step at
+minute 7 is file-backed (a font/icon mapped in when a menu first showed it).
+Lua heap oscillates 0.7–1.0 MB with GC. No leak found.
+
+## List view
+
+`ox.list(ui, x, y, w, h, items, st, o)` draws only visible rows, keeps
+`{sel, offset}`, selects + activates on click (optionally double click only);
+`ox.list_key` handles Up/Down/Page/Home/End/Return and the next draw scrolls
+the selection into view. Unit test covers paging, clamping, clicks, empty list.

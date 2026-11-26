@@ -253,3 +253,8 @@ src/services/      D-Bus: notifications, mpris, tray (SNI + DBusMenu), generic o
 contrib/nested.sh  test sandbox: nested niri + isolated runtime dir / D-Bus / HOME
 contrib/bench.sh   CPU + memory sampler for a running oxshell
 ```
+
+## License
+
+Dual-licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+Contributions are accepted under the same terms.

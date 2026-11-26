@@ -2,6 +2,9 @@
 name = "oxshell"
 version = "0.1.0"
 edition = "2024"
+description = "A tiny Wayland shell toolkit: Rust core, Lua configs, Quickshell's feature set at a fraction of the RAM"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/irrationalpi2008-bot/oxshell"
 
 [dependencies]
 async-channel = "2"

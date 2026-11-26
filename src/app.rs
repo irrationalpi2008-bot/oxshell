@@ -1101,6 +1101,11 @@ impl App {
             // room for front + back; SlotPool grows by itself if a third is needed
             p.pool = SlotPool::new(need * 2, &self.shm).ok();
         }
+        // a return before the buffer commit must not lose a new input region: forget it so the next draw
+        // sets it again
+        if mask_changed {
+            p.mask = None;
+        }
         let Some(pool) = p.pool.as_mut() else { return };
         // Pick a buffer the compositor has released (canvas() is None while it
         // holds one): repaint this frame's damage plus whatever changed since

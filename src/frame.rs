@@ -67,6 +67,8 @@ pub struct Grad {
     pub p1: (f32, f32),
     pub stops: Vec<(f32, Rgba)>,
     pub kind: GradKind,
+    /// applied to the shader (ui:push_transform): mirrors, skews and non-uniform scales stay exact
+    pub xf: Transform,
 }
 
 #[derive(PartialEq, Debug, Clone, Copy)]
@@ -92,12 +94,12 @@ impl Grad {
                 tiny_skia::Point::from_xy(self.p1.0, self.p1.1),
                 stops,
                 tiny_skia::SpreadMode::Pad,
-                Transform::identity(),
+                self.xf,
             ),
-            GradKind::Radial(r) => tiny_skia::RadialGradient::new(c, 0.0, c, r.max(0.01), stops, tiny_skia::SpreadMode::Pad, Transform::identity()),
+            GradKind::Radial(r) => tiny_skia::RadialGradient::new(c, 0.0, c, r.max(0.01), stops, tiny_skia::SpreadMode::Pad, self.xf),
             GradKind::Sweep(a) => {
                 // tiny-skia sweeps from 0°; rotate the shader so the first stop sits at `a`
-                let t = Transform::from_rotate_at(a, c.x, c.y);
+                let t = self.xf.pre_concat(Transform::from_rotate_at(a, c.x, c.y));
                 tiny_skia::SweepGradient::new(c, 0.0, 360.0, stops, tiny_skia::SpreadMode::Pad, t)
             }
         }
@@ -139,14 +141,14 @@ fn grad_of(t: &Table, x: f32, y: f32, w: f32, h: f32) -> Option<Rc<Grad>> {
         } else {
             GradKind::Sweep(t.get::<Option<f32>>("angle").ok().flatten().unwrap_or(0.0))
         };
-        return Some(Rc::new(Grad { p0: c, p1: c, stops, kind: k }));
+        return Some(Rc::new(Grad { p0: c, p1: c, stops, kind: k, xf: Transform::identity() }));
     }
     let a = t.get::<Option<f32>>("angle").ok().flatten().unwrap_or(0.0).to_radians();
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
     // half-length of the box projected on the gradient direction
     let (dx, dy) = (a.cos(), a.sin());
     let half = (w * dx.abs() + h * dy.abs()) / 2.0;
-    Some(Rc::new(Grad { p0: (cx - dx * half, cy - dy * half), p1: (cx + dx * half, cy + dy * half), stops, kind: GradKind::Linear }))
+    Some(Rc::new(Grad { p0: (cx - dx * half, cy - dy * half), p1: (cx + dx * half, cy + dy * half), stops, kind: GradKind::Linear, xf: Transform::identity() }))
 }
 
 impl Op {
@@ -358,16 +360,8 @@ impl Frame {
             }
             Op::Shape { path, c, stroke, grad, style } => {
                 let Some(path) = path.transform(dt) else { return };
-                let grad = grad.map(|g| {
-                    let mut pts = [tiny_skia::Point::from_xy(g.p0.0, g.p0.1), tiny_skia::Point::from_xy(g.p1.0, g.p1.1)];
-                    dt.map_points(&mut pts);
-                    let kind = match g.kind {
-                        GradKind::Linear => GradKind::Linear,
-                        GradKind::Radial(r) => GradKind::Radial(r * k),
-                        GradKind::Sweep(a) => GradKind::Sweep(a + dt.ky.atan2(dt.sx).to_degrees()),
-                    };
-                    Rc::new(Grad { p0: (pts[0].x, pts[0].y), p1: (pts[1].x, pts[1].y), stops: g.stops.clone(), kind })
-                });
+                // the gradient keeps its geometry; the device transform goes to the shader
+                let grad = grad.map(|g| Rc::new(Grad { p0: g.p0, p1: g.p1, stops: g.stops.clone(), kind: g.kind, xf: dt.pre_concat(g.xf) }));
                 let style = style.map(|st| {
                     let mut st = (*st).clone();
                     if let Some((d, o)) = &mut st.dash {
@@ -494,7 +488,9 @@ impl UserData for Frame {
             Ok(())
         });
         // ui:text(x, y, s, {color, font, size, bold, maxw}) -> width
-        m.add_method_mut("text", |_, this, (x, y, s, opts): (f32, f32, String, Option<Table>)| {
+        // any bytes: invalid UTF-8 (a Latin-1 file name, text cut mid-character) shows U+FFFD, never a draw error
+        m.add_method_mut("text", |_, this, (x, y, s, opts): (f32, f32, mlua::LuaString, Option<Table>)| {
+            let s = s.to_string_lossy();
             let mut key = this.key(&s, &opts);
             if let Some(maxw) = opts.as_ref().and_then(|o| o.get::<Option<f32>>("maxw").ok().flatten()) {
                 key = this.elide(key, maxw);
@@ -606,7 +602,8 @@ impl UserData for Frame {
             push_path(this, path, &o);
             Ok(())
         });
-        m.add_method("measure", |_, this, (s, opts): (String, Option<Table>)| {
+        m.add_method("measure", |_, this, (s, opts): (mlua::LuaString, Option<Table>)| {
+            let s = s.to_string_lossy();
             let mut key = this.key(&s, &opts);
             if let Some(maxw) = opts.as_ref().and_then(|o| o.get::<Option<f32>>("maxw").ok().flatten()) {
                 key = this.elide(key, maxw);
@@ -1709,6 +1706,7 @@ mod tests {
                                 p1: (x * scale + w, y * scale + h * (rnd(2) as f32)),
                                 stops: vec![(0.0, c), (1.0, [255 - c[0], c[1], 255 - c[2], 255])],
                                 kind: [GradKind::Linear, GradKind::Radial(20.0 * scale), GradKind::Sweep(30.0)][rnd(3) as usize],
+                                xf: Transform::identity(),
                             })),
                             style: None,
                         }

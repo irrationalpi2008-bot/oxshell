@@ -27,7 +27,7 @@ pub struct Images {
     icon_paths: HashMap<String, Option<PathBuf>>,
     /// cached cover copies (cache = true): the two most recent, so a crossfade between two wallpapers
     /// doesn't decode one of them every frame
-    cover: Vec<((String, u32, u32), Rc<Pixmap>)>,
+    cover: Vec<((String, u32, u32), Rc<Pixmap>, u64)>,
     sizes: HashMap<String, Option<(u32, u32)>>,
     /// decoded animations by (path, px), most recently used first (byte-capped)
     anims: Vec<AnimEntry>,
@@ -201,7 +201,7 @@ impl Images {
 
     /// The cached cover copy is derived from `key`: forget it with the source.
     fn drop_cover_of(&mut self, key: &str) {
-        self.cover.retain(|(k, _)| k.0 != key);
+        self.cover.retain(|(k, _, _)| k.0 != key);
     }
 
     pub fn insert_argb(&mut self, key: &str, w: u32, h: u32, argb: &[u8]) {
@@ -225,9 +225,12 @@ impl Images {
     /// drawn by lazy panels. `cache = true` keeps the two most recent (for panels that
     /// redraw often, e.g. a lock screen with a wallpaper).
     pub fn get_cover(&mut self, src: &str, w: u32, h: u32, cache: bool) -> Option<Rc<Pixmap>> {
+        self.tick += 1;
+        let tick = self.tick;
         if cache
-            && let Some(i) = self.cover.iter().position(|(k, _)| k.0 == src && k.1 == w && k.2 == h) {
-                let e = self.cover.remove(i);
+            && let Some(i) = self.cover.iter().position(|(k, _, _)| k.0 == src && k.1 == w && k.2 == h) {
+                let mut e = self.cover.remove(i);
+                e.2 = tick;
                 let img = e.1.clone();
                 self.cover.insert(0, e);
                 return Some(img);
@@ -240,8 +243,15 @@ impl Images {
             load_cover(&path, w, h).map(Rc::new)
         };
         if cache && let Some(i) = img.clone() {
-            self.cover.insert(0, ((src.to_string(), w, h), i));
-            self.cover.truncate(2);
+            self.cover.insert(0, ((src.to_string(), w, h), i, tick));
+            // keep the two most recent, plus any drawn this frame or the last (a transition on several
+            // outputs of different sizes draws more than two)
+            let prev = self.prev_frame_start;
+            let mut n = 0;
+            self.cover.retain(|e| {
+                n += 1;
+                n <= 2 || e.2 > prev
+            });
         }
         img
     }

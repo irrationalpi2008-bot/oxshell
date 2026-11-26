@@ -3818,7 +3818,7 @@ end
 -- QML ComboBox { editable: true }: a text field whose suggestions (fuzzy-ranked, matches highlighted) drop down
 -- in a non-grabbing popup while you type. Feed keys with ox.autocomplete_key(st, name, text, mods, o): Up / Down
 -- move through the suggestions, Return / Tab accept, Escape closes; everything else edits the text.
--- st = {text = "", cursor = 0} (st.sel / st.matches are the popup state).
+-- st = {text = "", cursor = 0} (st.ac_sel / st.matches are the popup state; st.sel stays the text selection).
 local function ac_matches(st, o)
   local items = type(o.items) == "function" and o.items(st.text or "") or o.items or {}
   local res = ox.fuzzy(st.text or "", items, { key = o.key, limit = o.max or 8 })
@@ -3829,7 +3829,7 @@ local function ac_accept(st, o, r)
   if not r then return end
   st.text = r.text
   st.cursor = utf8.len(r.text) or #r.text
-  st.sel_anchor = nil
+  st.ac_sel_anchor = nil
   st.open = false
   if st._pop then st._pop:hide() end
   if o.on_select then o.on_select(r.item, r.text) end
@@ -3846,13 +3846,14 @@ function ox.autocomplete(ui, x, y, w, h, st, o)
     st._pop = ox.popup{ parent = o.parent, grab = false, visible = false, width = math.floor(w), height = rh,
       anchor = "bottom left", gravity = "bottom right", offset = { 0, 2 },
       draw = function(pui)
+        local o = st._o or o   -- the options of the latest frame (callers may pass a fresh table)
         local mm = st.matches or {}
         pui:rrect(0, 0, pui.w, pui.h, 6, o.bg or ox.theme.bg)
         pui:rrect(0, 0, pui.w, pui.h, 6, ox.alpha(o.color or ox.theme.fg, 0.2), 1)
         for i, r in ipairs(mm) do
           local ry = 3 + (i - 1) * rh
           local hov = pui:hover(0, ry, pui.w, rh)
-          if i == st.sel or hov then pui:rrect(3, ry, pui.w - 6, rh, 4, i == st.sel and ox.theme.pressed or ox.theme.hover) end
+          if i == st.ac_sel or hov then pui:rrect(3, ry, pui.w - 6, rh, 4, i == st.ac_sel and ox.theme.pressed or ox.theme.hover) end
           ox.spans(pui, 10, ry + (rh - 14) / 2, ox.fuzzy_spans(r.text, r.positions, { color = o.color or ox.theme.fg }), { maxw = pui.w - 20 })
           pui:area(0, ry, pui.w, rh, { click = function() ac_accept(st, o, r) end })
         end
@@ -3873,23 +3874,23 @@ function ox.autocomplete_key(st, name, text, mods, o)
   mods = mods or {}
   local m = st.matches or {}
   if st.open and #m > 0 then
-    if name == "Down" then st.sel = (st.sel or 0) % #m + 1; return true end
-    if name == "Up" then st.sel = ((st.sel or 1) - 2) % #m + 1; return true end
+    if name == "Down" then st.ac_sel = (st.ac_sel or 0) % #m + 1; return true end
+    if name == "Up" then st.ac_sel = ((st.ac_sel or 1) - 2) % #m + 1; return true end
     if name == "Return" or name == "KP_Enter" or (name == "Tab" and not mods.shift) then
-      ac_accept(st, o, m[st.sel or 1]); return true
+      ac_accept(st, o, m[st.ac_sel or 1]); return true
     end
     if name == "Escape" then st.open = false; if st._pop then st._pop:hide() end; return true end
   elseif name == "Down" and not st.open then
-    st.matches = ac_matches(st, o); st.sel, st.open = 1, #st.matches > 0
+    st.matches = ac_matches(st, o); st.ac_sel, st.open = 1, #st.matches > 0
     return true
   end
   local before = st.text
   local handled = ox.textedit(st, name, text, mods, { on_change = o.on_change })
   if st.text ~= before then
     st.matches = ac_matches(st, o)
-    st.sel, st.open = 1, #st.matches > 0
+    st.ac_sel, st.open = 1, #st.matches > 0
   end
-  return handled ~= false
+  return handled ~= nil and handled ~= false
 end
 
 -- ── selectable text ─────────────────────────────────────────────────────────

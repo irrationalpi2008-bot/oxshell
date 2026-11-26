@@ -39,7 +39,8 @@ bar = ox.panel{
       for _, w in ipairs(niri.on_output(ui.output)) do
         local on = w.is_active
         ui:rrect(x, 7, on and 26 or 18, 18, 9, on and T.accent or ox.alpha(T.fg, w.active_window_id and 0.45 or 0.2))
-        ui:area(x, 7, on and 26 or 18, 18, { click = function() niri.focus_workspace(w.idx) end })
+        -- by id: focus-workspace <idx> would act on the focused output, not this bar's
+        ui:area(x, 7, on and 26 or 18, 18, { click = function() niri.request({ Action = { FocusWorkspace = { reference = { Id = w.id } } } }) end })
         x = x + (on and 26 or 18) + 6
       end
       ox.textc(ui, x + 10, 0, ui.h, niri.title(), { color = T.fg, maxw = ui.w / 3 })
@@ -177,7 +178,10 @@ end, draw = function(ui, x, y, w, h)
   ui:text(x + 16, y + 12, "Clipboard history", { bold = true, color = T.fg })
   ox.list(ui, x + 16, y + 40, w - 32, h - 52, H.items, CL.list, { row_h = 28, empty = "Nothing copied yet",
     on_activate = function(_, i) H.copy(i); clip:close() end,
-    label = function(it) return (it.pinned and "📌 " or "") .. it.text:gsub("%s+", " "):sub(1, 200) end })
+    label = function(it)
+      local t = it.text:gsub("%s+", " ")
+      return (it.pinned and "📌 " or "") .. t:sub(1, (utf8.offset(t, 201) or #t + 1) - 1)   -- cut between characters
+    end })
 end }
 
 ox.ipc("desktop", {

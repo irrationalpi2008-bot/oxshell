@@ -59,7 +59,16 @@ pub struct Text {
 /// Emoji = pictographs (U+1F000..), regional-indicator flags, and anything followed by the U+FE0F emoji
 /// selector; joiners, selectors, skin-tone modifiers and keycap marks stay with the emoji before them.
 pub fn emoji_runs(s: &str) -> Option<Vec<(usize, usize, bool)>> {
-    let is_pict = |c: char| ('\u{1F000}'..='\u{1FAFF}').contains(&c);
+    // pictographs, plus the BMP characters that are emoji by default (Emoji_Presentation=Yes: ✅ ⭐ ⚡ ☕ ❌ …)
+    let is_pict = |c: char| {
+        ('\u{1F000}'..='\u{1FAFF}').contains(&c)
+            || matches!(c as u32,
+                0x231A..=0x231B | 0x23E9..=0x23EC | 0x23F0 | 0x23F3 | 0x25FD..=0x25FE | 0x2614..=0x2615
+                | 0x2648..=0x2653 | 0x267F | 0x2693 | 0x26A1 | 0x26AA..=0x26AB | 0x26BD..=0x26BE | 0x26C4..=0x26C5
+                | 0x26CE | 0x26D4 | 0x26EA | 0x26F2..=0x26F3 | 0x26F5 | 0x26FA | 0x26FD | 0x2705 | 0x270A..=0x270B
+                | 0x2728 | 0x274C | 0x274E | 0x2753..=0x2755 | 0x2757 | 0x2795..=0x2797 | 0x27B0 | 0x27BF
+                | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55)
+    };
     let is_attach = |c: char| matches!(c, '\u{200D}' | '\u{FE0F}' | '\u{20E3}') || ('\u{1F3FB}'..='\u{1F3FF}').contains(&c) || ('\u{E0020}'..='\u{E007F}').contains(&c);
     if !s.chars().any(|c| is_pict(c) || c == '\u{FE0F}') {
         return None;
@@ -98,6 +107,10 @@ mod emoji_tests {
         assert_eq!(r2, vec![("a", false), ("❤️", true), ("b", false), ("👍🏽👨‍💻🇮🇳", true)]);
         // a plain ❤ without the selector stays text
         assert!(super::emoji_runs("I ❤ it").is_none());
+        // default-emoji BMP characters need no selector
+        let s3 = "ok ✅ ⭐";
+        let r3: Vec<(&str, bool)> = super::emoji_runs(s3).unwrap().iter().map(|&(a, b, e)| (&s3[a..b], e)).collect();
+        assert_eq!(r3, vec![("ok ", false), ("✅", true), (" ", false), ("⭐", true)]);
     }
 }
 
